@@ -19,7 +19,8 @@ services:
       - /opt/neontrip/ops-pilot-rahim/secrets:/run/secrets:ro
       - pilot-data:/data
     networks:
-      pilot: {}
+      pilot:
+        ipv4_address: 172.30.29.3
       coolify:
         aliases:
           - ops-pilot-gateway
