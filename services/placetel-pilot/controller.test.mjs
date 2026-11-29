@@ -1,0 +1,34 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {PilotCalls,PILOT_PHONE,PILOT_STAFF} from "./calls.mjs";
+import {PilotController} from "./controller.mjs";
+function setup(t){const dir=mkdtempSync(join(tmpdir(),"pilot-"));t.after(()=>rmSync(dir,{recursive:true,force:true}));const calls=new PilotCalls(join(dir,"calls.json"));const row=calls.reserve({id:"cc956262-4bfc-4d5d-87bc-80344af66654",staffId:PILOT_STAFF,deviceId:"device",customerId:"customer",requestId:"request",stage:"request",phone:PILOT_PHONE});return {calls,row};}
+test("unknown call cannot trigger outbound originate",async t=>{const {calls}=setup(t);const actions=[];const control=new PilotController(calls,async(...a)=>actions.push(a));control.ready=true;await control.event({type:"StasisStart",args:["unknown"],channel:{id:"rogue",name:"PJSIP/ops-pilot-1"}});assert.deepEqual(actions,[["DELETE","/channels/rogue"]]);});
+test("cancel during originate cleans late-created legs and never originates twice",async t=>{
+ const {calls,row}=setup(t);let release;const gate=new Promise(r=>release=r);const channels=new Set(["browser"]);let originates=0;
+ const control=new PilotController(calls,async(method,path,query)=>{
+  if(method==="POST"&&query?.endpoint){originates++;await gate;channels.add(row.customerChannel);return {};}
+  if(method==="DELETE"){channels.delete(path.split("/").pop());return {};}
+  if(method==="GET"&&!channels.has(path.split("/").pop()))throw Object.assign(new Error("missing"),{status:404});return {};
+ });control.ready=true;
+ const start=control.event({type:"StasisStart",args:[row.id],channel:{id:"browser",name:"PJSIP/ops-pilot-1"}});
+ await new Promise(r=>setImmediate(r));await control.stop(row.id);assert.equal(calls.get(row.id).state,"stopping");release();await start;
+ assert.equal(channels.size,0);assert.equal(originates,1);assert.equal(calls.get(row.id).state,"ended");
+});
+test("provider failure does not falsely confirm hangup",async t=>{const {calls,row}=setup(t);calls.claim(row.id,"browser");const control=new PilotController(calls,async()=>{throw new Error("unavailable");});await control.stop(row.id);assert.equal(calls.get(row.id).state,"stopping");assert.equal(calls.get(row.id).endedAt,null);});
+test("a cancellation while channel allocation is pending must never dial",async t=>{
+ const {calls,row}=setup(t);let release;const gate=new Promise(r=>release=r);const actions=[];
+ const control=new PilotController(calls,async(method,path)=>{actions.push([method,path]);if(path==="/channels/create")await gate;if(method==="GET")throw Object.assign(new Error("missing"),{status:404});return {};});control.ready=true;
+ const start=control.event({type:"StasisStart",args:[row.id],channel:{id:"browser",name:"PJSIP/ops-pilot-1"}});
+ await new Promise(r=>setImmediate(r));await control.stop(row.id);release();await start;
+ assert.equal(actions.some(([,path])=>path.endsWith("/dial")),false);
+ assert.equal(actions.some(([,path])=>path==="/channels/create"),true);
+});
+test("an allocated customer channel is not an answered conversation",async t=>{
+ const {calls,row}=setup(t);calls.claim(row.id,"browser");const control=new PilotController(calls,async()=>({}));control.ready=true;
+ await control.event({type:"StasisStart",args:[row.id,"customer"],channel:{id:row.customerChannel,state:"Down"}});
+ assert.equal(calls.get(row.id).answeredAt,null);assert.equal(calls.get(row.id).state,"dialing");
+});

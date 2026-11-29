@@ -1,0 +1,18 @@
+import {readFileSync} from "node:fs";
+import {QuoteValidationError} from "@/lib/quotes/validation";
+export const PILOT_STAFF="c618927b-6b4e-425d-917a-be72e7b905bf";
+export const PILOT_PHONE="+4915904209999";
+export type PilotCall={id:string;staffId:string;deviceId:string;customerId:string;requestId:string;phone:string;stage:string;state:string;createdAt:number;answeredAt:number|null;endedAt:number|null;talkSeconds:number;durationConfirmed:boolean;revision:number};
+export function pilotToken():string|undefined {
+ if(process.env.OPS_PILOT_SECRET_FILE){
+  try {const value=JSON.parse(readFileSync(process.env.OPS_PILOT_SECRET_FILE,"utf8")).apiToken;return typeof value==="string"&&value.length>=32?value:undefined;}catch{return undefined;}
+ }
+ return process.env.OPS_PILOT_TOKEN;
+}
+export async function pilotRequest<T>(path:string,body?:unknown):Promise<T>{
+ const token=pilotToken();
+ if(process.env.OPS_PILOT_ENABLED!=="true"||!token)throw new QuoteValidationError("Der Telefonpilot ist noch nicht verfügbar.",["pilot_disabled"],503);
+ const response=await fetch("http://ops-pilot-gateway:8766"+path,{method:body===undefined?"GET":"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store",signal:AbortSignal.timeout(12000)});
+ if(!response.ok)throw new QuoteValidationError("Telefonaktion noch nicht bestätigt. Bitte Status prüfen; nicht erneut wählen.",["pilot_unconfirmed"],503);
+ return response.json() as Promise<T>;
+}

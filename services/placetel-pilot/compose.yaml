@@ -1,0 +1,43 @@
+services:
+  asterisk:
+    build:
+      context: .
+      dockerfile: Dockerfile.asterisk
+    restart: unless-stopped
+    volumes:
+      - /opt/neontrip/ops-pilot-rahim/secrets:/run/secrets:ro
+    ports:
+      - "5062:5062/udp"
+      - "12000-12100:12000-12100/udp"
+    networks:
+      pilot:
+        ipv4_address: 172.30.29.2
+  gateway:
+    build: .
+    restart: unless-stopped
+    volumes:
+      - /opt/neontrip/ops-pilot-rahim/secrets:/run/secrets:ro
+      - pilot-data:/data
+    networks:
+      pilot: {}
+      coolify:
+        aliases:
+          - ops-pilot-gateway
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=coolify
+      - traefik.http.routers.ops-pilot.rule=Host(`ops.neontrip.de`) && Path(`/ops-pilot/ws`)
+      - traefik.http.routers.ops-pilot.priority=1000
+      - traefik.http.routers.ops-pilot.entrypoints=https
+      - traefik.http.routers.ops-pilot.tls=true
+      - traefik.http.routers.ops-pilot.tls.certresolver=letsencrypt
+      - traefik.http.services.ops-pilot.loadbalancer.server.port=8766
+networks:
+  pilot:
+    ipam:
+      config:
+        - subnet: 172.30.29.0/24
+  coolify:
+    external: true
+volumes:
+  pilot-data: {}
