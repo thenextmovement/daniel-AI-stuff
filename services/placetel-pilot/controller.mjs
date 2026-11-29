@@ -32,6 +32,11 @@ export class PilotController {
     await this.ari("POST","/channels/"+encodeURIComponent(channel)+"/ring");
     if(this.calls.get(id).cancelRequestedAt!==null)return;
     await this.ari("POST","/channels/create",{channelId:r.customerChannel,endpoint:"PJSIP/"+PILOT_PHONE+"@placetel",app:"ops-pilot",appArgs:id+",customer",originator:channel});
+    // Verified outgoing number assigned to this dedicated Placetel pilot.
+    for(const header of ["P-Preferred-Identity","P-Asserted-Identity"]){
+     if(this.calls.get(id).cancelRequestedAt!==null)return;
+     await this.ari("POST","/channels/"+r.customerChannel+"/variable",{variable:"PJSIP_HEADER(add,"+header+")",value:"<sip:021154257240@fpbx.de>"});
+    }
     // A late allocation is harmless: no SIP call is sent until this separate command.
     this.pending.delete(id);
     if(this.calls.get(id).cancelRequestedAt!==null){await this.stop(id);return;}
