@@ -32,3 +32,21 @@ test("an allocated customer channel is not an answered conversation",async t=>{
  await control.event({type:"StasisStart",args:[row.id,"customer"],channel:{id:row.customerChannel,state:"Down"}});
  assert.equal(calls.get(row.id).answeredAt,null);assert.equal(calls.get(row.id).state,"dialing");
 });
+test("outbound pilot sends the verified identity before dialing",async t=>{
+ const {calls,row}=setup(t);const actions=[];
+ const control=new PilotController(calls,async(...args)=>{actions.push(args);return {};});control.ready=true;
+ await control.event({type:"StasisStart",args:[row.id],channel:{id:"browser",name:"PJSIP/ops-pilot-1"}});
+ const dial=actions.findIndex(([,path])=>path.endsWith("/dial"));
+ for(const header of ["P-Preferred-Identity","P-Asserted-Identity"]){
+  const index=actions.findIndex(([method,path,q])=>method==="POST"&&path==="/channels/"+row.customerChannel+"/variable"&&q?.variable==="PJSIP_HEADER(add,"+header+")"&&q.value==="<sip:021154257240@fpbx.de>");
+  assert.ok(index>=0&&index<dial,header+" must be set before dial");
+ }
+});
+test("cancel while identity is being set never dials",async t=>{
+ const {calls,row}=setup(t);let release;const gate=new Promise(r=>release=r);const actions=[];
+ const control=new PilotController(calls,async(method,path)=>{actions.push([method,path]);if(path.endsWith("/variable"))await gate;if(method==="GET")throw Object.assign(new Error("missing"),{status:404});return {};});control.ready=true;
+ const start=control.event({type:"StasisStart",args:[row.id],channel:{id:"browser",name:"PJSIP/ops-pilot-1"}});
+ await new Promise(r=>setImmediate(r));await control.stop(row.id);release();await start;
+ assert.equal(actions.some(([,path])=>path.endsWith("/dial")),false);
+ assert.equal(calls.get(row.id).state,"ended");
+});
