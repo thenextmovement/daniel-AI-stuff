@@ -1,7 +1,9 @@
 // Run only in the network-isolated Asterisk test container with synthetic credentials.
 import assert from "node:assert/strict";
-import {appendFileSync} from "node:fs";
+import {execFileSync} from "node:child_process";
 import WebSocket from "ws";
+assert.match(execFileSync("asterisk", ["-rx", "module show like chan_sip.so"], {encoding:"utf8"}), /0 modules loaded/, "legacy chan_sip must not own browser WebSockets");
+assert.match(execFileSync("asterisk", ["-rx", "module show like res_pjsip_transport_websocket.so"], {encoding:"utf8"}), /1 modules loaded/, "PJSIP must own browser WebSockets");
 const base="http://127.0.0.1:8088/ari";
 const headers={authorization:"Basic "+Buffer.from("ops-pilot:isolated-test").toString("base64")};
 async function api(method,path,query={}){const u=new URL(base+path);Object.entries(query).forEach(([k,v])=>u.searchParams.set(k,v));return fetch(u,{method,headers});}
