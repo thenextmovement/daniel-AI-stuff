@@ -10,6 +10,7 @@
     "build": "node scripts/build-dhl-preview-ui.mjs && tsc -p tsconfig.json",
     "dev": "tsx src/server.ts",
     "start": "node dist/server.js",
+    "pretest": "node scripts/build-dhl-preview-ui.mjs",
     "test": "node --import tsx --test tests/*.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "verify": "npm run test && npm run typecheck && npm run build"
