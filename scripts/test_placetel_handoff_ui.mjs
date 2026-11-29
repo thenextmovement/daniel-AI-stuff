@@ -54,25 +54,24 @@ try {
    if(scenario==='fast' && process.env.PLACETEL_PREVIEW_PATH){
     await page.screenshot({path:process.env.PLACETEL_PREVIEW_PATH,fullPage:true});
    }
-   await hangup.click();
-   await page.getByText('Auflegen angefordert.',{exact:false}).last().waitFor();
-   assert.deepEqual(hangups,['hangup://+493023125000']);
-   assert.equal(await page.getByRole('button',{name:'Auflegen angefordert …',exact:true}).isDisabled(),true);
+   // Regression: the Mac client can interpret a hangup URI as a fresh dial.
+   // Never offer that action or issue another external navigation after handoff.
+   assert.equal(await hangup.count(),0,'unsafe local hangup control must not be offered');
+   await page.getByText('Zum Auflegen oder Abbrechen',{exact:false}).waitFor();
    assert.equal(await page.getByText('Gespräch beendet',{exact:true}).count(),0);
+   await page.waitForTimeout(2200);
+   assert.deepEqual(hangups,[]);
+   assert.equal(handoffs.length,1);
    if(scenario==='fast'){
     endedAt=new Date().toISOString();
     await page.getByText('Gespräch beendet',{exact:true}).last().waitFor();
-    await page.waitForTimeout(10500);
-    assert.equal(await page.getByText('Gespräch beendet',{exact:true}).last().isVisible(),true);
-    assert.equal(await hangup.count(),0);
+    assert.deepEqual(hangups,[]);
+    assert.equal(handoffs.length,1,'provider end must not redial');
    }else{
-    await page.getByText('Das Auflegen wurde noch nicht bestätigt.',{exact:false}).last().waitFor({timeout:15000});
-    assert.equal(await hangup.isEnabled(),true);
-    await hangup.click();
-    assert.equal(hangups.length,2);
     await page.getByRole('button',{name:'Weiteren Anruf vorbereiten',exact:true}).click();
-    await page.waitForTimeout(10500);
-    assert.equal(await page.getByText('Das Auflegen wurde noch nicht bestätigt.',{exact:false}).count(),0);
+    await page.waitForTimeout(2200);
+    assert.equal(handoffs.length,1,'reset must not redial');
+    assert.deepEqual(hangups,[]);
    }
    assert.equal(requests,1,'hangup must not prepare or dial another call');
   }else assert.equal(await page.getByRole('button',{name:'Auflegen',exact:true}).count(),0);
