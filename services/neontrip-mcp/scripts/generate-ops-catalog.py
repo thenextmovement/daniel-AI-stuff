@@ -18,6 +18,7 @@ excluded={
  'voice-phone':'Physical phone enrollment and browser device cookies; no server-side device impersonation.',
  'voice-phone/token':'Short-lived browser phone credential, not a business record.',
  'voice-phone/calls':'Personal phone device session required; use customer-records/calls for call records.',
+ 'voice-phone/pilot':'Rahim-only pilot requires the enrolled browser device and microphone session; no MCP dialing or credential access.',
  'voice-phone/placetel':'Personal enrolled phone device and operator consent required for an outbound call.',
  'voice-phone/placetel/status':'Personal phone device session required to read the provider status of an owned call.',
  'voice-phone/captures':'Personal phone recording device and consent session required.',
