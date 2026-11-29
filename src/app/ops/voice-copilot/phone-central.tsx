@@ -13,6 +13,7 @@ import {parsePhoneNumberFromString} from "libphonenumber-js";
 import {CustomerPhoneEditor} from "./customer-phone-editor";
 import { CallNotes } from "./call-notes";
 import { PlacetelCallButton, type PlacetelCallHandle } from "./placetel-call-button";
+import {PilotPhone} from "./pilot-phone";
 import { RecentCalls } from "./recent-calls";
 import {OrganizationOrdersButton} from "./organization-orders";
 import {CustomerLinks} from "./customer-links";
@@ -76,7 +77,9 @@ export function PhoneCentral(props: Props) {
     if(phoneIdentity?.mobileCallingAvailable&&!phoneIdentity.browserCallingAvailable)setOutgoingRoute("mobile");
     else if(phoneIdentity?.browserCallingAvailable&&!phoneIdentity.mobileCallingAvailable)setOutgoingRoute("browser");
   },[phoneIdentity?.mobileCallingAvailable,phoneIdentity?.browserCallingAvailable]);
-  const busy=props.busy||browserPhone.busy;
+  const [pilotEnabled,setPilotEnabled]=useState(false);
+  const [pilotBusy,setPilotBusy]=useState(false);
+  const busy=props.busy||browserPhone.busy||pilotBusy;
   const [query, setQuery] = useState("");
   const [phoneTeam,setPhoneTeam] = useState<PhoneTeamMember[]>([]);
   const [results, setResults] = useState<VoiceDirectoryContact[]>([]);
@@ -333,7 +336,8 @@ export function PhoneCentral(props: Props) {
               </div>
             </div>
             <div className={styles.actions + " " + styles.headerActions}>
-              {briefCustomerId && briefRequestId && dialPhone && props.workspace === "prepare" &&
+              <PilotPhone staffId={phoneIdentity?.profile?.id} customerId={briefCustomerId} requestId={briefRequestId} phone={dialPhone} disabled={busy||contextLoading} onEnabled={setPilotEnabled} onBusy={setPilotBusy}/>
+              {!(pilotEnabled&&dialPhone==="+4915904209999") && briefCustomerId && briefRequestId && dialPhone && props.workspace === "prepare" &&
                 <PlacetelCallButton ref={placetelCall} key={briefCustomerId + ":" + briefRequestId} customerId={briefCustomerId}
                   requestId={briefRequestId} dialNumber={dialPhone} disabled={busy || contextLoading} onCallChange={refreshCallHistory} onNoteTarget={selectNoteTarget} onEnded={leadCallEnded} onStarted={leadCallStarted} />}
               {customer && !readySession && props.workspace !== "prepare" && (props.workspace === "assist" ? (

@@ -1,0 +1,24 @@
+// Run only in the network-isolated Asterisk test container with synthetic credentials.
+import assert from "node:assert/strict";
+import {appendFileSync} from "node:fs";
+import WebSocket from "ws";
+const base="http://127.0.0.1:8088/ari";
+const headers={authorization:"Basic "+Buffer.from("ops-pilot:isolated-test").toString("base64")};
+async function api(method,path,query={}){const u=new URL(base+path);Object.entries(query).forEach(([k,v])=>u.searchParams.set(k,v));return fetch(u,{method,headers});}
+const events=[];
+const ws=new WebSocket(base.replace("http","ws")+"/events?app=pilot-integration&subscribeAll=true",{headers});
+await new Promise((resolve,reject)=>{ws.once("open",resolve);ws.once("error",reject);});ws.on("message",raw=>events.push(JSON.parse(String(raw))));
+async function until(predicate){const deadline=Date.now()+5000;while(!predicate()){assert.ok(Date.now()<deadline,"event timeout");await new Promise(r=>setTimeout(r,50));}}
+try{
+ // No SIP/provider network is present. Local channel is a synthetic answering peer.
+ const create=await api("POST","/channels/create",{channelId:"pilot-integration",endpoint:"Local/echo@pilot-test",app:"pilot-integration",formats:"ulaw"});
+ assert.equal(create.status,200);await until(()=>events.some(e=>e.type==="StasisStart"));
+ assert.equal(events.find(e=>e.type==="StasisStart").channel.state,"Down");
+ assert.equal((await api("POST","/channels/pilot-integration/dial",{timeout:"3"})).status,204);
+ await until(()=>events.some(e=>e.type==="ChannelStateChange"&&e.channel.id==="pilot-integration"&&e.channel.state==="Up"));
+ assert.equal((await api("DELETE","/channels/pilot-integration")).status,204);
+ await until(()=>events.some(e=>e.type==="ChannelDestroyed"&&e.channel.id==="pilot-integration"));
+ assert.equal((await api("GET","/channels/pilot-integration")).status,404);
+ assert.ok(events.find(e=>e.type==="ChannelDestroyed"&&e.channel.id==="pilot-integration").timestamp);
+ console.log("PASS: real Asterisk allocate, dial, answer, hangup, destroyed timestamp and 404 confirmation");
+}finally{ws.close();}

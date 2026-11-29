@@ -1,0 +1,72 @@
+import {PILOT_PHONE} from "./calls.mjs";
+export class PilotController {
+ constructor(calls,ari){this.calls=calls;this.ari=ari;this.pending=new Set();this.ready=false;}
+ async stop(id){
+  const r=this.calls.cancel(id);
+  if(this.pending.has(id))return r;
+  let absent=true;
+  for(const channel of [r.agentChannel,r.customerChannel].filter(Boolean)){
+   try{await this.ari("DELETE","/channels/"+encodeURIComponent(channel));}catch(e){if(e.status!==404)absent=false;}
+   try{await this.ari("GET","/channels/"+encodeURIComponent(channel));absent=false;}catch(e){if(e.status!==404)absent=false;}
+  }
+  if(absent){this.calls.ended(id);try{await this.ari("DELETE","/bridges/"+id);}catch{}}
+  return this.calls.get(id);
+ }
+ async event(e){
+  if(!e.channel?.id)return;
+  const channel=e.channel.id;
+  if(e.type==="StasisStart"){
+   const id=e.args?.[0];
+   let r;try{r=this.calls.get(id);}catch{await this.ari("DELETE","/channels/"+encodeURIComponent(channel));return;}
+   if(e.args?.[1]==="customer"){
+    if(channel!==r.customerChannel){await this.ari("DELETE","/channels/"+encodeURIComponent(channel));return;}
+    // Allocation enters Stasis before dialing. Only an Up event proves an answer.
+    if(r.state!=="dialing"&&r.state!=="connected")await this.stop(id);
+    return;
+   }
+   // The browser may only consume a durable one-use authorization, not choose a destination.
+   if(!this.ready||!e.channel.name?.startsWith("PJSIP/ops-pilot-")){await this.ari("DELETE","/channels/"+encodeURIComponent(channel));return;}
+   try{r=this.calls.claim(id,channel);}catch{await this.ari("DELETE","/channels/"+encodeURIComponent(channel));return;}
+   this.pending.add(id);
+   try{
+    await this.ari("POST","/channels/"+encodeURIComponent(channel)+"/ring");
+    if(this.calls.get(id).cancelRequestedAt!==null)return;
+    await this.ari("POST","/channels/create",{channelId:r.customerChannel,endpoint:"PJSIP/"+PILOT_PHONE+"@placetel",app:"ops-pilot",appArgs:id+",customer",originator:channel});
+    // A late allocation is harmless: no SIP call is sent until this separate command.
+    this.pending.delete(id);
+    if(this.calls.get(id).cancelRequestedAt!==null){await this.stop(id);return;}
+    await this.ari("POST","/channels/"+r.customerChannel+"/dial",{timeout:40});
+   }catch{
+    this.calls.cancel(id);
+   }finally{
+    this.pending.delete(id);
+    if(this.calls.get(id).cancelRequestedAt!==null)await this.stop(id);
+   }
+  }else if(e.type==="ChannelStateChange"&&e.channel.state==="Up"){
+   const r=this.calls.list().find(r=>r.customerChannel===channel);
+   if(!r)return;
+   if(r.state!=="dialing"){if(r.state!=="connected")await this.stop(r.id);return;}
+   // Claim once before awaiting network I/O; duplicate Up events cannot bridge twice.
+   if(!this.calls.answer(r.id))return;
+   try{
+    await this.ari("POST","/channels/"+encodeURIComponent(r.agentChannel)+"/answer");
+    if(this.calls.get(r.id).state!=="connected"){await this.stop(r.id);return;}
+    await this.ari("POST","/bridges/"+r.id,{type:"mixing"});
+    await this.ari("POST","/bridges/"+r.id+"/addChannel",{channel:[r.agentChannel,r.customerChannel].join(",")});
+    if(this.calls.get(r.id).state!=="connected")await this.stop(r.id);
+   }catch{await this.stop(r.id);}
+  }else if(["StasisEnd","ChannelDestroyed"].includes(e.type)){
+   const r=this.calls.list().find(r=>[r.agentChannel,r.customerChannel].includes(channel));
+   if(r){this.calls.disconnected(r.id,Date.parse(e.timestamp));if(r.state!=="ended")await this.stop(r.id);}
+  }
+ }
+ async reconcile(){
+  for(const r of this.calls.list()){
+   if(r.state==="ended")continue;
+   if(r.state==="stopping"||(r.state==="reserved"&&this.calls.clock()>=r.expiresAt)||(!this.ready&&r.state!=="reserved")){await this.stop(r.id);continue;}
+   if(r.state!=="reserved"&&!this.pending.has(r.id)){
+    try{await this.ari("GET","/channels/"+encodeURIComponent(r.agentChannel));}catch(e){if(e.status===404)await this.stop(r.id);}
+   }
+  }
+ }
+}

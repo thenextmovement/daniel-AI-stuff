@@ -10129,6 +10129,15 @@
       "coverage": "Personal enrolled mobile device session required."
     },
     {
+      "source": "src/app/api/ops/voice-phone/pilot/route.ts",
+      "sha256": "a487d2d8b15f2aeb353cc45dfb3fec34088d737407b56e3b6b4770a803aa0c13",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "coverage": "Rahim-only pilot requires the enrolled browser device and microphone session; no MCP dialing or credential access."
+    },
+    {
       "source": "src/app/api/ops/voice-phone/placetel/route.ts",
       "sha256": "9d61832d8fecba9d2095b475adfaae232d951c419fe2cfe08304a167acd76d19",
       "methods": [
