@@ -7,7 +7,7 @@ const output=await build({stdin:{contents:`import React from 'react';import{crea
 const js=output.outputFiles.find(f=>f.path.endsWith('.js')).text;const css=output.outputFiles.find(f=>f.path.endsWith('.css'))?.text||'';
 const server=createServer((req,res)=>{res.setHeader('content-type',req.url==='/bundle.js'?'application/javascript':'text/html');res.end(req.url==='/bundle.js'?js:`<style>${css}</style><div id="root"></div><script src="/bundle.js"></script>`);});await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({headless:true,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
-try{for(const scenario of ['confirmed','unconfirmed','cancel-pending']){
+try{for(const scenario of ['confirmed','unconfirmed','cancel-pending','timer']){
  const page=await browser.newPage();let row=null,starts=0,stops=0,release;
  await page.route('**/api/ops/voice-phone/pilot*',async route=>{
   const body=route.request().postDataJSON();
@@ -16,9 +16,10 @@ try{for(const scenario of ['confirmed','unconfirmed','cancel-pending']){
   if(route.request().url().includes('?id='))return route.fulfill({json:{call:row}});
   return route.fulfill({json:{enabled:true,ready:true,sipUsername:'test',sipPassword:'test',active:null}});
  });
- await page.goto(`http://127.0.0.1:${server.address().port}`);await page.getByRole('button',{name:'Mit OPS Pilot Rahim anrufen',exact:true}).click();
+ await page.goto(`http://127.0.0.1:${server.address().port}`);await page.getByRole('button',{name:'In OPS anrufen',exact:true}).click();
  if(scenario!=='cancel-pending')await page.waitForFunction(()=>window.dials===1);
  else {for(let n=0;!release&&n<100;n++)await new Promise(r=>setTimeout(r,20));assert.ok(release,'start request is pending');}
+ if(scenario==='timer'){row={...row,state:'connected',answeredAt:Date.now()-62000};await page.getByRole('timer').waitFor();const before=await page.getByRole('timer').textContent();await page.waitForFunction(previous=>document.querySelector('[role=timer]')?.textContent!==previous,before);assert.match(before,/^01:0[2-9]$/);}
  await page.getByRole('button',{name:/^Auflegen/}).click();
  if(scenario==='unconfirmed'){await page.getByRole('alert').waitFor();assert.equal(await page.getByText(/Gespräch beendet/).count(),0);assert.equal(await page.getByRole('button',{name:/^Auflegen/}).count(),1);}
  else await page.getByText(/Gespräch beendet · 61 Sekunden bestätigt/).waitFor();

@@ -8,7 +8,7 @@ export type RecentPhoneCall = {id:string;phone:string;time:string;contact:VoiceD
 
 export async function listRecentPhoneCalls():Promise<RecentPhoneCall[]> {
   const init={signal:AbortSignal.timeout(12000)};
-  const [placetel,other]=await Promise.all([
+  const [placetel,other,pilot]=await Promise.all([
     supabaseRequest<Placetel[]>("voice_placetel_calls",init,{
       select:"session_id,phone,dialed_at,voice_call_sessions!inner(bound_request_id,context_snapshot)",
       dialed_at:"not.is.null",dispatch_status:"neq.rejected",order:"dialed_at.desc,session_id.asc",limit:5,
@@ -17,8 +17,9 @@ export async function listRecentPhoneCalls():Promise<RecentPhoneCall[]> {
       select:"id,customer_id,request_id,phone,created_at",or:"(customer_status_rank.gt.0,customer_joined.eq.true)",
       order:"created_at.desc,id.asc",limit:5,
     }),
+    supabaseRequest<Call[]>("voice_pilot_calls",init,{select:"id,customer_id,request_id,phone,created_at",order:"created_at.desc,id.asc",limit:5}),
   ]);
-  const calls=[...other,...placetel.map(p=>({id:p.session_id,phone:p.phone,created_at:p.dialed_at,
+  const calls=[...pilot,...other,...placetel.map(p=>({id:p.session_id,phone:p.phone,created_at:p.dialed_at,
     customer_id:p.voice_call_sessions.context_snapshot?.placetel_customer_id || null,
     request_id:p.voice_call_sessions.bound_request_id}))].sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||a.id.localeCompare(b.id));
   const contacts=new Map<string,Promise<VoiceDirectoryContact|null>>();

@@ -10111,6 +10111,14 @@
       "coverage": "Personal phone recording device and consent session required."
     },
     {
+      "source": "src/app/api/ops/voice-phone/commission/route.ts",
+      "sha256": "776d6cc7a95a8a3d2449dbcb0e4f4b13c1df359aad6c269b314b93b49b7323e4",
+      "methods": [
+        "GET"
+      ],
+      "coverage": "Personal Fabienne device required; no MCP access to another employees commission."
+    },
+    {
       "source": "src/app/api/ops/voice-phone/incoming/route.ts",
       "sha256": "ee3b1d200d05ba39a66df671a86424d43a67fd4afb17a9943b0a0643433cd441",
       "methods": [
@@ -10130,12 +10138,12 @@
     },
     {
       "source": "src/app/api/ops/voice-phone/pilot/route.ts",
-      "sha256": "a487d2d8b15f2aeb353cc45dfb3fec34088d737407b56e3b6b4770a803aa0c13",
+      "sha256": "70c6296b022b496e329682000284e2e0417be6c55cf7005dc778b41111a03597",
       "methods": [
         "GET",
         "POST"
       ],
-      "coverage": "Rahim-only pilot requires the enrolled browser device and microphone session; no MCP dialing or credential access."
+      "coverage": "OPS browser calling requires the enrolled browser device and microphone session; no MCP dialing or credential access."
     },
     {
       "source": "src/app/api/ops/voice-phone/placetel/route.ts",

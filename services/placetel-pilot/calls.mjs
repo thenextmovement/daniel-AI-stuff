@@ -10,10 +10,10 @@ export class PilotCalls {
  list(){return Object.values(this.rows).map(r=>structuredClone(r));}
  get(id){const r=this.rows[id];if(!r)throw new Error("call_missing");return structuredClone(r);}
  reserve(input){
-  if(!uuid.test(input.id)||input.staffId!==PILOT_STAFF||input.phone!==PILOT_PHONE||!["request","offer","follow_up"].includes(input.stage)||["deviceId","customerId","requestId"].some(k=>typeof input[k]!=="string"||!input[k]||input[k].length>100))throw new Error("pilot_not_allowed");
+  if(!uuid.test(input.id)||!(/^[a-f0-9-]{36}$/).test(input.staffId)||!(/^\+[1-9][0-9]{7,14}$/).test(input.phone)||!["request","offer","follow_up"].includes(input.stage)||["deviceId","customerId","requestId"].some(k=>typeof input[k]!=="string"||!input[k]||input[k].length>100))throw new Error("pilot_not_allowed");
   const fields=["id","staffId","phone","deviceId","customerId","requestId","stage"];
   if(this.rows[input.id]){if(fields.some(k=>this.rows[input.id][k]!==input[k]))throw new Error("call_binding_conflict");return this.get(input.id);}
-  if(this.list().some(r=>r.state!=="ended"))throw new Error("call_already_active");
+  if(this.list().some(r=>r.state!=="ended"&&r.staffId===input.staffId))throw new Error("call_already_active");
   this.rows[input.id]={...Object.fromEntries(fields.map(k=>[k,input[k]])),state:"reserved",direction:"outbound",createdAt:this.clock(),expiresAt:this.clock()+90000,agentChannel:null,customerChannel:"pilot-"+input.id,answeredAt:null,disconnectedAt:null,durationConfirmed:false,endedAt:null,talkSeconds:0,cancelRequestedAt:null,trackingSynced:false};this.save();return this.get(input.id);
  }
  claim(id,agentChannel){const r=this.rows[id];if(!r||r.state!=="reserved"||this.clock()>=r.expiresAt)throw new Error("call_not_dispatchable");r.state="dialing";r.agentChannel=agentChannel;this.save();return this.get(id);}

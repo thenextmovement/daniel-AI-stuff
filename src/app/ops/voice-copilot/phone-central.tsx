@@ -13,6 +13,7 @@ import {parsePhoneNumberFromString} from "libphonenumber-js";
 import {CustomerPhoneEditor} from "./customer-phone-editor";
 import { CallNotes } from "./call-notes";
 import { PlacetelCallButton, type PlacetelCallHandle } from "./placetel-call-button";
+import {CommissionPanel} from "./commission-panel";
 import {PilotPhone} from "./pilot-phone";
 import { RecentCalls } from "./recent-calls";
 import {OrganizationOrdersButton} from "./organization-orders";
@@ -264,6 +265,7 @@ export function PhoneCentral(props: Props) {
     if(busy||contextLoading)return;
     const target=dialPhoneNumber(number);if(!target)return;
     phonePicker.current?.close();
+    if(pilotEnabled&&briefCustomerId){setChosenPhone({customerId:briefCustomerId,phone:number});setNotice("Rufnummer ausgewählt. Starte oben mit In OPS anrufen.");return;}
     if(placetelCall.current){if(!placetelCall.current.start(target)){setNotice("Bitte schließe zuerst den bereits vorbereiteten Anruf ab oder prüfe seinen Status.");return;}}
     else if(event)openPhoneApp(event,target);
     else {if(!window.confirm(`Möchtest du ${target} jetzt mit der Telefon-App anrufen?`))return;if(briefCustomerId&&briefRequestId)leadCallStarted(briefCustomerId,briefRequestId,new Date().toISOString());window.location.assign("tel:"+target);setNotice("Nummer an die Telefon-App übergeben.");}
@@ -277,6 +279,7 @@ export function PhoneCentral(props: Props) {
   const readySession = props.workspace === "assist" && selected && !browserPhone.busy ? props.liveAssistSession : null;
   const assistedDialReady = Boolean(readySession && readySession !== dialedSession.current);
   function openPhoneApp(event: MouseEvent<HTMLButtonElement>, phone: string) {
+    if(pilotEnabled){setNotice("Wähle für einen erfassten Anruf einen Kunden aus und starte oben mit In OPS anrufen.");return;}
     const assisted = assistedDialReady && phone === dialPhone && readySession !== dialedSession.current;
     if (!event.nativeEvent.isTrusted || (busy && !assisted) || performance.now() - lastDialAt.current < 2000) return;
     if (!window.confirm(`Möchtest du ${phone} jetzt mit der Telefon-App anrufen?`)) return;
@@ -321,7 +324,7 @@ export function PhoneCentral(props: Props) {
             <div className={styles.operatorBlock}>        <PhoneAccount value={props.operatorName} onChange={props.onOperatorNameChange} busy={busy} onTeam={setPhoneTeam} onIdentity={setPhoneIdentity} onManage={()=>{setPhoneAdminOpen(true);if(settingsRef.current)settingsRef.current.open=true;window.setTimeout(()=>document.getElementById("voice-phone-team")?.scrollIntoView({block:"start"}),0);}}/>
         <span className={styles.connectionState}><span />{mobileAudio ? "Mein Handy" : browserPhone.registered ? "Browser verbunden" : props.busy ? "Begleitung aktiv" : "Telefon-App"}</span>
 </div>
-        <h1>Telefonzentrale</h1></div>
+        <h1>Telefonzentrale</h1><CommissionPanel staffId={phoneIdentity?.profile?.id}/></div>
           <section className={styles.callhead}>
             <div className={styles.customerOverview}>
             <div className={styles.calltitle}>
@@ -336,8 +339,8 @@ export function PhoneCentral(props: Props) {
               </div>
             </div>
             <div className={styles.actions + " " + styles.headerActions}>
-              <PilotPhone staffId={phoneIdentity?.profile?.id} customerId={briefCustomerId} requestId={briefRequestId} phone={dialPhone} disabled={busy||contextLoading} onEnabled={setPilotEnabled} onBusy={setPilotBusy}/>
-              {!(pilotEnabled&&dialPhone==="+4915904209999") && briefCustomerId && briefRequestId && dialPhone && props.workspace === "prepare" &&
+              <PilotPhone staffId={phoneIdentity?.profile?.id} customerId={briefCustomerId} requestId={briefRequestId} phone={dialPhone} disabled={busy||contextLoading} onEnabled={setPilotEnabled} onBusy={setPilotBusy} onEnded={refreshCallHistory} onStarted={leadCallStarted}/>
+              {!pilotEnabled && briefCustomerId && briefRequestId && dialPhone && props.workspace === "prepare" &&
                 <PlacetelCallButton ref={placetelCall} key={briefCustomerId + ":" + briefRequestId} customerId={briefCustomerId}
                   requestId={briefRequestId} dialNumber={dialPhone} disabled={busy || contextLoading} onCallChange={refreshCallHistory} onNoteTarget={selectNoteTarget} onEnded={leadCallEnded} onStarted={leadCallStarted} />}
               {customer && !readySession && props.workspace !== "prepare" && (props.workspace === "assist" ? (
