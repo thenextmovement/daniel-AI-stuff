@@ -1,0 +1,35 @@
+import {NextRequest,NextResponse} from "next/server";
+import {authorizeVoiceCopilotApi,voiceCopilotApiFailure} from "@/lib/ops/voice-copilot-api";
+import {pilotOperatorAlert} from "@/lib/ops/voice-pilot-alert";
+import {currentPhoneDevice} from "@/lib/ops/voice-phone-identity";
+import {supabaseRequest} from "@/lib/quotes/supabase-rest";
+import {COMMISSION_STAFF,COMMISSION_TIERS,commissionTotal} from "@/lib/ops/voice-commission";
+export const dynamic="force-dynamic";
+type Row={offer_id:string;signed_at:string;sign_net_cents:number|null;extras_net_cents:number|null;review_reason:string|null;excluded:boolean;qualifying_call_id:string|null;customer_id:string|null};
+export async function GET(request:NextRequest) {
+ const denied=await authorizeVoiceCopilotApi(request);if(denied)return denied;
+ try {
+  const identity=await currentPhoneDevice();
+  if(identity?.staff.id!==COMMISSION_STAFF)return NextResponse.json({error:"Diese Provisionsansicht ist nur für Fabienne freigeschaltet."},{status:403});
+  const current=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Berlin",year:"numeric",month:"2-digit"}).format(new Date());
+  const month=request.nextUrl.searchParams.get("month")|| (current<"2026-12"?"2026-12":current);
+  if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)||month<"2026-12"||month>(current<"2026-12"?"2026-12":current))return NextResponse.json({error:"Ungültiger Provisionsmonat."},{status:422});
+  const rows:Row[]=[];const signal=AbortSignal.timeout(12000);
+  for(let offset=0;;){
+   const batch=await supabaseRequest<Row[]>("voice_commission_attribution",{signal},{select:"offer_id,signed_at,sign_net_cents,extras_net_cents,review_reason,excluded,qualifying_call_id,customer_id",commission_month:"eq."+month,order:"signed_at.asc,offer_id.asc",limit:200,offset});
+   if(!batch.length)break;rows.push(...batch);offset+=batch.length;
+  }
+  let signNetCents=0,extrasNetCents=0,creditedOffers=0,reviewOffers=0;
+  for(const row of rows) {
+   if(row.excluded)continue;
+   if(!row.customer_id){reviewOffers++;continue;}
+   if(!row.qualifying_call_id)continue;
+   if(row.review_reason||row.sign_net_cents===null||row.extras_net_cents===null){reviewOffers++;continue;}
+   signNetCents+=Number(row.sign_net_cents);extrasNetCents+=Number(row.extras_net_cents);creditedOffers++;
+  }
+  if(reviewOffers)await pilotOperatorAlert("commission_review").catch(()=>console.error("commission_review_alert_unconfirmed"));
+  const commission=commissionTotal(signNetCents,extrasNetCents);
+  const nextGoal=[100000,150000,200000].find(goal=>signNetCents<goal*100)??null;
+  return NextResponse.json({month,signNetCents,extrasNetCents,creditedOffers,reviewOffers,commission,tiers:COMMISSION_TIERS,nextGoal,updatedAt:new Date().toISOString()},{headers:{"cache-control":"no-store"}});
+ }catch(error){await pilotOperatorAlert("commission_unavailable").catch(()=>console.error("commission_error_alert_unconfirmed"));return voiceCopilotApiFailure(error,"commission_read");}
+}

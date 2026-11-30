@@ -2,17 +2,24 @@
 import {useEffect,useRef,useState} from "react";
 import type {SimpleUser} from "sip.js/lib/platform/web";
 import type {PilotCall} from "@/lib/ops/voice-pilot";
+import {liveTalkSeconds} from "@/lib/ops/voice-commission";
 import styles from "./phone-central.module.css";
 type Config={enabled:boolean;ready:boolean;sipUsername:string;sipPassword:string;active:PilotCall|null};
 const path="/api/ops/voice-phone/pilot";
 async function request<T>(url:string,body?:unknown):Promise<T>{const response=await fetch(url,{method:body?"POST":"GET",credentials:"same-origin",headers:{"content-type":"application/json"},body:body?JSON.stringify(body):undefined,cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Telefonstatus nicht bestätigt.");return data;}
-export function PilotPhone(props:{staffId:string|undefined;customerId:string|undefined;requestId:string;phone:string|null;disabled:boolean;onEnabled:(enabled:boolean)=>void;onBusy:(busy:boolean)=>void}){
+export function PilotPhone(props:{staffId:string|undefined;customerId:string|undefined;requestId:string;phone:string|null;disabled:boolean;onEnabled:(enabled:boolean)=>void;onBusy:(busy:boolean)=>void;onEnded?:()=>void;onStarted?:(customerId:string,requestId:string,startedAt:string)=>void}){
  const [config,setConfig]=useState<Config|null>(null);const [call,setCall]=useState<PilotCall|null>(null);const [error,setError]=useState("");const [starting,setStarting]=useState(false);
  const audio=useRef<HTMLAudioElement>(null);const sip=useRef<SimpleUser|null>(null);const activeId=useRef<string|null>(null);const lock=useRef(false);const stopped=useRef(false);
- const allowed=props.staffId==="c618927b-6b4e-425d-917a-be72e7b905bf";
- const eligible=props.phone?.replace(/[\s()-]/g,"")==="+4915904209999";
+ const allowed=Boolean(props.staffId);
+ const eligible=Boolean(props.phone&&/^\+[1-9][0-9]{7,14}$/.test(props.phone)&&props.customerId&&props.requestId);
  const active=!!call&&call.state!=="ended";
- useEffect(()=>{let live=true;if(allowed)void request<Config>(path).then(c=>{if(!live)return;setConfig(c);props.onEnabled(c.enabled);if(c.active){setCall(c.active);activeId.current=c.active.id;}}).catch(()=>{});else{setConfig(null);props.onEnabled(false);}return()=>{live=false;};},[allowed,props.onEnabled]);
+ const [now,setNow]=useState(Date.now);
+ useEffect(()=>{if(!active||!call?.answeredAt)return;setNow(Date.now());const tick=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(tick);},[active,call?.answeredAt]);
+ const seconds=liveTalkSeconds(call,now);const duration=Math.floor(seconds/60).toString().padStart(2,"0")+":"+(seconds%60).toString().padStart(2,"0");
+ const reported=useRef<string|null>(null);
+ const endedCallback=useRef(props.onEnded);endedCallback.current=props.onEnded;
+ useEffect(()=>{if(call?.state!=="ended"||reported.current===call.id)return;reported.current=call.id;endedCallback.current?.();const timer=setTimeout(()=>endedCallback.current?.(),6500);return()=>clearTimeout(timer);},[call?.state,call?.id]);
+ useEffect(()=>{let live=true;if(allowed){props.onEnabled(true);void request<Config>(path).then(c=>{if(!live)return;setConfig(c);props.onEnabled(c.enabled);if(c.active){setCall(c.active);activeId.current=c.active.id;}}).catch(()=>{if(live){props.onEnabled(true);setConfig({enabled:true,ready:false,sipUsername:"",sipPassword:"",active:null});setError("Telefonie derzeit nicht bereit. Bitte prüfe dein persönliches Telefonkonto und lade die Seite erneut.");}});}else{setConfig(null);props.onEnabled(false);}return()=>{live=false;};},[allowed,props.staffId,props.onEnabled]);
  useEffect(()=>{props.onBusy(active||starting);},[active,starting,props.onBusy]);
  useEffect(()=>{
   if(!call||call.state==="ended")return;
@@ -37,8 +44,8 @@ export function PilotPhone(props:{staffId:string|undefined;customerId:string|und
    const user=new SimpleUser("wss://ops.neontrip.de/ops-pilot/ws",{aor:"sip:ops-pilot@ops.neontrip.de",reconnectionAttempts:0,media:{constraints:{audio:true,video:false},remote:{audio:audio.current}},userAgentOptions:{authorizationUsername:config.sipUsername,authorizationPassword:config.sipPassword,logLevel:"error",logConfiguration:false},delegate:{onServerDisconnect:()=>{if(activeId.current)void stop();}}});
    sip.current=user;await user.connect();if(stopped.current){await user.disconnect();return;}
    activeId.current=id;
-   setCall({id,staffId:props.staffId!,deviceId:"",customerId:props.customerId,requestId:props.requestId,phone:"+4915904209999",stage:"request",state:"reserved",createdAt:Date.now(),answeredAt:null,endedAt:null,talkSeconds:0,durationConfirmed:false,revision:0});
-   const result=await request<{call:PilotCall}>(path,{action:"start",id,customerId:props.customerId,requestId:props.requestId});setCall(result.call);
+   setCall({id,staffId:props.staffId!,deviceId:"",customerId:props.customerId,requestId:props.requestId,phone:props.phone!,stage:"request",state:"reserved",createdAt:Date.now(),answeredAt:null,endedAt:null,talkSeconds:0,durationConfirmed:false,revision:0});
+   const result=await request<{call:PilotCall}>(path,{action:"start",id,customerId:props.customerId,requestId:props.requestId,phone:props.phone});setCall(result.call);props.onStarted?.(result.call.customerId,result.call.requestId,new Date(result.call.createdAt).toISOString());
    if(stopped.current){await stop();return;}
    if(result.call.state!=="reserved")throw new Error("Der Anruf wurde bereits verarbeitet. Kein erneutes Wählen.");
    await user.call("sip:"+id+"@ops.neontrip.de");
@@ -46,9 +53,10 @@ export function PilotPhone(props:{staffId:string|undefined;customerId:string|und
   finally{lock.current=false;setStarting(false);}
  }
  if(!allowed||!config?.enabled||(!eligible&&!active&&!starting))return null;
- return <div aria-label="OPS Pilot Rahim"><audio ref={audio} autoPlay/>
-  {active||starting?<button type="button" className={styles.button} style={{background:"#b42318",color:"white"}} onClick={()=>void stop()}>Auflegen{call?.state==="stopping"?" · Bestätigung ausstehend":""}</button>:<button type="button" className={styles.button+" "+styles.primary} disabled={props.disabled||!config.ready} onClick={()=>void start()}>Mit OPS Pilot Rahim anrufen</button>}
-  <small role="status">{starting?"Verbindung wird vorbereitet …":call?.state==="connected"?"Gespräch verbunden":call?.state==="ended"?`Gespräch beendet · ${call.talkSeconds} Sekunden${call.durationConfirmed?" bestätigt":" · Dauer noch nicht bestätigt"}`:active?"Anruf wird aufgebaut …":"Nur deine Testnummer · Audio über diesen Browser"}</small>
+ return <div aria-label="OPS Telefon"><audio ref={audio} autoPlay/>
+  {active||starting?<button type="button" className={styles.button} style={{background:"#b42318",color:"white"}} onClick={()=>void stop()}>Auflegen{call?.state==="stopping"?" · Bestätigung ausstehend":""}</button>:<button type="button" className={styles.button+" "+styles.primary} disabled={props.disabled||!config.ready} onClick={()=>void start()}>In OPS anrufen</button>}
+  <small role="status">{starting?"Verbindung wird vorbereitet …":call?.state==="connected"?("Gespräch verbunden · "+duration):call?.state==="ended"?`Gespräch beendet · ${call.talkSeconds} Sekunden${call.durationConfirmed?" bestätigt":" · Dauer noch nicht bestätigt"}`:active?"Anruf wird aufgebaut …":"Audio über diesen Browser · Anruf wird erfasst"}</small>
+  {call?.answeredAt&&active&&<strong role="timer" aria-label="Gesprächsdauer" style={{display:"block",fontVariantNumeric:"tabular-nums",fontSize:"1.5rem"}}>{duration}</strong>}
   {error&&<p role="alert">{error}</p>}
  </div>;
 }

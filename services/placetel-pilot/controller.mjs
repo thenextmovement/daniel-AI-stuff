@@ -31,7 +31,7 @@ export class PilotController {
    try{
     await this.ari("POST","/channels/"+encodeURIComponent(channel)+"/ring");
     if(this.calls.get(id).cancelRequestedAt!==null)return;
-    await this.ari("POST","/channels/create",{channelId:r.customerChannel,endpoint:"PJSIP/"+PILOT_PHONE+"@placetel",app:"ops-pilot",appArgs:id+",customer",originator:channel});
+    await this.ari("POST","/channels/create",{channelId:r.customerChannel,endpoint:"PJSIP/"+r.phone+"@placetel",app:"ops-pilot",appArgs:id+",customer",originator:channel});
     // Verified outgoing number assigned to this dedicated Placetel pilot.
     for(const header of ["P-Preferred-Identity","P-Asserted-Identity"]){
      if(this.calls.get(id).cancelRequestedAt!==null)return;

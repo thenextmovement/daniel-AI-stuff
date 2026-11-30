@@ -15,9 +15,10 @@ const event={id:"00000000-0000-4000-8000-000000000003",staffId:"c618927b-6b4e-42
 const req=(body,token="test-token")=>new Request("https://ops.neontrip.de/api/internal/voice-pilot-events",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify(body)});
 assert.equal((await POST(req(event,"wrong"))).status,401);assert.equal(state.queries.length,0);
 assert.equal((await POST(req(event))).status,200);assert.equal(state.patches.length,1);assert.equal(state.patches[0].talk_seconds,61);
-assert.equal(state.queries[0].device_id,"eq.device");assert.equal(state.queries[1].revision,"lt.3");
+assert.equal(state.queries[0].device_id,"eq.device");assert.equal(state.queries[0].phone,"eq."+event.phone);assert.equal(state.queries[1].revision,"lt.3");
 await POST(req({...event,revision:2,talkSeconds:0}));await POST(req(event));assert.equal(state.patches.length,1);
-state.found=false;assert.equal((await POST(req({...event,revision:4}))).status,503);assert.equal(state.patches.length,1);
+assert.equal((await POST(req({...event,staffId:"0f828912-0611-4c89-a8d5-89ff52a6c202",revision:4}))).status,200);assert.equal(state.patches.length,2);
+state.found=false;assert.equal((await POST(req({...event,revision:5}))).status,503);assert.equal(state.patches.length,2);
 assert.equal((await POST(req({...event,phone:"+49123456789"}))).status,503);
 console.log("PASS tracking authentication, immutable binding, stale/duplicate events and wrong destination");
 
