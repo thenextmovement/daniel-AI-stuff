@@ -10116,7 +10116,7 @@
       "methods": [
         "GET"
       ],
-      "coverage": "Personal Fabienne device required; no MCP access to another employees commission."
+      "coverage": "Personal Fabienne, Rahim or Daniel device required; no MCP access to employee commission."
     },
     {
       "source": "src/app/api/ops/voice-phone/incoming/route.ts",
