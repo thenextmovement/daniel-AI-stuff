@@ -1,4 +1,12 @@
 export const COMMISSION_STAFF = "0f828912-0611-4c89-a8d5-89ff52a6c202";
+// Read access never changes the employee whose sales receive commission.
+export function canViewFabienneCommission(staffId?:string|null) {
+ return !!staffId && [
+  COMMISSION_STAFF,
+  "c618927b-6b4e-425d-917a-be72e7b905bf", // Rahim
+  "0f828912-0611-4c89-a8d5-89ff52a6c201", // Daniel
+ ].includes(staffId);
+}
 export const COMMISSION_START = "2026-11-30T23:00:00.000Z";
 export const COMMISSION_TIERS = [
  [60000,0],[70000,75],[80000,150],[90000,225],[100000,520],

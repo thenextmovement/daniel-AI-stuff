@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {build} from "esbuild";import {createServer} from "node:http";import {chromium} from "playwright";
-const built=await build({stdin:{contents:`import React from 'react';import{createRoot}from'react-dom/client';import{CommissionPanel}from'./src/app/ops/voice-copilot/commission-panel';const staff=new URLSearchParams(location.search).has('other')?'other':'0f828912-0611-4c89-a8d5-89ff52a6c202';createRoot(document.getElementById('root')).render(<CommissionPanel staffId={staff}/>);`,resolveDir:process.cwd(),loader:"tsx"},bundle:true,write:false,outdir:"/tmp/commission-preview",jsx:"automatic",define:{"process.env.NODE_ENV":'"production"'}});
+const built=await build({stdin:{contents:`import React from 'react';import{createRoot}from'react-dom/client';import{CommissionPanel}from'./src/app/ops/voice-copilot/commission-panel';const staff=new URLSearchParams(location.search).get('staff')||'0f828912-0611-4c89-a8d5-89ff52a6c202';createRoot(document.getElementById('root')).render(<CommissionPanel staffId={staff}/>);`,resolveDir:process.cwd(),loader:"tsx"},bundle:true,write:false,outdir:"/tmp/commission-preview",jsx:"automatic",define:{"process.env.NODE_ENV":'"production"'}});
 const js=built.outputFiles.find(f=>f.path.endsWith(".js")).text,css=built.outputFiles.find(f=>f.path.endsWith(".css"))?.text||"";
 const server=createServer((req,res)=>{res.setHeader("content-type",req.url==="/app.js"?"application/javascript":"text/html");res.end(req.url==="/app.js"?js:`<meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><div id="root"></div><script src="/app.js"></script>`)});await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const browser=await chromium.launch();
@@ -13,6 +13,15 @@ assert.ok(await page.getByRole("dialog").evaluate(el=>el.scrollWidth<=el.clientW
 await page.screenshot({path:`/tmp/voice-commission-${width}.png`});
 await page.keyboard.press("Escape");assert.equal(await page.getByRole("dialog").isVisible(),false);
 fail=true;await page.getByRole("button",{name:"Meine Provision & Ziele"}).click();await page.getByRole("alert").waitFor();assert.equal(await page.getByText("540,00 €",{exact:true}).count(),1,"last confirmed value preserved");
-await page.goto(`http://127.0.0.1:${server.address().port}?other`);assert.equal(await page.getByRole("button",{name:"Meine Provision & Ziele"}).count(),0);
+await page.goto(`http://127.0.0.1:${server.address().port}?staff=other`);assert.equal(await page.getByRole("button",{name:"Meine Provision & Ziele"}).count(),0);
+fail=false;
+for(const staff of ["c618927b-6b4e-425d-917a-be72e7b905bf","0f828912-0611-4c89-a8d5-89ff52a6c201"]) {
+ await page.goto(`http://127.0.0.1:${server.address().port}?staff=${staff}`);
+ await page.getByRole("button",{name:"Fabiennes Provision & Ziele"}).click();
+ await page.getByText("540,00 €",{exact:true}).waitFor();
+ assert.equal(await page.getByRole("heading",{name:"Fabiennes Provision & Ziele"}).count(),1);
+ await page.screenshot({path:`/tmp/fabienne-viewer-${width}.png`});
+ await page.getByRole("button",{name:"Provisionsansicht schließen"}).click();
+}
 await page.close();console.log("PASS commission popup",width);
 }}finally{await browser.close();await new Promise(r=>server.close(r))}
