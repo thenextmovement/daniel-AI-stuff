@@ -9,12 +9,12 @@ const page=await browser.newPage({viewport:{width,height:900}});const writes=[],
 page.on('pageerror',e=>errors.push(e.message));
 await page.route('**/api/**',r=>{const req=r.request(),url=new URL(req.url());if(req.method()==='PATCH'){writes.push(req.postDataJSON());return r.fulfill(fail?{status:409,json:{error:'Bitte aktualisieren'}}:{json:{ok:true,state:{revision:1}}});}queries.push(url.searchParams.toString());return r.fulfill({json:{ok:true,results:[lead],total:1,nextOffset:null}})});
 await page.goto(`http://127.0.0.1:${server.address().port}`);
-const inquiry=page.getByRole('region',{name:'Anfragen',exact:true});await inquiry.getByRole('button',{name:'Angerufen',exact:true}).waitFor();
+const inquiry=page.getByRole('region',{name:'Anfragen',exact:true});await inquiry.getByRole('button',{name:'Als angerufen markieren',exact:true}).waitFor();
 assert.equal(await inquiry.getByRole('checkbox').isChecked(),false);assert.ok(queries.some(q=>new URLSearchParams(q).get('filter')==='inquiries'));
 await Promise.all([page.waitForResponse(r=>r.url().includes('inquiries_overdue')),inquiry.getByRole('checkbox').check()]);
-await inquiry.getByRole('button',{name:'Angerufen',exact:true}).click();await page.waitForTimeout(100);assert.equal(writes.at(-1).status,'called');
+await inquiry.getByRole('button',{name:'Als angerufen markieren',exact:true}).click();await page.waitForTimeout(100);assert.equal(writes.at(-1).status,'called');
 await inquiry.getByRole('button',{name:'Ignorieren',exact:true}).click();await page.waitForTimeout(100);assert.equal(writes.at(-1).status,'ignored');
-const hot=page.getByRole('region',{name:'Hot-Leads',exact:true});await hot.getByRole('checkbox').check();await page.waitForTimeout(100);assert.ok(queries.some(q=>new URLSearchParams(q).get('filter')==='offers_today'&&new URLSearchParams(q).get('sort')==='sent'));
+const hot=page.getByRole('region',{name:'Hot-Leads',exact:true});await hot.getByRole('checkbox',{name:'Heute verschickte Angebote'}).check();await page.waitForTimeout(100);assert.ok(queries.some(q=>new URLSearchParams(q).get('filter')==='offers_today'&&new URLSearchParams(q).get('sort')==='sent'));
 const planner=page.getByRole('region',{name:'Nächsten Anruf planen',exact:true});assert.equal(await planner.locator('details').getAttribute('open'),null);await planner.locator('summary').click();
 await planner.getByRole('button',{name:'Nicht erreicht',exact:true}).click();const popup=page.getByRole('dialog',{name:'Nicht erreicht – Wiedervorlage'});await popup.waitFor();assert.equal(writes.length,2);
 await popup.getByRole('button',{name:'Abbrechen'}).click();assert.equal(writes.length,2);

@@ -21,7 +21,7 @@ try{
   });
   await page.goto(process.env.PREVIEW_URL||'http://127.0.0.1:44223/ops/voice-copilot');
   assert.equal(await page.getByRole('button',{name:'Anfragen',exact:true}).getAttribute('aria-pressed'),'true');
-  await page.getByRole('region',{name:'Anfragen',exact:true}).getByRole('button',{name:'Angerufen',exact:true}).first().waitFor();
+  await page.getByRole('region',{name:'Anfragen',exact:true}).getByRole('button',{name:'Als angerufen markieren',exact:true}).first().waitFor();
   const tabLayout=await page.getByLabel('Kundenliste',{exact:true}).evaluate(el=>({columns:getComputedStyle(el).gridTemplateColumns,ys:Array.from(el.querySelectorAll('button'),b=>b.getBoundingClientRect().y)}));
   assert.ok(Math.max(...tabLayout.ys)-Math.min(...tabLayout.ys)<2,JSON.stringify(tabLayout));
   await page.getByRole('button',{name:'Telefonbuch öffnen'}).click();await page.getByRole('heading',{name:'Kundenverzeichnis'}).waitFor();
