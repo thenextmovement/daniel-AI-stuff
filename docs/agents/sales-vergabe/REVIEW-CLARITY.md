@@ -88,3 +88,25 @@ aller Originalzitate/Quellenlinks, unverändertem Entwurf beim Beleg-Aufklappen,
 21 Dateien, manuellen Texten, Neuladen und Konflikt-/Freigabesicherungen.
 Quote-Suite: 1.985 bestanden, zwei bestehende Skips, keine Fehler (1.987 gesamt).
 Desktop- und 390-px-Ansicht kontrolliert, keine Browserfehler/kein Seitenüberlauf.
+
+## Verständliche Arbeitsführung – weitere lokale Vorschau
+
+Auf Nutzerwunsch bleibt die freigegebene ruhige Gestaltung bestehen. Ergänzt wird
+nur eine sichtbare nächste Aufgabe mit Sprung zur bereits vorhandenen Feldnavigation
+sowie verständlichere Beschriftungen (Titelbild, Produktionskarte, Originalfundstellen).
+Kein neuer Assistent, keine neue Schrittlogik oder Speicherung: die nächste Aufgabe
+stammt ausschließlich aus den bestehenden offenen Prüfproblemen. Der Sprung öffnet
+bestehende Details und fokussiert das Feld; er entscheidet und speichert nichts.
+Bei laufender/unklarer Vorbereitung, gesperrtem Entwurf oder Speicherfehler wird
+keine konkurrierende Aufgabenführung angezeigt. Alle Inhalte und Aktionen bleiben
+zugänglich, die abschließende Produktionswirkung wird direkt am Freigabebutton erklärt.
+Ziel: verständlicher nächster Schritt. Nachbar: vorhandene Prüfungen, Belege und
+manuelle Entscheidungen. Wirkung: nur Navigation und Sprache, keine automatische
+Entscheidung. Die bestehende Referenz und Komponenten werden weiterverwendet;
+keine neue visuelle Richtung, Fremdkomponenten oder externe Gestaltungsvorlagen.
+
+Diese zusätzliche Vorschau besteht beide vorhandenen UI-Läufe (komplexe lokale
+Kopie und synthetisches Beispiel), einschließlich Sprung zum ausgeklappten offenen
+Hinweis ohne Entwurfsänderung. Produktnummern, Originalbelege, 21 Dateizugriffe,
+Speichern/Neuladen und Konflikt-/Freigabesicherungen bleiben geprüft. Build und
+TypeScript bestanden; Desktop/Mobil angesehen. Noch nicht veröffentlicht.

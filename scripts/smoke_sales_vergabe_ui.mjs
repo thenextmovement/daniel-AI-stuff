@@ -918,7 +918,11 @@ async function main() {
   }
   await filesHistory.click();
   assert(JSON.stringify(reviewDraft) === beforeExpanding && reviewPosts.length === 0, "Auf-/Zuklappen ändert den Entwurf oder startet eine Aktion");
-  await history.getByText("Hinweise lesen und einzeln entscheiden", { exact: true }).click();
+  const beforeNextPoint = JSON.stringify(reviewDraft);
+  await panel.getByRole("button", { name: "Nächsten offenen Punkt ansehen", exact: true }).click();
+  const firstNote = history.locator('[data-review-field="decisions.preserve-card-instructions"]');
+  await firstNote.waitFor({ state: "visible" });
+  assert(JSON.stringify(reviewDraft) === beforeNextPoint && reviewPosts.length === 0, "Weg zum nächsten Punkt verändert den Entwurf oder startet Produktion");
   const beforeEvidence = JSON.stringify(reviewDraft);
   for (const change of prepared.analysis.changes.filter(c => /^preserve-card-instructions/.test(c.id))) {
     const note = history.locator(`[data-review-field="decisions.${change.id}"]`);
@@ -939,7 +943,7 @@ async function main() {
   await panel.getByText(/^Gespeichert /).waitFor();
   await panel.getByText("Produktionskartentext ansehen und bearbeiten", { exact: true }).click();
   await panel.getByRole("button", { name: "Text anpassen", exact: true }).click();
-  const manualDescription = panel.getByLabel("Produktionsbeschreibung (English)");
+  const manualDescription = panel.getByLabel("Text für die Produktion (Englisch)");
   const retainedDescription = (await manualDescription.inputValue()) + "\nManually checked note.";
   await manualDescription.fill(retainedDescription);
   await panel.getByText(/^Gespeichert /).waitFor();
