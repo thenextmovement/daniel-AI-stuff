@@ -7370,6 +7370,7 @@
         "create_deadline_tasks",
         "diagnose_sales_flow",
         "mark_in_production",
+        "prepare_next_production_review",
         "request_payment_reminder",
         "retry_shopify_tag",
         "retry_trello_projection",
@@ -7382,11 +7383,11 @@
         "upsert_sale"
       ],
       "requestTypes": [
-        "type SupplierSalesPostBody = {\n  action?:\n    | \"upsert_sale\"\n    | \"assign_supplier\"\n    | \"acknowledge_post_order_change\"\n    | \"update_payment_decision\"\n    | \"request_payment_reminder\"\n    | \"send_order_confirmation_email\"\n    | \"retry_shopify_tag\"\n    | \"retry_trello_projection\"\n    | \"set_trello_card\"\n    | \"upload_approved_design\"\n    | \"mark_in_production\"\n    | \"apply_no_payment_reminder_tag\"\n    | \"create_deadline_tasks\"\n    | \"cleanup_supplier_assignment_tasks\"\n    | \"sync_completed_offers\"\n    | \"sync_shopify_supplier_tags\"\n    | \"diagnose_sales_flow\";\n  payload?: unknown;\n  sale?: unknown;\n  order?: unknown;\n  saleId?: string | null;\n  supplier?: SupplierSaleSupplier | null;\n  requestedDeliveryDate?: string | null;\n  specialSupplierName?: string | null;\n  shopifySupplierTagConfirmed?: boolean | null;\n  assignmentNote?: string | null;\n  trelloCard?: string | null;\n  reviewNote?: string | null;\n  paymentDecisionStatus?: SupplierSalePaymentDecision | null;\n  paymentDueAt?: string | null;\n  requestedBy?: string | null;\n  recipientEmail?: string | null;\n  paymentLink?: string | null;\n  message?: string | null;\n  operatorName?: string | null;\n  assigneeLabel?: string | null;\n  agentToken?: string | null;\n  idempotencyKey?: string | null;\n  limit?: number | string | null;\n};"
+        "type SupplierSalesPostBody = {\n  action?:\n    | \"upsert_sale\"\n    | \"assign_supplier\"\n    | \"acknowledge_post_order_change\"\n    | \"update_payment_decision\"\n    | \"request_payment_reminder\"\n    | \"send_order_confirmation_email\"\n    | \"retry_shopify_tag\"\n    | \"retry_trello_projection\"\n    | \"set_trello_card\"\n    | \"upload_approved_design\"\n    | \"mark_in_production\"\n    | \"apply_no_payment_reminder_tag\"\n    | \"create_deadline_tasks\"\n    | \"cleanup_supplier_assignment_tasks\"\n    | \"sync_completed_offers\"\n    | \"sync_shopify_supplier_tags\"\n    | \"diagnose_sales_flow\"\n    | \"prepare_next_production_review\"\n    | \"prepare_production_review\"\n    | \"save_production_review_draft\";\n  payload?: unknown;\n  sale?: unknown;\n  order?: unknown;\n  saleId?: string | null;\n  supplier?: SupplierSaleSupplier | null;\n  requestedDeliveryDate?: string | null;\n  specialSupplierName?: string | null;\n  shopifySupplierTagConfirmed?: boolean | null;\n  assignmentNote?: string | null;\n  trelloCard?: string | null;\n  reviewNote?: string | null;\n  paymentDecisionStatus?: SupplierSalePaymentDecision | null;\n  paymentDueAt?: string | null;\n  requestedBy?: string | null;\n  recipientEmail?: string | null;\n  paymentLink?: string | null;\n  message?: string | null;\n  operatorName?: string | null;\n  assigneeLabel?: string | null;\n  agentToken?: string | null;\n  idempotencyKey?: string | null;\n  limit?: number | string | null;\n  productionApproval?: ReviewApproval | null;\n  productionDraftRevision?: number;\n  draft?: ReviewDraftInput;\n  expectedRevision?: number;\n  manualTrelloHandoff?: { card: string; confirmed: boolean } | null;\n};"
       ],
       "source": "src/app/api/ops/supplier-sales/route.ts",
       "readOnly": false,
-      "notes": "Canonical Ops route validates input and applies its existing role, version, approval, payment and idempotency guards. Non-GET may send messages, publish, create paid jobs or change production state. No automatic retry after an uncertain result.",
+      "notes": "Canonical Ops route validates input and applies its existing role, version, approval, payment and idempotency guards. Non-GET may send messages, publish, create paid jobs or change production state. No automatic retry after an uncertain result. prepare_next_production_review selects at most one eligible paid Offers/Quentin sale on the server and writes only an internal review. Its body permits only action, agentToken and operatorName; never pass saleId or approval data. It does not release production or retry an earlier attempt.",
       "inputContracts": [
         {
           "name": "assignSupplierSale",
@@ -7580,8 +7581,13 @@
         },
         {
           "name": "SupplierSalesPostBody",
-          "type": "{ action?: \"upsert_sale\" | \"assign_supplier\" | \"acknowledge_post_order_change\" | \"update_payment_decision\" | \"request_payment_reminder\" | \"send_order_confirmation_email\" | \"retry_shopify_tag\" | \"retry_trello_projection\" | \"set_trello_card\" | \"upload_approved_design\" | \"mark_in_production\" | \"apply_no_payment_reminder_tag\" | \"create_deadline_tasks\" | \"cleanup_supplier_assignment_tasks\" | \"sync_completed_offers\" | \"sync_shopify_supplier_tags\" | \"diagnose_sales_flow\"; payload?: unknown; sale?: unknown; order?: unknown; saleId?: string | null; supplier?: SupplierSaleSupplier | null; requestedDeliveryDate?: string | null; specialSupplierName?: string | null; shopifySupplierTagConfirmed?: boolean | null; assignmentNote?: string | null; trelloCard?: string | null; reviewNote?: string | null; paymentDecisionStatus?: SupplierSalePaymentDecision | null; paymentDueAt?: string | null; requestedBy?: string | null; recipientEmail?: string | null; paymentLink?: string | null; message?: string | null; operatorName?: string | null; assigneeLabel?: string | null; agentToken?: string | null; idempotencyKey?: string | null; limit?: number | string | null; }",
+          "type": "{ action?: | \"upsert_sale\" | \"assign_supplier\" | \"acknowledge_post_order_change\" | \"update_payment_decision\" | \"request_payment_reminder\" | \"send_order_confirmation_email\" | \"retry_shopify_tag\" | \"retry_trello_projection\" | \"set_trello_card\" | \"upload_approved_design\" | \"mark_in_production\" | \"apply_no_payment_reminder_tag\" | \"create_deadline_tasks\" | \"cleanup_supplier_assignment_tasks\" | \"sync_completed_offers\" | \"sync_shopify_supplier_tags\" | \"diagnose_sales_flow\" | \"prepare_next_production_review\" | \"prepare_production_review\" | \"save_production_review_draft\"; payload?: unknown; sale?: unknown; order?: unknown; saleId?: string | null; supplier?: SupplierSaleSupplier | null; requestedDeliveryDate?: string | null; specialSupplierName?: string | null; shopifySupplierTagConfirmed?: boolean | null; assignmentNote?: string | null; trelloCard?: string | null; reviewNote?: string | null; paymentDecisionStatus?: SupplierSalePaymentDecision | null; paymentDueAt?: string | null; requestedBy?: string | null; recipientEmail?: string | null; paymentLink?: string | null; message?: string | null; operatorName?: string | null; assigneeLabel?: string | null; agentToken?: string | null; idempotencyKey?: string | null; limit?: number | string | null; productionApproval?: ReviewApproval | null; productionDraftRevision?: number; draft?: ReviewDraftInput; expectedRevision?: number; manualTrelloHandoff?: { card: string; confirmed: boolean } | null; }",
           "source": "src/app/api/ops/supplier-sales/route.ts"
+        },
+        {
+          "name": "prepareNextSupplierSaleProductionReview",
+          "parameters": [],
+          "source": "src/lib/ops/supplier-sales.ts"
         }
       ],
       "inputTypes": [
@@ -9860,7 +9866,7 @@
     },
     {
       "source": "src/app/api/ops/supplier-sales/route.ts",
-      "sha256": "860c1fac48421a9e60a2e3efaf078b87f74cf75f7bbf41ec86c50cb350a9a38e",
+      "sha256": "bea3d42bb92dd519cffe7e863c4f3c3d8f8b15a449e75506fec05e72ef437d69",
       "methods": [
         "GET",
         "POST"
@@ -10289,7 +10295,7 @@
     },
     {
       "source": "src/lib/quotes/trello.ts",
-      "sha256": "24bdb6abc47cb12833a3d233e3fe2eabafe5b582bd87c2383981963175bdb6ef"
+      "sha256": "74c774f53c4e7e4cacb21a3309e0943fd8011f8c2489ce9ba6fe334e32d71f4f"
     },
     {
       "source": "src/app/api/ops/company-brain/actions/route.ts",
@@ -10433,7 +10439,7 @@
     },
     {
       "source": "src/lib/ops/supplier-sales.ts",
-      "sha256": "866bf40c7a29b4d4982d67e723a5c040f47ef58859facac00ea05531772f98e1"
+      "sha256": "e2dd85d90b563da14939f844067e80a6fc2e3148d33a6a46c88b204fc6d5326e"
     },
     {
       "source": "src/lib/ops/voice-knowledge.ts",

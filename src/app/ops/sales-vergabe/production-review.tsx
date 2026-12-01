@@ -7,7 +7,7 @@ import {
   designMappingQuestions, confirmPurchasedDesigns, openImageVariants, decideImageVariants, reviewAttachmentLabel, reviewOpenStepCount,
   openDocumentSuggestions, confirmDocumentSuggestions, reviewedDeliveryNote, confirmDeliveryNote, drawingReviewRecommendation,
   drawingSizeUpdate, confirmDrawingSizeUpdate,
-  type ProductionReview, type ReviewApproval, type ProductionPriority, type ReviewDraft, type ReviewDraftInput, type ReviewRecoveryAction, type ReviewProblem,
+  type ProductionReview, type ReviewApproval, type ProductionPriority, type ReviewDraft, type ReviewDraftInput, type ReviewRecoveryAction, type ReviewProblem, type ReviewPreparation,
 } from "@/lib/ops/supplier-sale-review";
 import type { ProductionHandoff } from "@/lib/ops/supplier-sale-handoff";
 
@@ -15,7 +15,7 @@ const fieldClass = "w-full min-w-0 rounded-lg border border-stone-300 bg-white p
 const buttonClass = "inline-flex items-center justify-center gap-2 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-medium disabled:opacity-50";
 const safeLink = (value: string | null) => value?.startsWith("https://") ? value : undefined;
 
-type ReviewState = { review: ProductionReview; draft?: ReviewDraft | null; approval?: ReviewApproval | null; handoff?: ProductionHandoff | null };
+type ReviewState = { review: ProductionReview; draft?: ReviewDraft | null; approval?: ReviewApproval | null; handoff?: ProductionHandoff | null; preparation?: ReviewPreparation | null };
 type ReviewFailure = { message: string; code?: string; action: ReviewRecoveryAction };
 function responseFailure(payload: { error?: string; issues?: string[]; code?: string; recoveryAction?: ReviewRecoveryAction }, status?: number): ReviewFailure {
   return { message: status === 401 ? "Deine Ops-Anmeldung ist abgelaufen. Bitte erneut anmelden und den gespeicherten Entwurf öffnen."
@@ -33,6 +33,7 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
   const [approval, setApproval] = useState<ReviewApproval | null>(null);
   const [handoff, setHandoff] = useState<ProductionHandoff | null>(null);
   const [busy, setBusy] = useState(false);
+  const [preparation, setPreparation] = useState<ReviewPreparation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [recoveryAction, setRecoveryAction] = useState<ReviewRecoveryAction>("retry");
   const [statusUnclear, setStatusUnclear] = useState(false);
@@ -133,6 +134,12 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
       } : { cache: "no-store", signal: AbortSignal.timeout(30_000) });
       const payload = await response.json();
       if (!response.ok || !payload.ok) { showFailure(responseFailure(payload, response.status)); return; }
+      setPreparation(payload.preparation || null);
+      if (!regenerate && payload.preparation && ["running", "failed", "interrupted"].includes(payload.preparation.status)) {
+        if (payload.review && !loaded.current) install(payload);
+        showFailure({ message: payload.preparation.message || "Der Auftrag wird bereits vorbereitet. Bitte später Stand laden.", action: payload.preparation.status === "running" ? "load" : "prepare" });
+        return;
+      }
       if (!payload.review && !regenerate) { await load(true); return; }
       if (!payload.review) throw new Error("Prüfentwurf fehlt.");
       if (initialInput && initialInput !== JSON.stringify(inputRef.current)) {
@@ -290,7 +297,7 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
         <div><h3 className="font-semibold text-stone-950">Vergabe prüfen</h3><p className="mt-1 text-sm text-stone-600">Bestellung, E-Mails und Quentin-Karte gemeinsam prüfen.</p></div>
         <div className="flex gap-2">
           {handoff || error || statusUnclear ? <button type="button" className={buttonClass} disabled={busy || saving} onClick={() => void load()}>Stand laden</button> : null}
-          <button type="button" className={buttonClass} disabled={transferring || Boolean(handoff?.releaseAttempted) || Boolean(saveError)} onClick={() => void load(true)}><RefreshCcw className="h-4 w-4" />Neu vorbereiten</button>
+          <button type="button" className={buttonClass} disabled={transferring || preparation?.status === "running" || Boolean(handoff?.releaseAttempted) || Boolean(saveError)} onClick={() => void load(true)}><RefreshCcw className="h-4 w-4" />Neu vorbereiten</button>
           <button type="button" className={buttonClass} aria-label="Produktionsvorschau schließen" disabled={busy || saving || saveState === "saving"} onClick={() => void close()}><X className="h-4 w-4" /></button>
         </div>
       </div>

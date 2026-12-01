@@ -5,6 +5,7 @@ import { hasOpsSession, isOpsPortalBypassed, isOpsPortalConfigured } from "@/lib
 import {
   assignSupplierSale,
   prepareSupplierSaleProductionReview,
+  prepareNextSupplierSaleProductionReview,
   readSupplierSaleProductionReview,
   saveSupplierSaleReviewDraft,
   ProductionReviewError,
@@ -63,6 +64,7 @@ type SupplierSalesPostBody = {
     | "sync_completed_offers"
     | "sync_shopify_supplier_tags"
     | "diagnose_sales_flow"
+    | "prepare_next_production_review"
     | "prepare_production_review"
     | "save_production_review_draft";
   payload?: unknown;
@@ -304,7 +306,7 @@ export async function POST(request: NextRequest) {
   const body = parseJsonBody(rawBody || "{}");
   const action = body.action || "upsert_sale";
   let actor: SupplierSaleActor | null = null;
-  if (action === "upsert_sale" || action === "create_deadline_tasks" || action === "sync_completed_offers" || action === "sync_shopify_supplier_tags") {
+  if (action === "upsert_sale" || action === "create_deadline_tasks" || action === "sync_completed_offers" || action === "sync_shopify_supplier_tags" || action === "prepare_next_production_review") {
     actor = await getActorOrAutomation(request, rawBody, body, body.operatorName || null);
   } else {
     const access = await assertOpsAccess(request, body.operatorName || null);
@@ -314,6 +316,13 @@ export async function POST(request: NextRequest) {
   if (!actor) return unauthorized();
 
   try {
+    if (action === "prepare_next_production_review") {
+      if (Object.keys(body).some(key => !["action", "agentToken", "operatorName"].includes(key))) {
+        throw new QuoteValidationError("Die automatische Vorbereitung wählt genau einen geeigneten Auftrag selbst. Keine Auswahl- oder Freigabedaten erlaubt.", [], 422);
+      }
+      const preparation = await prepareNextSupplierSaleProductionReview();
+      return NextResponse.json({ ok: true, preparation }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     if (action === "save_production_review_draft") {
       const draft = await saveSupplierSaleReviewDraft(String(body.saleId || ""), body.draft, Number(body.expectedRevision ?? -1), actor);
       return NextResponse.json({ ok: true, draft }, { headers: { "Cache-Control": "private, no-store" } });

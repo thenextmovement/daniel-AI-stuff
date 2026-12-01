@@ -12,6 +12,8 @@ import {
   assignSupplierSale,
   productionOrderHash,
   prepareSupplierSaleProductionReview,
+  prepareNextSupplierSaleProductionReview,
+  reviewPreparationStatus,
   saveSupplierSaleReviewDraft,
   readSupplierSaleProductionReview,
   ProductionReviewError,
@@ -184,6 +186,7 @@ async function withMockedAssignmentFetch<T>(
     "MICROSOFT_GRAPH_CLIENT_SECRET",
     "MICROSOFT_GRAPH_CLIENT_ID_NEXT",
     "MICROSOFT_GRAPH_CLIENT_SECRET_NEXT",
+    "OPS_OPENAI_API_KEY",
   ];
   const previousEnv = new Map(envKeys.map((key) => [key, process.env[key]]));
 
@@ -4411,7 +4414,7 @@ test("completed offers sync covers every active row with stable pages and preser
         assignment_status: i < 2 ? "assigned" : "ready_to_assign",
         shopify_tag_sync_status: i < 2 ? "failed" : "not_started",
         updated_at: `2026-11-30T10:00:${String(i).padStart(2, "0")}.000Z`,
-        metadata: { production_review_draft: { revision: 4, assignmentNote: "Keep my decision", approval: { confirmed: false } } },
+        metadata: { production_preparation: { attemptId: "keep-preparation", status: "running" }, production_review_draft: { revision: 4, assignmentNote: "Keep my decision", approval: { confirmed: false } } },
       }));
       // These states must never become candidates, regardless of their timestamps.
       rows.push(...["canceled", "completed", "in_production"].map((status, i) => saleRow({
@@ -4490,6 +4493,7 @@ test("completed offers sync covers every active row with stable pages and preser
             if (url.searchParams.get("updated_at") !== `eq.${current.updated_at}`) return Response.json([]);
             const payload = JSON.parse(String(init?.body));
             assert.deepEqual(payload.metadata.production_review_draft, current.metadata.production_review_draft);
+            assert.deepEqual(payload.metadata.production_preparation, current.metadata.production_preparation);
             assert.equal(payload.assignment_status, current.assignment_status);
             assert.equal(payload.assigned_supplier, current.assigned_supplier);
             // Every write changes the ordering key that previously caused starvation.
@@ -5685,6 +5689,127 @@ test("reviewed assignment rejects pending attempts, changed orders, new mail and
     row.assignment_status="assigned";row.assigned_supplier="quentin";row.shopify_tag_sync_status="synced";row.trello_projection_status="synced";row.supplier_trello_card_id=card.id;
     await assert.rejects(markSupplierSaleInProduction({saleId:row.id}),/Produktion kann noch nicht/);
     assert.equal(writes.length,3);
+  });
+});
+
+test("metadata writers cannot erase a preparation reserved after their last read", async () => {
+  let row = saleRow({ metadata: {} });
+  const preparation = { attemptId: "concurrent-preparation", status: "running" };
+  let writes = 0;
+  await withMockedAssignmentFetch(async (url, init) => {
+    const method = init?.method || "GET";
+    if (url.pathname.endsWith("/supplier_sales") && method === "GET") return Response.json([structuredClone(row)]);
+    if (url.pathname.endsWith("/supplier_sales") && method === "PATCH") {
+      writes++;
+      // Another request wins the reservation after the metadata writer's read.
+      row = { ...row, updated_at: "2026-12-01T14:00:00.000Z", metadata: { production_preparation: preparation } };
+      if (url.searchParams.get("updated_at") && url.searchParams.get("updated_at") !== "eq." + row.updated_at) return Response.json([]);
+      row = { ...row, ...JSON.parse(String(init?.body)) };
+      return Response.json([structuredClone(row)]);
+    }
+    if (url.pathname.endsWith("/supplier_sale_events") || url.pathname.endsWith("/supplier_sale_items")) return Response.json([]);
+    throw new Error("Unexpected access " + method + " " + url.pathname);
+  }, async () => {
+    await assert.rejects(acknowledgeSupplierSalePostOrderChange({ saleId: row.id }), /gleichzeitig geändert/);
+    assert.deepEqual(row.metadata.production_preparation, preparation);
+    assert.equal(writes, 1);
+  });
+});
+
+test("automatic preparation selects one paid offer, fences parallel starts and never releases production", async (t) => {
+  for (const scenario of ["success", "parallel", "ai-failure", "changed", "expired", "replaced"] as const) await t.test(scenario, async () => {
+    const card = { id: "aaaaaaaaaaaaaaaaaaaaaaaa", idBoard: QUENTIN_REVIEW_BOARD, idList: "waiting", name: "#NEONT9999", desc: "Ordered design", closed: false, pos: 1, idAttachmentCover: null, attachments: [] };
+    const accepted = { id: "design-1", title: "LED Neon", quantity: 1, section: "LED Neon", purchasedImageId: "image-1", purchasedImageUrl: "https://angebote.neontrip.de/design/image-1", description: "Size: 100 x 40 cm" };
+    const item = itemRow({ id: "item-fixture", line_item_key: "design-1", product_type: "LED Neon", raw_line_item: { id: "design-1", description: "Size: 100 x 40 cm" } });
+    let row = saleRow({ id: "001", recommended_supplier: "quentin", shopify_order_name: "#NEONT9999", trello_card_id: card.id, request_id: null, offer_snapshot: { lineItems: [accepted] } });
+    const untouched = saleRow({ id: "002", recommended_supplier: "quentin" });
+    let aiCalls = 0, claims = 0;
+    const realNow = Date.now;
+    let now = realNow();
+    Date.now = () => now;
+    try { await withMockedAssignmentFetch(async (url, init) => {
+      const method = init?.method || "GET";
+      if (url.pathname.endsWith("/supplier_sales")) {
+        if (method === "GET") return Response.json(url.searchParams.get("id")?.startsWith("eq.") ? [structuredClone(row)] : url.searchParams.has("id") ? [] : [structuredClone(row), untouched]);
+        assert.equal(method, "PATCH");
+        assert.equal(url.searchParams.get("updated_at"), "eq." + row.updated_at);
+        const patch = JSON.parse(String(init?.body));
+        assert.deepEqual(Object.keys(patch), ["metadata"], "only internal preparation metadata may change");
+        if (patch.metadata.production_preparation.status === "running") claims++;
+        row = { ...row, ...patch, updated_at: new Date(Date.parse(row.updated_at) + 1000).toISOString() };
+        return Response.json([structuredClone(row)]);
+      }
+      if (url.pathname.endsWith("/supplier_sale_items")) { assert.equal(method, "GET"); return Response.json([item]); }
+      if (url.hostname === "angebote.neontrip.de") { assert.equal(method, "GET"); return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } }); }
+      if (url.hostname === "api.trello.com") { assert.equal(method, "GET", "no Trello mutation"); assert.ok(init?.signal, "preparation Trello reads have the shared deadline"); return Response.json(url.pathname.endsWith("/customFields") ? [] : card); }
+      if (url.hostname === "login.microsoftonline.com") return Response.json({ access_token: "fixture" });
+      if (url.hostname === "graph.microsoft.com") { assert.equal(method, "GET", "no email send"); return Response.json({ value: [] }); }
+      if (url.pathname.endsWith("/bucket/customer-documents")) { assert.equal(method, "GET", "no storage upload"); return Response.json({ id: "customer-documents", public: false }); }
+      if (url.hostname === "api.openai.com") {
+        aiCalls++;
+        assert.equal(claims, 1, "claim precedes paid AI work");
+        if (scenario === "parallel") await assert.rejects(prepareSupplierSaleProductionReview(row.id), /bereits vorbereitet/);
+        if (scenario === "ai-failure") return Response.json({ error: "failure" }, { status: 500 });
+        if (scenario === "changed") row = { ...row, assignment_status: "in_production", updated_at: new Date(Date.parse(row.updated_at) + 1000).toISOString() };
+        if (scenario === "expired") now += 151_000;
+        if (scenario === "replaced") row.metadata = { ...row.metadata, production_preparation: { attemptId: "new-owner", status: "running" } };
+        return Response.json({ status: "completed", output: [{ content: [{ type: "output_text", text: JSON.stringify({ changes: [], threads: {} }) }] }] });
+      }
+      throw new Error("Unexpected access " + method + " " + url.hostname + url.pathname);
+    }, async () => {
+      process.env.OPS_OPENAI_API_KEY = "fixture";
+      process.env.MICROSOFT_GRAPH_MAILBOX = "support@neontrip.de";
+      process.env.MICROSOFT_GRAPH_TENANT_ID = "fixture";
+      process.env.MICROSOFT_GRAPH_CLIENT_ID = "fixture";
+      process.env.MICROSOFT_GRAPH_CLIENT_SECRET = "fixture";
+      const result = await prepareNextSupplierSaleProductionReview();
+      const success = scenario === "success" || scenario === "parallel";
+      assert.equal(result.status, success ? "prepared" : "failed", JSON.stringify(result));
+      assert.equal(aiCalls, 1); assert.equal(claims, 1);
+      assert.equal(row.metadata.production_review !== undefined, success);
+      assert.equal(row.assigned_supplier, null);
+      assert.equal(row.metadata.production_handoff, undefined);
+      assert.equal(row.metadata.production_review_draft || null, null);
+      assert.equal(untouched.metadata.production_review, undefined, "at most one candidate per call");
+      if (scenario === "replaced") assert.equal((row.metadata.production_preparation as { attemptId: string }).attemptId, "new-owner");
+      else assert.equal(reviewPreparationStatus(row.metadata)?.status, success ? "prepared" : "failed");
+      const read = await readSupplierSaleProductionReview(row.id);
+      assert.deepEqual(read.preparation, reviewPreparationStatus(row.metadata));
+    }); } finally { Date.now = realNow; }
+  });
+});
+
+test("automatic preparation skips unpaid, Shopify-only, existing drafts, prior failures and changed orders", async () => {
+  const rows = [
+    saleRow({ id: "001", recommended_supplier: "quentin", shopify_payment_status: "pending" }),
+    saleRow({ id: "002", recommended_supplier: "quentin", offer_id: null }),
+    saleRow({ id: "003", recommended_supplier: "quentin", metadata: { production_review: { id: "existing" }, production_review_draft: { revision: 4 } } }),
+    saleRow({ id: "004", recommended_supplier: "quentin", metadata: { production_preparation: { status: "failed" } } }),
+    saleRow({ id: "005", recommended_supplier: "quentin", metadata: { production_handoff: { status: "partial" } } }),
+    saleRow({ id: "006", recommended_supplier: "quentin", metadata: { post_order_review: { status: "change_requested" } } }),
+    saleRow({ id: "007", recommended_supplier: "said" }),
+  ];
+  await withMockedAssignmentFetch((url, init) => {
+    assert.equal(url.pathname, "/rest/v1/supplier_sales"); assert.equal(init?.method || "GET", "GET");
+    assert.equal(url.searchParams.get("order"), "id.asc");
+    return Response.json(url.searchParams.has("id") ? [] : rows);
+  }, async () => assert.equal((await prepareNextSupplierSaleProductionReview()).status, "idle"));
+});
+
+test("preparation automation cannot select a sale or supply an approval, while existing staff actions stay protected", async () => {
+  await withMockedAssignmentFetch((url, init) => {
+    assert.equal(url.pathname, "/rest/v1/supplier_sales"); assert.equal(init?.method || "GET", "GET"); return Response.json([]);
+  }, async () => {
+    process.env.OPS_PORTAL_TOKEN = "staff-only"; process.env.SUPPLIER_SALES_AGENT_API_TOKEN = "automation";
+    process.env.OPS_CLOUDFLARE_ACCESS_ISSUER = "https://fixture.cloudflareaccess.com"; process.env.OPS_CLOUDFLARE_ACCESS_AUD = "fixture";
+    process.env.OPS_REQUIRE_CLOUDFLARE_ACCESS = "true";
+    const post = (body: object, token = "automation") => supplierSalesPOST(new NextRequest("https://ops.neontrip.de/api/ops/supplier-sales", { method: "POST",
+      headers: { host: "ops.neontrip.de", authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify(body) }));
+    assert.equal((await post({ action: "prepare_next_production_review" })).status, 200);
+    for (const field of ["saleId", "productionApproval", "supplier", "limit"]) assert.equal((await post({ action: "prepare_next_production_review", [field]: "override" })).status, 422);
+    assert.equal((await post({ action: "prepare_next_production_review" }, "invalid")).status, 401);
+    for (const action of ["prepare_production_review", "save_production_review_draft", "assign_supplier", "send_order_confirmation_email"])
+      assert.equal((await post({ action, saleId: "001" })).status, 401);
   });
 });
 

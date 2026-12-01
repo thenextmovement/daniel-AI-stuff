@@ -4,6 +4,11 @@ export const PRODUCTION_LISTS = {
   standard: { id: "6347e0971a7efc0482e6c3fe", name: "Sign Approved" },
   express: { id: "6544ca38c328c64bbcabf4e8", name: "Super Urgent Orders" },
 } as const;
+export type ReviewPreparation = {
+  attemptId: string; status: "running" | "prepared" | "failed" | "interrupted";
+  mode: "automatic" | "manual"; startedAt: string; expiresAt: string; message: string | null;
+};
+
 export type ProductionPriority = keyof typeof PRODUCTION_LISTS;
 export type ReviewSource = {
   id: string; kind: "order" | "card" | "mail"; label: string; text: string;

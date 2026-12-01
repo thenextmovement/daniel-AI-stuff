@@ -1116,6 +1116,14 @@ function SaleCard({
             {sale.productSummary || sale.items.map((item) => item.title).join(", ") || "Keine Produktzusammenfassung"}
           </p>
           <SnapshotSelection sale={sale} />
+          {!sale.assignedSupplier && !["completed", "canceled"].includes(sale.assignmentStatus) && (sale.productionPreparation || sale.productionReviewStatus === "prepared") ? (
+            <p role="status" className="mt-3 rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm text-violet-950">
+              {sale.productionPreparation?.status === "running" ? "Vergabe wird vorbereitet. Du kannst später den Stand laden."
+                : sale.productionPreparation?.status === "failed" || sale.productionPreparation?.status === "interrupted"
+                  ? sale.productionPreparation.message || "Vorbereitung nicht abgeschlossen. Bitte Vergabe prüfen."
+                  : "Prüfentwurf liegt bereit. Bitte Vergabe prüfen und bestätigen."}
+            </p>
+          ) : null}
 
           <div className="mt-4 grid gap-2 text-xs text-stone-500 sm:grid-cols-2">
             <div className="inline-flex items-center gap-2">

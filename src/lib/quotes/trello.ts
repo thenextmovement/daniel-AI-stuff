@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import type {
   CustomFieldMap,
   TrelloAction,
@@ -57,7 +58,7 @@ function trelloConfig() {
   return { key, token };
 }
 
-async function trelloFetch<T>(path: string) {
+async function trelloFetch<T>(path: string, signal?: AbortSignal) {
   const { key, token } = trelloConfig();
   const url = new URL(`https://api.trello.com/1${path}`);
   url.searchParams.set("key", key);
@@ -65,12 +66,12 @@ async function trelloFetch<T>(path: string) {
 
   let response: Response | null = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    response = await fetch(url.toString(), { cache: "no-store" });
+    response = await fetch(url.toString(), { cache: "no-store", ...(signal ? { signal } : {}) });
     if (response.status !== 429 || attempt === 2) break;
 
     const retryAfter = Number(response.headers.get("retry-after"));
     const retryAfterMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 750 * (attempt + 1);
-    await new Promise((resolve) => setTimeout(resolve, retryAfterMs));
+    await delay(retryAfterMs, undefined, { signal });
   }
 
   if (!response) throw new Error("Trello Anfrage fehlgeschlagen: keine Antwort.");
@@ -242,7 +243,7 @@ function mapFailureContextAction(action: TrelloAction): TrelloFailureContextActi
   };
 }
 
-export async function getTrelloCard(cardId: string): Promise<TrelloCardData> {
+export async function getTrelloCard(cardId: string, signal?: AbortSignal): Promise<TrelloCardData> {
   const card = await trelloFetch<{
     id: string;
     closed?: boolean;
@@ -255,10 +256,10 @@ export async function getTrelloCard(cardId: string): Promise<TrelloCardData> {
     attachments?: TrelloAttachment[];
     actions?: TrelloAction[];
   }>(
-    `/cards/${encodeURIComponent(cardId)}?fields=id,name,desc,idBoard,idList,labels,closed&labels=all&customFieldItems=true&attachments=true&actions=commentCard&actions_limit=50&action_fields=date,data`,
+    `/cards/${encodeURIComponent(cardId)}?fields=id,name,desc,idBoard,idList,labels,closed&labels=all&customFieldItems=true&attachments=true&actions=commentCard&actions_limit=50&action_fields=date,data`, signal,
   );
   const fields = await trelloFetch<TrelloCustomField[]>(
-    `/boards/${encodeURIComponent(card.idBoard)}/customFields`,
+    `/boards/${encodeURIComponent(card.idBoard)}/customFields`, signal,
   );
   const fieldById = new Map(fields.map((field) => [field.id, field]));
   const customFieldItemById = new Map((card.customFieldItems || []).map((item) => [item.idCustomField, item]));
@@ -363,7 +364,7 @@ export async function getTrelloFailureContext(cardId: string): Promise<TrelloFai
   };
 }
 
-export async function searchTrelloCards(query: string, boardIds: string[] = []) {
+export async function searchTrelloCards(query: string, boardIds: string[] = [], signal?: AbortSignal) {
   const normalizedQuery = String(query || "").trim();
   if (!normalizedQuery) return [] as TrelloCardSearchResult[];
 
@@ -376,7 +377,7 @@ export async function searchTrelloCards(query: string, boardIds: string[] = []) 
     search.set("idBoards", boardIds.join(","));
   }
 
-  const response = await trelloFetch<{ cards?: TrelloCardSearchResult[] }>(`/search?${search.toString()}`);
+  const response = await trelloFetch<{ cards?: TrelloCardSearchResult[] }>(`/search?${search.toString()}`, signal);
   return response.cards || [];
 }
 
@@ -693,8 +694,8 @@ export async function addTrelloCardLabel(input: {
   return (await response.json().catch(() => ({}))) as { id?: string };
 }
 
-export async function getTrelloBoardCustomFields(boardId: string) {
-  return trelloFetch<TrelloCustomField[]>(`/boards/${encodeURIComponent(boardId)}/customFields`);
+export async function getTrelloBoardCustomFields(boardId: string, signal?: AbortSignal) {
+  return trelloFetch<TrelloCustomField[]>(`/boards/${encodeURIComponent(boardId)}/customFields`, signal);
 }
 
 function customFieldNameKey(name: string) {
@@ -719,7 +720,7 @@ export async function getTrelloBoardLists(boardId: string) {
   return (lists || []).filter((list) => !list.closed);
 }
 
-export async function getTrelloBoardSearchCards(boardId: string): Promise<TrelloBoardSearchCard[]> {
+export async function getTrelloBoardSearchCards(boardId: string, signal?: AbortSignal): Promise<TrelloBoardSearchCard[]> {
   const [cards, fields] = await Promise.all([
     trelloFetch<Array<{
       id: string;
@@ -732,9 +733,9 @@ export async function getTrelloBoardSearchCards(boardId: string): Promise<Trello
       dateLastActivity?: string;
       customFieldItems?: TrelloCustomFieldItem[];
     }>>(
-      `/boards/${encodeURIComponent(boardId)}/cards/open?fields=id,name,desc,idBoard,url,shortUrl,closed,dateLastActivity&customFieldItems=true&limit=1000`,
+      `/boards/${encodeURIComponent(boardId)}/cards/open?fields=id,name,desc,idBoard,url,shortUrl,closed,dateLastActivity&customFieldItems=true&limit=1000`, signal,
     ),
-    getTrelloBoardCustomFields(boardId),
+    getTrelloBoardCustomFields(boardId, signal),
   ]);
   const fieldsById = new Map(fields.map((field) => [field.id, field]));
 
@@ -813,9 +814,9 @@ export type ProductionTrelloCard = {
   attachments: Array<TrelloAttachment & { bytes?: number; isUpload?: boolean; date?: string }>;
 };
 
-export async function readProductionTrelloCard(cardId: string): Promise<ProductionTrelloCard> {
+export async function readProductionTrelloCard(cardId: string, signal?: AbortSignal): Promise<ProductionTrelloCard> {
   return trelloFetch<ProductionTrelloCard>(
-    `/cards/${encodeURIComponent(cardId)}?fields=id,idBoard,idList,name,desc,pos,closed,idAttachmentCover&attachments=true&attachment_fields=id,name,fileName,url,mimeType,previews,bytes,isUpload,date`,
+    `/cards/${encodeURIComponent(cardId)}?fields=id,idBoard,idList,name,desc,pos,closed,idAttachmentCover&attachments=true&attachment_fields=id,name,fileName,url,mimeType,previews,bytes,isUpload,date`, signal,
   );
 }
 
@@ -824,14 +825,14 @@ export async function readProductionListCards(listId: string) {
 }
 
 /** Only a real uploaded Trello file; arbitrary attachment links never receive credentials. */
-export async function downloadProductionAttachment(cardId: string, attachment: ProductionTrelloCard["attachments"][number]) {
+export async function downloadProductionAttachment(cardId: string, attachment: ProductionTrelloCard["attachments"][number], fetcher: typeof fetch = fetch) {
   if (!attachment.isUpload || !attachment.url || !/^[a-f0-9]{24}$/i.test(cardId) || !/^[a-f0-9]{24}$/i.test(attachment.id)) {
     throw new Error("Dieser Anhang ist keine sicher herunterladbare Trello-Datei. Bitte behalten.");
   }
   const { key, token } = trelloConfig();
   const name = attachment.fileName || attachment.name || "attachment";
   const endpoint = `https://api.trello.com/1/cards/${cardId}/attachments/${attachment.id}/download/${encodeURIComponent(name)}`;
-  const response = await fetch(endpoint, {
+  const response = await fetcher(endpoint, {
     headers: { Authorization: `OAuth oauth_consumer_key="${key}", oauth_token="${token}"` },
     cache: "no-store", signal: AbortSignal.timeout(30_000),
   });

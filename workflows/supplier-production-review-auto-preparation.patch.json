@@ -1,0 +1,133 @@
+{
+  "workflowId": "xFQTm4E7qw38C9cF",
+  "expectedActiveVersionId": "bcdd0785-7beb-440c-b060-4d6f6f7b9304",
+  "expectedConnection": {
+    "main": [
+      [
+        {
+          "node": "Prepare Shopify Mismatch Watchdog Email",
+          "type": "main",
+          "index": 0
+        }
+      ]
+    ]
+  },
+  "addNodes": [
+    {
+      "id": "review-preparation-gate",
+      "name": "Review Preparation Gate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        460
+      ],
+      "parameters": {
+        "jsCode": "const r = $input.first()?.json;\nconst sync = r?.completedOffersSync;\nif (r?.ok !== true || sync?.status !== 'synced' || sync.failed !== 0 || sync.sources?.activeShopifyRows?.truncated !== false) return [];\nreturn [{ json: {} }];"
+      }
+    },
+    {
+      "id": "ops-prepare-next-review",
+      "name": "Ops: Prepare Next Review",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "retryOnFail": false,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "position": [
+        780,
+        460
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config Preflight').first().json.opsApiUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Host",
+              "value": "ops.neontrip.de"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ $('Config Preflight').first().json.authorizationHeader }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-NEONTRIP-Correlation-ID",
+              "value": "={{ $('Config Preflight').first().json.correlationId + ':review' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { action: 'prepare_next_production_review' } }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 180000,
+          "allowUnauthorizedCerts": true
+        }
+      }
+    },
+    {
+      "id": "review-preparation-result",
+      "name": "Review Preparation Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        460
+      ],
+      "parameters": {
+        "jsCode": "const r = $input.first()?.json;\nconst p = r?.preparation;\nif (r?.ok !== true || !['prepared', 'idle', 'skipped'].includes(p?.status) || p.failed !== 0) throw new Error('Automatische Vergabevorbereitung nicht abgeschlossen. Den gespeicherten Stand in Sales-Vergabe prüfen.');\nreturn [{ json: { status: p.status, prepared: p.prepared, failed: p.failed, saleId: p.saleId || null } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Ops: Sync Completed Offers": {
+      "main": [
+        [
+          {
+            "node": "Prepare Shopify Mismatch Watchdog Email",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Review Preparation Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review Preparation Gate": {
+      "main": [
+        [
+          {
+            "node": "Ops: Prepare Next Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ops: Prepare Next Review": {
+      "main": [
+        [
+          {
+            "node": "Review Preparation Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

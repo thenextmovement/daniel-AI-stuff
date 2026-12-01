@@ -138,7 +138,7 @@ export async function prepareSupplierSaleDocuments(input: {
   for (const a of input.card.attachments.filter(a => /\.pdf$/i.test(a.name || a.fileName || "") || a.mimeType === "application/pdf")) {
     await inspect({ ...manual(`trello:${a.id}`, a.name || a.fileName || "PDF", "trello", a.id, a.url || null), at: a.date }, async () => {
       if ((a.bytes || 0) > 10 * 1024 * 1024) return null;
-      return (await downloadProductionAttachment(input.card.id, a)).bytes;
+      return (await downloadProductionAttachment(input.card.id, a, fetcher)).bytes;
     });
   }
   // Only the current order's incoming attachment messages, and only when a delivery note is requested.
@@ -147,7 +147,7 @@ export async function prepareSupplierSaleDocuments(input: {
       && input.analysis.threads.some(t => t.id === m.threadId && t.relevance === "related"));
     for (const mail of related.slice(0, 12)) {
       try {
-        const attachments = await readSupplierSaleMailPdfs(mail);
+        const attachments = await readSupplierSaleMailPdfs(mail, { fetch: fetcher });
         for (const { attachment: a, bytes } of attachments) {
           const id = `maildoc:${createHash("sha256").update(mail.id + ":" + a.id).digest("hex").slice(0, 24)}`;
           await inspect(manual(id, a.name, "mail", a.id, mail.href, mail.id), async () => bytes);

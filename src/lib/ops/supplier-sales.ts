@@ -9,7 +9,7 @@ import { executeProductionHandoff, type ProductionHandoff } from "./supplier-sal
 import {
   QUENTIN_REVIEW_BOARD, PRODUCTION_LISTS, reviewApprovalProblems, productionPriorityFromDeliveryTitles, type ProductionReview, type ReviewApproval,
   reviewDraftInputIssues, reviewDraftContent, reviewApprovalContent, migrateReviewDraft, type ReviewDraft, type ReviewDraftInput, type ReviewProblem, type ReviewRecoveryAction,
-  type ReviewProduct, type ReviewSource,
+  type ReviewProduct, type ReviewSource, type ReviewPreparation,
 } from "./supplier-sale-review";
 import { createOpsInternalTask, listOpsInternalTasks, type OpsInternalTaskActor } from "@/lib/ops/internal-tasks";
 import {
@@ -318,6 +318,7 @@ export type SupplierSale = {
   assignedBy: string | null;
   productionConfirmedAt: string | null;
   productionReviewStatus?: string | null;
+  productionPreparation?: ReviewPreparation | null;
   manualTrelloHandoffAt?: string | null;
   productionConfirmedBy: string | null;
   manualShopifySupplierTagConfirmedAt: string | null;
@@ -2141,7 +2142,7 @@ function trelloBoardSearchCardFromFullCard(card: Awaited<ReturnType<typeof getTr
   };
 }
 
-async function directQuentinTrelloCandidates(row: SupplierSaleRow) {
+async function directQuentinTrelloCandidates(row: SupplierSaleRow, signal?: AbortSignal) {
   const searches: Array<{ query: string; basis: SupplierSaleTrelloCandidate["matchBasis"] }> = [];
   const requestId = nullableText(row.request_id, 180);
   const customerName = nullableText(row.customer_name, 180);
@@ -2151,11 +2152,11 @@ async function directQuentinTrelloCandidates(row: SupplierSaleRow) {
   if (customerName) searches.push({ query: customerName, basis: "customer_name" });
 
   for (const search of searches) {
-    const searchResults = await searchTrelloCards(search.query, [QUENTIN_NEON_BOARD_ID]).catch(() => []);
+    const searchResults = await searchTrelloCards(search.query, [QUENTIN_NEON_BOARD_ID], signal).catch(() => []);
     const cards = (await Promise.all(
       searchResults
         .filter((card) => card.idBoard === QUENTIN_NEON_BOARD_ID)
-        .map((card) => getTrelloCard(card.id).catch(() => null)),
+        .map((card) => getTrelloCard(card.id, signal).catch(() => null)),
     ))
       .filter((card): card is Awaited<ReturnType<typeof getTrelloCard>> => Boolean(card))
       .map(trelloBoardSearchCardFromFullCard);
@@ -2366,6 +2367,7 @@ function mapSale(row: SupplierSaleRow, items: SupplierSaleItem[] = [], latestEve
     assignedBy: row.assigned_by,
     productionConfirmedAt: nullableText(metadata.production_confirmed_at, 80),
     productionReviewStatus: supplierProductionReviewStatus(metadata),
+    productionPreparation: reviewPreparationStatus(metadata),
     manualTrelloHandoffAt: nullableText(jsonRecord(metadata.manual_trello_handoff).confirmed_at, 80),
     productionConfirmedBy: nullableText(metadata.production_confirmed_by, 120),
     manualShopifySupplierTagConfirmedAt: nullableText(metadata.shopify_supplier_tag_confirmed_at, 80),
@@ -3073,8 +3075,8 @@ function rowFromSale(sale: SupplierSale): SupplierSaleRow {
   };
 }
 
-async function fetchSaleRowById(saleId: string) {
-  const rows = await supabaseRequest<SupplierSaleRow[]>("supplier_sales", undefined, {
+async function fetchSaleRowById(saleId: string, signal?: AbortSignal) {
+  const rows = await supabaseRequest<SupplierSaleRow[]>("supplier_sales", signal ? { signal } : undefined, {
     select: "*",
     id: `eq.${saleId}`,
     limit: 1,
@@ -3159,8 +3161,8 @@ async function fetchExistingSaleRow(input: SupplierSaleInput) {
   return rows[0] || null;
 }
 
-async function fetchItemsForSale(saleId: string) {
-  return supabaseRequest<SupplierSaleItemRow[]>("supplier_sale_items", undefined, {
+async function fetchItemsForSale(saleId: string, signal?: AbortSignal) {
+  return supabaseRequest<SupplierSaleItemRow[]>("supplier_sale_items", signal ? { signal } : undefined, {
     select: "*",
     sale_id: `eq.${saleId}`,
     order: "created_at.asc",
@@ -3190,14 +3192,16 @@ export async function getSupplierSale(saleId: string) {
 async function patchSaleRow(saleId: string, patch: Partial<SupplierSaleRow>) {
   if (patch.metadata) {
     // These entries belong to the production handoff. Legacy metadata writers
-    // must not erase them with a stale full-JSON replacement.
+    // must not erase them with a stale full-JSON replacement, even when the
+    // first reservation appears only after this read. Always fence metadata writes.
     const current = await fetchSaleRowById(saleId);
-    if (current?.metadata.production_review || current?.metadata.production_handoff || current?.metadata.manual_trello_handoff || current?.metadata.production_review_draft) {
+    if (current) {
       const rows = await supabaseRequest<SupplierSaleRow[]>("supplier_sales", {
         method: "PATCH", headers: { Prefer: "return=representation" },
         body: JSON.stringify({ ...patch, metadata: {
           ...patch.metadata,
           production_review: current.metadata.production_review,
+          production_preparation: current.metadata.production_preparation,
           production_handoff: current.metadata.production_handoff,
           ...(current.metadata.production_review_draft ? { production_review_draft: current.metadata.production_review_draft } : {}),
           ...(current.metadata.manual_trello_handoff ? { manual_trello_handoff: current.metadata.manual_trello_handoff } : {}),
@@ -3448,6 +3452,7 @@ function buildSalePayload(input: SupplierSaleInput, existing?: SupplierSaleRow |
     metadata: {
       ...(existing?.metadata || {}),
       ...(input.metadata || {}),
+      ...(existing?.metadata.production_preparation ? { production_preparation: existing.metadata.production_preparation } : {}),
       ...(existing?.metadata.production_review_draft ? { production_review_draft: existing.metadata.production_review_draft } : {}),
       supplier_rule_version: SUPPLIER_RULE_VERSION,
       fulfillment_status: shopifyFulfillmentStatusFromPayload(rawShopify) || nullableText(input.metadata?.fulfillment_status, 120) || nullableText(existing?.metadata?.fulfillment_status, 120) || null,
@@ -5025,14 +5030,14 @@ function prependWithoutDeletingExistingDescription(existingDescription: unknown,
   return { description, changed: true, prefix };
 }
 
-async function lookupExactQuentinCard(row: SupplierSaleRow) {
+async function lookupExactQuentinCard(row: SupplierSaleRow, signal?: AbortSignal) {
   const candidateIds = [row.quentin_trello_card_id, row.supplier_trello_card_id, row.trello_card_id]
     .map(trelloCardIdFromValue)
     .filter((cardId): cardId is string => Boolean(cardId))
     .filter((cardId, index, values) => values.indexOf(cardId) === index);
   let rejectedForeignBoard = false;
   for (const cardId of candidateIds) {
-    const card = await getTrelloCard(cardId).catch(() => null);
+    const card = await getTrelloCard(cardId, signal).catch(() => null);
     if (!card) continue;
     if (card.idBoard === QUENTIN_NEON_BOARD_ID && !card.closed) return { cardId, card, candidates: [] as SupplierSaleTrelloCandidate[], rejectedForeignBoard };
     if (card.idBoard !== QUENTIN_NEON_BOARD_ID) rejectedForeignBoard = true;
@@ -5040,14 +5045,14 @@ async function lookupExactQuentinCard(row: SupplierSaleRow) {
 
   // The Quentin board contains more than Trello's 1,000-card board endpoint limit.
   // Search the board directly first so recent cards outside that truncated batch are found.
-  let candidates = await directQuentinTrelloCandidates(row);
+  let candidates = await directQuentinTrelloCandidates(row, signal);
   if (!candidates.length) {
-    const cards = await getTrelloBoardSearchCards(QUENTIN_NEON_BOARD_ID).catch(() => []);
+    const cards = await getTrelloBoardSearchCards(QUENTIN_NEON_BOARD_ID, signal).catch(() => []);
     candidates = supplierSaleQuentinTrelloCandidates(row, cards);
   }
   if (candidates.length === 1) {
     const cardId = candidates[0].cardId;
-    const card = await getTrelloCard(cardId);
+    const card = await getTrelloCard(cardId, signal);
     if (card.idBoard === QUENTIN_NEON_BOARD_ID && !card.closed) return { cardId, card, candidates, rejectedForeignBoard };
   }
 
@@ -6692,10 +6697,10 @@ async function patchProductionMetadata(saleId: string, metadataPatch: JsonRecord
   throw new QuoteValidationError("Die Sale wurde gleichzeitig geändert. Bitte neu laden.", [], 409);
 }
 
-async function productionReviewCard(row: SupplierSaleRow) {
-  const lookup = await lookupExactQuentinCard(row);
+async function productionReviewCard(row: SupplierSaleRow, signal?: AbortSignal) {
+  const lookup = await lookupExactQuentinCard(row, signal);
   if (!lookup.cardId || !lookup.card) throw new QuoteValidationError("Bitte die Quentin-Karte über den vorhandenen Kartenlink eindeutig zuordnen.", [], 422);
-  const card = await readProductionTrelloCard(lookup.cardId);
+  const card = await readProductionTrelloCard(lookup.cardId, signal);
   const bound = [row.supplier_trello_card_id, row.quentin_trello_card_id, row.trello_card_id].includes(card.id);
   if (!bound && (lookup.candidates.length !== 1 || !["request_id", "order_number"].includes(lookup.candidates[0].matchBasis))) {
     throw new QuoteValidationError("Die Kartensuche ist nicht eindeutig. Bitte zuerst den Kartenlink bestätigen.", [], 409);
@@ -6703,7 +6708,7 @@ async function productionReviewCard(row: SupplierSaleRow) {
   validateProductionCardIdentity(row, card);
   return card;
 }
-async function readPurchasedProductionImage(urlValue: string) {
+async function readPurchasedProductionImage(urlValue: string, fetcher: typeof fetch = fetch) {
   let url = new URL(urlValue);
   const storageHost = new URL(process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "https://invalid.example").hostname;
   const allowed = (url: URL) => !(url.protocol !== "https:" || url.username || url.password
@@ -6711,7 +6716,7 @@ async function readPurchasedProductionImage(urlValue: string) {
   let response: Response | null = null;
   for (let redirects = 0; redirects <= 3; redirects++) {
     if (!allowed(url)) throw new QuoteValidationError("Das gekaufte Bild stammt nicht aus der vorhandenen Offers-/Supabase-Anbindung.", [], 422);
-    response = await fetch(url.toString(), { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(30_000) });
+    response = await fetcher(url.toString(), { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(30_000) });
     if (![301, 302, 303, 307, 308].includes(response.status)) break;
     const location = response.headers.get("location");
     if (!location || redirects === 3) throw new Error("Das gekaufte Bild konnte nicht eindeutig aufgelöst werden.");
@@ -6724,8 +6729,94 @@ async function readPurchasedProductionImage(urlValue: string) {
   return { bytes, contentType: response.headers.get("content-type")!.split(";")[0], hash: createHash("sha256").update(bytes).digest("hex") };
 }
 
-export async function prepareSupplierSaleProductionReview(saleId: string) {
-  const row = await fetchSaleRowById(saleId);
+const REVIEW_PREPARATION_MAX_MS = 150_000;
+
+export function reviewPreparationStatus(metadata: JsonRecord): ReviewPreparation | null {
+  const value = metadata.production_preparation as ReviewPreparation | undefined;
+  if (!value?.attemptId || !["running", "prepared", "failed"].includes(value.status)) return null;
+  if (value.status === "running" && (!Number.isFinite(Date.parse(value.expiresAt)) || Date.parse(value.expiresAt) <= Date.now())) return {
+    ...value, status: "interrupted", message: "Die Vorbereitung wurde nicht bestätigt. Bitte Stand laden und bei Bedarf bewusst neu vorbereiten.",
+  };
+  return value;
+}
+
+function automaticReviewCandidate(row: SupplierSaleRow, ownsPreparation = false) {
+  return row.assignment_status === "ready_to_assign" && row.payment_decision_status === "paid_confirmed"
+    && row.shopify_payment_status === "paid" && row.recommended_supplier === "quentin" && !row.assigned_supplier
+    && Boolean(row.offer_id) && !row.metadata.production_review && !row.metadata.production_review_draft
+    && !row.metadata.production_handoff && !row.metadata.manual_trello_handoff
+    && (ownsPreparation || !row.metadata.production_preparation)
+    && postOrderReviewFromRow(row).status !== "change_requested"
+    && !hasExternalSupplierAssignmentSignal(row) && !hasCompletedShopifyFulfillmentSignal(row);
+}
+
+async function claimReviewPreparation(saleId: string, automatic: boolean): Promise<ReviewPreparation> {
+  const signal = AbortSignal.timeout(25_000);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const row = await fetchSaleRowById(saleId, signal);
+    if (!row || row.metadata.manual_trello_handoff || ["completed", "canceled", "in_production"].includes(row.assignment_status)
+      || (row.assigned_supplier && row.assigned_supplier !== "quentin") || jsonRecord(row.metadata.production_handoff).releaseAttempted
+      || ["pending", "synced"].includes(String(jsonRecord(row.metadata.production_handoff).status))) {
+      throw new ProductionReviewError("prepare_locked", "Die Vergabe ist gesperrt oder bereits übergeben. Bitte Stand laden.", "status");
+    }
+    if (reviewPreparationStatus(row.metadata)?.status === "running") throw new ProductionReviewError("prepare_running", "Dieser Auftrag wird bereits vorbereitet. Bitte später Stand laden.", "load");
+    // A natural run never regenerates an existing review or retries an uncertain attempt.
+    if (automatic && !automaticReviewCandidate(row)) throw new ProductionReviewError("prepare_ineligible", "Der Auftrag ist nicht mehr für die automatische Vorbereitung geeignet.", "load");
+    const now = Date.now();
+    const preparation: ReviewPreparation = { attemptId: randomUUID(), status: "running", mode: automatic ? "automatic" : "manual",
+      startedAt: new Date(now).toISOString(), expiresAt: new Date(now + REVIEW_PREPARATION_MAX_MS).toISOString(), message: null };
+    const saved = await supabaseRequest<SupplierSaleRow[]>("supplier_sales", {
+      method: "PATCH", signal, headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ metadata: { ...row.metadata, production_preparation: preparation } }),
+    }, { id: `eq.${saleId}`, updated_at: `eq.${row.updated_at}`, select: "id" });
+    if (saved[0]) return preparation;
+  }
+  throw new ProductionReviewError("prepare_busy", "Der Auftrag wird gerade geändert. Bitte später Stand laden.", "load");
+}
+
+async function finishFailedReviewPreparation(saleId: string, preparation: ReviewPreparation, message: string) {
+  const signal = AbortSignal.timeout(10_000);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const row = await fetchSaleRowById(saleId, signal);
+    if (!row || jsonRecord(row.metadata.production_preparation).attemptId !== preparation.attemptId) return;
+    const saved = await supabaseRequest<SupplierSaleRow[]>("supplier_sales", {
+      method: "PATCH", signal, headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ metadata: { ...row.metadata, production_preparation: { ...preparation, status: "failed", message } } }),
+    }, { id: `eq.${saleId}`, updated_at: `eq.${row.updated_at}`, select: "id" });
+    if (saved[0]) return;
+  }
+  // An unconfirmed write stays running/interrupted and is never automatically retried.
+}
+
+/** One server-selected paid Offers/Quentin candidate; no caller-selected sale or approval. */
+export async function prepareNextSupplierSaleProductionReview() {
+  let cursor: string | null = null;
+  const signal = AbortSignal.timeout(25_000);
+  while (true) {
+    const rows: SupplierSaleRow[] = await supabaseRequest<SupplierSaleRow[]>("supplier_sales", { signal }, {
+      select: "*", assignment_status: "eq.ready_to_assign", payment_decision_status: "eq.paid_confirmed",
+      shopify_payment_status: "eq.paid", recommended_supplier: "eq.quentin", offer_id: "not.is.null",
+      order: "id.asc", limit: 20, ...(cursor ? { id: `gt.${cursor}` } : {}),
+    });
+    if (!rows.length) return { status: "idle" as const, prepared: 0, failed: 0 };
+    for (const row of rows) {
+      if (!row.id || (cursor && row.id <= cursor)) throw new QuoteValidationError("Vorbereitungskandidaten konnten nicht eindeutig gelesen werden.", [], 409);
+      cursor = row.id;
+      if (!automaticReviewCandidate(row)) continue;
+      try {
+        await prepareSupplierSaleProductionReview(row.id, { automatic: true });
+        return { status: "prepared" as const, saleId: row.id, prepared: 1, failed: 0 };
+      } catch (error) {
+        const busy = error instanceof ProductionReviewError && ["prepare_running", "prepare_busy", "prepare_ineligible"].includes(error.code);
+        return { status: busy ? "skipped" as const : "failed" as const, saleId: row.id, prepared: 0, failed: busy ? 0 : 1,
+          message: error instanceof QuoteValidationError ? error.message : "Vorbereitung nicht abgeschlossen. Den gespeicherten Stand in Sales-Vergabe prüfen." };
+      }
+    }
+  }
+}
+
+export async function prepareSupplierSaleProductionReview(saleId: string, options?: { automatic?: boolean }) {
+  const row = await fetchSaleRowById(saleId, AbortSignal.timeout(25_000));
   if (!row) throw new QuoteValidationError("Sale wurde nicht gefunden.", [], 404);
   const previous = jsonRecord(row.metadata.production_handoff);
   if (row.metadata.manual_trello_handoff || previous.status === "pending" || previous.status === "synced" || previous.releaseAttempted || ["completed", "canceled", "in_production"].includes(row.assignment_status)
@@ -6733,7 +6824,16 @@ export async function prepareSupplierSaleProductionReview(saleId: string) {
     throw new QuoteValidationError("Diese Vergabe ist gesperrt oder bereits in Produktion.", [], 409);
   }
   if (!row.offer_id) throw new QuoteValidationError("Für diese Shopify-Bestellung liegt kein angenommenes Offers-Angebot vor. Bitte den bestehenden manuellen Vergabeweg verwenden.", [], 422);
-  const currentItemRows = await fetchItemsForSale(row.id);
+  const preparation = await claimReviewPreparation(row.id, Boolean(options?.automatic));
+  const deadline = Date.parse(preparation.expiresAt);
+  const signal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
+  const assertTime = () => { if (Date.now() >= deadline || signal.aborted) throw new ProductionReviewError("prepare_timeout", "Die Vorbereitung hat zu lange gedauert. Der bisherige Entwurf bleibt erhalten. Bitte bewusst neu vorbereiten.", "prepare"); };
+  const fetcher: typeof fetch = (input, init) => {
+    assertTime();
+    return fetch(input, { ...init, signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])]) });
+  };
+  try {
+  const currentItemRows = await fetchItemsForSale(row.id, signal);
   const itemRows = productionReviewItems(row.offer_snapshot, currentItemRows);
   const items = itemRows.map(mapItem);
   const productRows = itemRows.filter(i => Boolean(jsonRecord(i.raw_line_item).purchasedImageId));
@@ -6747,7 +6847,7 @@ export async function prepareSupplierSaleProductionReview(saleId: string) {
     const item = items.find(i => i.id === productRow.id)!;
     const imageUrl = safeApprovedDesignUrl(raw.purchasedImageUrl || raw.imageUrl);
     if (!imageUrl || item.quantity <= 0) throw new QuoteValidationError("Gekauftes Bild oder Menge fehlt.", [], 422);
-    const purchasedImage = await readPurchasedProductionImage(imageUrl);
+    const purchasedImage = await readPurchasedProductionImage(imageUrl, fetcher);
     productImages.push(`data:${purchasedImage.contentType};base64,${Buffer.from(purchasedImage.bytes).toString("base64")}`);
     products.push({
       id: item.id, title: /lightbox|leuchtbox|leuchtkasten/i.test(item.productType || item.title) ? "Lightbox" : /3d/i.test(item.productType || item.title) ? "3D Sign" : "LED Neon Sign",
@@ -6760,10 +6860,11 @@ export async function prepareSupplierSaleProductionReview(saleId: string) {
       imageHash: purchasedImage.hash,
     });
   }
-  const card = await productionReviewCard(row);
+  assertTime();
+  const card = await productionReviewCard(row, signal);
   if (Object.values(PRODUCTION_LISTS).some(list => list.id === card.idList)) throw new QuoteValidationError("Die Karte liegt bereits in einer Produktionsliste. Den bestehenden Produktionsstand manuell prüfen.", [], 409);
-  const mails = await readSupplierSaleMail({ email: row.customer_email || "", requestId: row.request_id });
-  const storage = await checkSupplierFileStorage();
+  const mails = await readSupplierSaleMail({ email: row.customer_email || "", requestId: row.request_id }, { fetch: fetcher });
+  const storage = await checkSupplierFileStorage(fetcher);
   const deliveryRows = itemRows.filter(i => /^(versand|lieferung|delivery|shipping)$/i.test(i.product_type || String(i.raw_line_item.section || "")));
   const priority = productionPriorityFromDeliveryTitles(deliveryRows.map(i => i.title));
   const accessories = items.filter(i => !products.some(p => p.id === i.id) && !deliveryRows.some(d => d.id === i.id)).map(i => {
@@ -6783,8 +6884,9 @@ export async function prepareSupplierSaleProductionReview(saleId: string) {
     { id: "card", kind: "card", label: "Aktuelle Quentin-Karte", text: `${card.name}\n${card.desc}`, at: null, href: `https://trello.com/c/${card.id}` },
     ...mails.map(m => ({ id: `mail:${m.id}`, kind: "mail" as const, label: `${m.direction === "inbound" ? "Eingang" : "Ausgang"}: ${m.subject}${m.hasAttachments ? " (mit Anhängen; deren Inhalte wurden nicht gelesen)" : ""}`, text: m.body, at: m.at, href: m.href, threadId: m.threadId })),
   ];
-  const analysis = await analyzeProductionReview({ products, sources, orderReference: row.shopify_order_name || row.offer_number || row.sale_key, offerReference: row.offer_number, requestId: row.request_id });
-  const documents = await prepareSupplierSaleDocuments({ card, mails, analysis, products, productImages, accessories, address: jsonRecord(row.offer_snapshot.deliveryAddress) });
+  const analysis = await analyzeProductionReview({ products, sources, orderReference: row.shopify_order_name || row.offer_number || row.sale_key, offerReference: row.offer_number, requestId: row.request_id }, fetcher);
+  const documents = await prepareSupplierSaleDocuments({ card, mails, analysis, products, productImages, accessories, address: jsonRecord(row.offer_snapshot.deliveryAddress) }, fetcher);
+  assertTime();
   for (const source of sources.filter(s => documents.some(d => d.origin === "mail" && d.status === "read" && d.mailId && `mail:${d.mailId}` === s.id))) {
     source.label = source.label.replace("mit Anhängen; deren Inhalte wurden nicht gelesen", "mit Anhängen; gelesene PDFs siehe Dokumentprüfung");
   }
@@ -6824,11 +6926,14 @@ export async function prepareSupplierSaleProductionReview(saleId: string) {
   };
   let stored = false;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const latest = await fetchSaleRowById(row.id);
+    assertTime();
+    const latest = await fetchSaleRowById(row.id, signal);
+    if (jsonRecord(latest?.metadata.production_preparation).attemptId !== preparation.attemptId) throw new ProductionReviewError("prepare_replaced", "Eine andere Vorbereitung hat übernommen. Bitte Stand laden.", "load");
+    if (options?.automatic && (!latest || !automaticReviewCandidate(latest, true))) throw new ProductionReviewError("prepare_changed", "Der Auftrag wurde während der Vorbereitung geändert. Bitte manuell prüfen.", "load");
     const handoff = jsonRecord(latest?.metadata.production_handoff);
     if (!latest || latest.metadata.manual_trello_handoff || ["completed", "canceled", "in_production"].includes(latest.assignment_status)
       || handoff.status === "pending" || handoff.status === "synced" || handoff.releaseAttempted
-      || productionOrderHash(latest, await fetchItemsForSale(row.id)) !== orderHash) throw new ProductionReviewError("sources_changed", "Die Bestellung wurde während der Vorbereitung geändert. Bitte erneut prüfen.", "prepare");
+      || productionOrderHash(latest, await fetchItemsForSale(row.id, signal)) !== orderHash) throw new ProductionReviewError("sources_changed", "Die Bestellung wurde während der Vorbereitung geändert. Bitte erneut prüfen.", "prepare");
     const oldReview = latest.metadata.production_review as ProductionReview | undefined;
     if (oldReview?.id !== (row.metadata.production_review as ProductionReview | undefined)?.id) throw new ProductionReviewError("review_changed", "Eine andere Ansicht hat bereits einen neuen Prüfentwurf erstellt. Bitte den aktuellen Stand laden.", "load");
     const oldDraft = latest.metadata.production_review_draft as ReviewDraft | undefined;
@@ -6836,14 +6941,20 @@ export async function prepareSupplierSaleProductionReview(saleId: string) {
       ...migrateReviewDraft(oldReview, review, oldDraft), version: 1, revision: oldDraft.revision + 1,
       savedAt: new Date().toISOString(), savedBy: oldDraft.savedBy,
     } : null;
+    assertTime();
     const saved = await supabaseRequest<SupplierSaleRow[]>("supplier_sales", {
-      method: "PATCH", headers: { Prefer: "return=representation" },
-      body: JSON.stringify({ metadata: { ...latest.metadata, production_review: review, production_review_draft: draft } }),
+      method: "PATCH", signal, headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ metadata: { ...latest.metadata, production_review: review, production_review_draft: draft, production_preparation: { ...preparation, status: "prepared", message: null } } }),
     }, { id: `eq.${row.id}`, updated_at: `eq.${latest.updated_at}`, select: "id" });
     if (saved[0]) { stored = true; break; }
   }
   if (!stored) throw new ProductionReviewError("draft_busy", "Der Auftrag wird gleichzeitig aktualisiert. Der bisherige Entwurf bleibt erhalten. Bitte die Vorbereitung erneut versuchen.", "prepare");
   return review;
+  } catch (error) {
+    const message = error instanceof QuoteValidationError ? error.message.slice(0, 500) : "Quellen oder KI-Auswertung konnten nicht vollständig geprüft werden. Bitte den Auftrag öffnen und bewusst neu vorbereiten.";
+    await finishFailedReviewPreparation(row.id, preparation, message).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function readSupplierSaleProductionReview(saleId: string) {
@@ -6853,7 +6964,7 @@ export async function readSupplierSaleProductionReview(saleId: string) {
   const attempt = handoff ? (await supabaseRequest<Array<{ metadata: JsonRecord }>>("supplier_assignment_attempts", undefined, {
     select: "metadata", attempt_key: `eq.${handoff.attemptKey}`, sale_id: `eq.${row.id}`, limit: 1,
   }))[0] : null;
-  return { review: row.metadata.production_review || null, handoff: handoff || null, draft: row.metadata.production_review_draft || null,
+  return { preparation: reviewPreparationStatus(row.metadata), review: row.metadata.production_review || null, handoff: handoff || null, draft: row.metadata.production_review_draft || null,
     approval: handoff?.reviewId === (row.metadata.production_review as ProductionReview | undefined)?.id ? attempt?.metadata.approval || null : null };
 }
 export async function downloadSupplierSaleFileBackup(saleId: string, attachmentId: string) {

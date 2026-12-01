@@ -11,6 +11,8 @@ Stand: 2026-07-21, verifiziert gegen Ops `origin/main` auf Commit `d3e14db4e1da4
 
 ## Aktueller Befund
 
+- `[lokal implementiert; Veröffentlichung offen, 2026-12-01]` Automatische interne Vorbereitung höchstens eines bezahlten Offers-/Quentin-Auftrags nach vollständigem regulärem Sync. Bestehende Entwürfe bleiben erhalten; Fehler werden sichtbar und nicht automatisch wiederholt; Menschen geben abschließend frei. [Vertrag, Workflow-Patch, Nachweise und Rückweg](./AUTO-PREPARATION.md).
+
 - `[lokal implementiert; Veröffentlichung offen, 2026-12-01]` Der bestehende Completed-Offers-Sync erfasst verknüpfte offene Shopify-Sales vollständig über stabile IDs, bevor er sie nacheinander aktualisiert. Der bisherige Feed-/Batch-Wert begrenzt diese Runde nicht mehr auf die zuletzt geänderten Zeilen. Laufzeit-, Vollständigkeits- und Konfliktnachweis: [gezielter Sync-Fix](./ACTIVE-SYNC-COVERAGE.md). Keine neue Queue, Workflow- oder Datenbankänderung und keine automatische Produktionsfreigabe.
 
 - [lokal implementiert; Veröffentlichung offen, 2026-11-12] KI-vorbereitete Quentin-Vergabe mit Mailvolltext-Abgleich, bestätigter Vorschau, privater Dateisicherung, Cover und abschließender Listenbewegung: [Vertrag, Betrieb und Nachweise](./PRODUCTION-REVIEW.md).

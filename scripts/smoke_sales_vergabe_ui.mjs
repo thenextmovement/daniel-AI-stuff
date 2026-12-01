@@ -683,6 +683,7 @@ async function main() {
     reason: "KI-Rückfrage zur alten Referenz", evidence: [] });
   prepared.attachments.push({ ...prepared.attachments[0], id: "variant-2", name: "Variant-2.png" },
     { ...prepared.attachments[0], id: "document", name: "Delivery-note.pdf", mimeType: "application/pdf" });
+  let preparation = null, reviewMissing = false;
   let reviewHandoff = null, reviewDraft = null, rejectNextAssignment = true, failNextReviewRead = false, failNextSave = false; const reviewPosts = [], draftSaves = [];
   await reviewPage.route("**/api/**", async route => {
     const request = route.request(), url = new URL(request.url());
@@ -697,6 +698,7 @@ async function main() {
       }
       reviewPosts.push(body);
       if (body.action === "prepare_production_review") {
+        preparation = null; reviewMissing = false;
         prepared.id += "-new";
         if (reviewDraft) reviewDraft = { ...reviewDraft, approval: { ...reviewDraft.approval, reviewId: prepared.id }, revision: reviewDraft.revision + 1 };
       }
@@ -711,7 +713,7 @@ async function main() {
       failNextReviewRead = false;
       return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ ok: false, error: "Test: status temporarily unavailable" }) });
     }
-    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(url.searchParams.get("action") === "production_review" ? { ok: true, review: prepared, handoff: reviewHandoff, draft: reviewDraft } : { ok: true, board: reviewBoard, tasks: [] }) });
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(url.searchParams.get("action") === "production_review" ? { ok: true, preparation, review: reviewMissing ? null : prepared, handoff: reviewHandoff, draft: reviewDraft } : { ok: true, board: reviewBoard, tasks: [] }) });
   });
   reviewedSale.offerId = null;
   await reviewPage.goto(`${target}/ops/sales-vergabe`);
@@ -721,6 +723,24 @@ async function main() {
   await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
   const panel = reviewPage.getByRole("region", { name: "Vorbereitete Produktionsvergabe" });
   const release = panel.getByRole("button", { name: "Geprüft – an Produktion freigeben", exact: true });
+  await panel.getByRole("button", { name: "Produktionsvorschau schließen", exact: true }).click();
+  preparation = { attemptId: "fixture-attempt", status: "running", mode: "automatic", startedAt: now, expiresAt: "2099-01-01T00:00:00Z", message: null };
+  reviewMissing = true;
+  reviewedSale.productionPreparation = preparation;
+  await reviewPage.reload();
+  await reviewPage.getByText("Vergabe wird vorbereitet. Du kannst später den Stand laden.", { exact: true }).waitFor();
+  await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
+  await panel.getByText("Der Auftrag wird bereits vorbereitet. Bitte später Stand laden.", { exact: true }).waitFor();
+  assert(!await panel.getByRole("button", { name: "Neu vorbereiten", exact: true }).isEnabled() && reviewPosts.length === 0, "Laufende Vorbereitung wird erneut gestartet");
+  preparation = { ...preparation, status: "failed", message: "Test: Vorbereitung prüfen" };
+  await panel.getByRole("button", { name: "Stand laden", exact: true }).click();
+  await panel.getByText("Test: Vorbereitung prüfen", { exact: true }).waitFor();
+  assert(await panel.getByRole("button", { name: "Neu vorbereiten", exact: true }).isEnabled() && reviewPosts.length === 0, "Fehlgeschlagene Vorbereitung wird automatisch wiederholt");
+  await panel.getByRole("button", { name: "Neu vorbereiten", exact: true }).click();
+  await release.waitFor();
+  assert(reviewPosts.length === 1 && reviewPosts[0].action === "prepare_production_review", "Bewusste erneute Vorbereitung fehlt");
+  reviewPosts.length = 0;
+  reviewedSale.productionPreparation = null;
   await release.waitFor(); assert(!await release.isEnabled(), "Offene Entscheidungen erlauben Freigabe");
   assert(await panel.getByRole("status").getByText("5 Entscheidungen offen", { exact: true }).count() === 2, "Status zählt die tatsächlich offenen menschlichen Entscheidungen nicht");
   await panel.getByRole("button", { name: "Vorschlag übernehmen", exact: true }).click();
