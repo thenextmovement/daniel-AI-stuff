@@ -112,3 +112,20 @@ test('called inquiry disappears while a later offer remains actionable',async()=
  const afterOffer=leadQueue('2026-12-01T09:00:00Z','2026-12-01T11:00:00Z',state,null,now);
  assert.equal(afterOffer.visible,true);assert.equal(afterOffer.stage,2);assert.notEqual(afterOffer.indicators[0],'reached');
 });
+test('missed-call API writes one atomic command and rejects invalid follow-up before a write',async()=>{
+ const oldFetch=globalThis.fetch,env={...process.env};
+ const id='22222222-2222-4222-8222-222222222222',customerId='11111111-1111-4111-8111-111111111111',now=new Date().toISOString();
+ const input={id,customerId,status:'not_reached',revision:0,sourceAt:now,stage:1,capturedAt:now,actionId:'33333333-3333-4333-8333-333333333333',followup:'scheduled',dueDate:shiftLeadDate(berlinDate(),1)};
+ const writes:{path:string;body:Record<string,unknown>}[]=[];
+ try{
+ Object.assign(process.env,{SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic'});
+ globalThis.fetch=async(url,init)=>{
+  const path=new URL(String(url)).pathname;
+  if(init?.method==='POST'){writes.push({path,body:JSON.parse(String(init.body))});return Response.json({revision:2});}
+  return Response.json([{id,request_id:'req',customer_id:customerId,created_at:now,status:'new',blocked:false,list_status:null,revision:0,additional_phones:[],offer_ids:[]}]);
+ };
+ await saveVoiceHotLead(input);assert.equal(writes.length,1);assert.equal(writes[0].path,'/rest/v1/rpc/save_voice_hot_lead_followup');assert.equal(writes[0].body.p_followup,'scheduled');assert.equal(writes[0].body.p_due_date,input.dueDate);
+ await assert.rejects(()=>saveVoiceHotLead({...input,followup:'invalid'}));
+ await assert.rejects(()=>saveVoiceHotLead({...input,dueDate:'2026-02-30'}));assert.equal(writes.length,1);
+ }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
+});

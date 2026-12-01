@@ -53,6 +53,9 @@ try{
   assert.equal(await list.getByRole('button',{name:'Erreicht',exact:true}).count(),0);
   await page.screenshot({path:'/tmp/hot-age-cards-'+width+'.png',fullPage:true});await list.getByRole('button',{name:'Testkontakt',exact:true}).click();
   const planner=page.getByRole('region',{name:'Nächsten Anruf planen'});
+  await planner.locator('summary').waitFor();
+  assert.equal(await planner.locator('details').getAttribute('open'),null);
+  assert.ok((await planner.boundingBox()).height<100,'Planner starts collapsed');
   await planner.locator('summary').click();
   await planner.getByRole('button',{name:'Erreicht',exact:true}).waitFor({timeout:10000}).catch(async e=>{console.log(errors);console.log((await page.locator('body').innerText()).slice(-5000));throw e;});
   const header=page.getByLabel('Anrufstatus und Angebots-Score',{exact:true});
@@ -60,7 +63,6 @@ try{
   await header.locator('li[aria-current="step"]').filter({hasText:'Angebot'}).waitFor();
   assert.equal(await header.locator('li[aria-current="step"][data-state="open"]').count(),1);
   await planner.locator('li[aria-current="step"]').filter({hasText:'Angebot'}).waitFor();
-  assert.ok((await planner.boundingBox()).height<(width>760?290:360),'Planner stays compact');
   assert.equal(await header.locator('li[data-state="not_reached"]').count(),1);
   await page.getByRole('region',{name:'Kundenkarte',exact:true}).getByText('(20.11.2026)',{exact:true}).waitFor();
   assert.ok((await page.getByRole('button',{name:'KI-Sprachtest',exact:true}).boundingBox()).height<=28);
