@@ -793,6 +793,36 @@ async function main() {
   await panel.getByRole("button", { name: "Meine Auswahl stattdessen speichern" }).click();
   await panel.getByText(/^Gespeichert /).waitFor();
   assert(reviewDraft.approval.operatorNote === "Meine konkurrierende Auswahl", "Bewusste Konfliktentscheidung nicht gespeichert");
+  // A preparation problem must not hide a draft conflict or authorize release.
+  for (const status of ["running", "failed", "interrupted"]) for (const choice of ["remote", "local"]) {
+    const remoteNote = `Andere Mitarbeiterin ${status} ${choice}`;
+    const localNote = `Meine Auswahl ${status} ${choice}`;
+    preparation = { attemptId: "fixture-conflict", status, mode: "manual", startedAt: now, expiresAt: now, message: `Vorbereitung prüfen: ${status}` };
+    reviewDraft = { ...reviewDraft, revision: reviewDraft.revision + 1, approval: { ...reviewDraft.approval, operatorNote: remoteNote } };
+    await note.fill(localNote);
+    await panel.getByRole("button", { name: "Neueren Stand ansehen" }).click();
+    await panel.getByText("Gespeicherten Stand mit deiner Auswahl vergleichen", { exact: true }).waitFor();
+    assert(await note.inputValue() === localNote && (await panel.innerText()).includes(remoteNote), "Vorbereitungsstatus verbirgt eine der Entwurfsfassungen");
+    await paymentConsent.check();
+    assert(!await release.isEnabled(), "Vorbereitungsproblem wird durch Zahlungsbestätigung übergangen");
+    await panel.getByRole("button", { name: choice === "remote" ? "Gespeicherten Stand übernehmen" : "Meine Auswahl stattdessen speichern", exact: true }).click();
+    await panel.getByText(/^Gespeichert /).waitFor();
+    assert(await note.inputValue() === (choice === "remote" ? remoteNote : localNote), "Bewusste Entwurfswahl ging verloren");
+    assert(await panel.getByText(preparation.message, { exact: true }).isVisible(), "Entwurfswahl entfernt einen noch bestehenden Vorbereitungsfehler");
+    await paymentConsent.check();
+    assert(!await release.isEnabled(), "Entwurfswahl erteilt Freigabe trotz Vorbereitungsproblem");
+    assert(await panel.getByRole("button", { name: "Neu vorbereiten", exact: true }).isEnabled() === (status !== "running"), "Neustart ignoriert laufenden Versuch oder bleibt nach Konfliktauflösung gesperrt");
+    if (status === "running") {
+      preparation = { ...preparation, status: "interrupted", message: "Vorbereitung unterbrochen" };
+      await panel.getByRole("button", { name: "Stand laden", exact: true }).first().click();
+      await panel.getByText("Vorbereitung unterbrochen", { exact: true }).waitFor();
+    }
+    await panel.getByRole("button", { name: "Neu vorbereiten", exact: true }).click();
+    await panel.getByText(/^Gespeichert /).waitFor();
+    assert(await note.inputValue() === (choice === "remote" ? remoteNote : localNote), "Bewusste Neuvorbereitung verliert die gewählte Entwurfsfassung");
+  }
+  assert(reviewPosts.length === 6 && reviewPosts.every(p => p.action === "prepare_production_review"), "Konfliktauflösung startet ungeplante Vorbereitung oder Freigabe");
+  reviewPosts.length = 0;
   await paymentConsent.check();
   assert(await release.isEnabled(), "Belegte Auswahl verlangt unnötig Freitext");
   for (const width of [390, 1440]) {

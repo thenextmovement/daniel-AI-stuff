@@ -1357,7 +1357,8 @@ test("approved design selection fails closed when multiple products share one fa
   assert.match(selection.issue || "", /nicht eindeutig zugeordnet/);
 });
 
-test("approved design upload targets only the verified Quentin card and is idempotent", async () => {
+for (const race of ["none", "once", "exhausted", "rebound"] as const) {
+test(`approved design upload targets only the verified Quentin card and is idempotent (${race})`, async () => {
   const cardId = "abcdef1234567890abcdef12";
   let currentRow = saleRow({
     id: "sale-approved-design-upload",
@@ -1370,6 +1371,8 @@ test("approved design upload targets only the verified Quentin card and is idemp
   const attachments: Array<Record<string, unknown>> = [];
   let attachmentPostCount = 0;
 
+  let metadataPatchCount = 0;
+  const concurrentMetadata = { production_preparation: { attemptId: "parallel-preparation", status: "running" }, production_review_draft: { revision: 4 }, unrelated_note: "Keep the newer note" };
   await withMockedAssignmentFetch(async (url, init) => {
     const method = String(init?.method || "GET").toUpperCase();
     if (url.hostname === "api.trello.com") {
@@ -1414,14 +1417,30 @@ test("approved design upload targets only the verified Quentin card and is idemp
     if (url.pathname.endsWith("/supplier_sale_events") && method === "GET") return Response.json([]);
     if (url.pathname.endsWith("/supplier_sale_events") && method === "POST") return Response.json({});
     if (url.pathname.endsWith("/supplier_sales") && method === "PATCH") {
+      metadataPatchCount++;
+      if ((race !== "none" && metadataPatchCount === 1) || (race === "exhausted" && metadataPatchCount <= 3)) {
+        currentRow = { ...currentRow, updated_at: `2026-12-01T10:00:0${metadataPatchCount}.000Z`,
+          ...(race === "rebound" ? { supplier_trello_card_id: "newer-linked-card", supplier_trello_card_url: "https://trello.com/c/newer-linked-card" } : {}),
+          metadata: { ...currentRow.metadata, ...concurrentMetadata } };
+      }
+      assert.equal(url.searchParams.has("updated_at"), true);
+      if (url.searchParams.get("updated_at") !== `eq.${currentRow.updated_at}`) return Response.json([]);
       currentRow = { ...currentRow, ...JSON.parse(String(init?.body || "{}")) };
       return Response.json([currentRow]);
     }
     return Response.json([]);
   }, async () => {
+    if (race === "exhausted" || race === "rebound") {
+      await assert.rejects(uploadSupplierSaleApprovedDesign({ saleId: currentRow.id, operatorName: "Rahim" }),
+        race === "rebound" ? /Kartenverknüpfung wurde gleichzeitig geändert/ : /gleichzeitig geändert/);
+      assert.equal(metadataPatchCount, race === "rebound" ? 1 : 3);
+      assert.equal(attachmentPostCount, 1);
+      assert.equal(currentRow.metadata.approved_design_card_id, undefined);
+      if (race === "rebound") return;
+    }
     const first = await uploadSupplierSaleApprovedDesign({ saleId: currentRow.id, operatorName: "Rahim" });
-    assert.equal(first.approvedDesignUpload.uploaded, 1);
-    assert.equal(first.approvedDesignUpload.alreadyPresent, 0);
+    assert.equal(first.approvedDesignUpload.uploaded, race === "exhausted" ? 0 : 1);
+    assert.equal(first.approvedDesignUpload.alreadyPresent, race === "exhausted" ? 1 : 0);
     assert.equal(first.approvedDesignUpload.attachments[0]?.name, "Approved Design");
 
     const second = await uploadSupplierSaleApprovedDesign({ saleId: currentRow.id, operatorName: "Rahim" });
@@ -1431,8 +1450,16 @@ test("approved design upload targets only the verified Quentin card and is idemp
 
   assert.equal(attachmentPostCount, 1, "a retry must not create a duplicate attachment");
   assert.equal(currentRow.trello_card_id, "source-anfrage-card", "the Anfrage Management source card must stay unchanged");
-  assert.equal(currentRow.metadata.approved_design_card_id, cardId);
+  assert.equal(currentRow.metadata.approved_design_card_id, race === "rebound" ? undefined : cardId);
+  if (race !== "none") {
+    for (const [key, value] of Object.entries(concurrentMetadata)) assert.deepEqual(currentRow.metadata[key], value);
+  }
+  if (race === "rebound") {
+    assert.equal(currentRow.supplier_trello_card_id, "newer-linked-card");
+    assert.equal(currentRow.supplier_trello_card_url, "https://trello.com/c/newer-linked-card");
+  }
 });
+}
 
 test("approved design preview and upload resolve the accepted image by Offer Item ID", async () => {
   const cardId = "abcdef1234567890abcdef12";
@@ -1631,7 +1658,8 @@ test("Quentin assignment and retry preserve the existing title and description",
   assert.equal(currentRow.metadata.approved_design_card_id, cardId);
 });
 
-test("supplier Trello description is freshly read and prepended without deleting existing text", async () => {
+for (const race of ["none", "once", "exhausted", "rebound"] as const) {
+test(`supplier Trello description is freshly read and prepended without deleting existing text (${race})`, async () => {
   const originalDescription = "Manual supplier note\nDo not remove this line.";
   let currentDescription = originalDescription;
   let currentRow = saleRow({
@@ -1643,6 +1671,8 @@ test("supplier Trello description is freshly read and prepended without deleting
   let trelloPutCount = 0;
   const eventPayload: { current?: Record<string, unknown> } = {};
 
+  let metadataPatchCount = 0;
+  const concurrentMetadata = { production_preparation: { attemptId: "parallel-preparation", status: "running" }, production_review_draft: { revision: 4 }, unrelated_note: "Keep the newer note" };
   await withMockedAssignmentFetch(async (url, init) => {
     const method = String(init?.method || "GET").toUpperCase();
     if (url.hostname === "api.trello.com") {
@@ -1675,6 +1705,14 @@ test("supplier Trello description is freshly read and prepended without deleting
       return Response.json({});
     }
     if (url.pathname.endsWith("/supplier_sales") && method === "PATCH") {
+      metadataPatchCount++;
+      if ((race !== "none" && metadataPatchCount === 1) || (race === "exhausted" && metadataPatchCount <= 3)) {
+        currentRow = { ...currentRow, updated_at: `2026-12-01T10:00:0${metadataPatchCount}.000Z`,
+          ...(race === "rebound" ? { supplier_trello_card_id: "newer-linked-card", supplier_trello_card_url: "https://trello.com/c/newer-linked-card" } : {}),
+          metadata: { ...currentRow.metadata, ...concurrentMetadata } };
+      }
+      assert.equal(url.searchParams.has("updated_at"), true);
+      if (url.searchParams.get("updated_at") !== `eq.${currentRow.updated_at}`) return Response.json([]);
       currentRow = { ...currentRow, ...JSON.parse(String(init?.body || "{}")) };
       return Response.json([currentRow]);
     }
@@ -1684,6 +1722,15 @@ test("supplier Trello description is freshly read and prepended without deleting
     assert.equal(loaded.description, "Manual supplier note\nDo not remove this line.");
     assert.match(loaded.suggestedPrependText, /Product Type:/);
 
+    if (race === "exhausted" || race === "rebound") {
+      await assert.rejects(prependSupplierSaleTrelloDescription({ saleId: currentRow.id,
+        prependText: "Product Type: LED Neon Flex\nSize: 75cm", operatorName: "Rahim" }),
+        race === "rebound" ? /Kartenverknüpfung wurde gleichzeitig geändert/ : /gleichzeitig geändert/);
+      assert.equal(metadataPatchCount, race === "rebound" ? 1 : 3);
+      assert.equal(trelloPutCount, 1);
+      assert.equal(currentRow.metadata.trello_description_confirmed_card_id, undefined);
+      if (race === "rebound") return;
+    }
     const result = await prependSupplierSaleTrelloDescription({
       saleId: currentRow.id,
       prependText: "Product Type: LED Neon Flex\nSize: 75cm",
@@ -1702,8 +1749,16 @@ test("supplier Trello description is freshly read and prepended without deleting
 
   assert.equal(trelloPutCount, 1, "the exact same confirmed block must be idempotent");
   assert.equal(currentDescription.endsWith("Manual supplier note\nDo not remove this line."), true);
-  assert.equal(eventPayload.current?.previous_description_length, currentDescription.length);
+  assert.equal(eventPayload.current?.previous_description_length, race === "rebound" ? undefined : currentDescription.length);
+  if (race !== "none") {
+    for (const [key, value] of Object.entries(concurrentMetadata)) assert.deepEqual(currentRow.metadata[key], value);
+  }
+  if (race === "rebound") {
+    assert.equal(currentRow.supplier_trello_card_id, "newer-linked-card");
+    assert.equal(currentRow.supplier_trello_card_url, "https://trello.com/c/newer-linked-card");
+  }
 });
+}
 
 test("supplier Trello description blocks a card outside the exact Quentin board", async () => {
   let trelloPutCount = 0;
@@ -5040,7 +5095,7 @@ test("supplier sales route downloads order confirmation PDF", async () => {
   });
 });
 
-test("supplier order confirmation email sends generated PDF through configured webhook", async () => {
+for (const scenario of ["normal", "conflict-once", "conflicts-exhausted", "event-unconfirmed", "event-and-metadata-unconfirmed"] as const) test(`supplier confirmation persists receipt without resending: ${scenario}`, async () => {
   let currentRow = saleRow({
     id: "sale-order-confirmation-email",
     document_reference: "A-N-15335-ABCDEF",
@@ -5053,7 +5108,10 @@ test("supplier order confirmation email sends generated PDF through configured w
     },
   });
   let webhookCount = 0;
-  let eventCount = 0;
+  let eventCount = 0, metadataWrites = 0;
+  const events = new Map<string, Record<string, unknown>>();
+  const persistentConflict = scenario === "conflicts-exhausted" || scenario === "event-and-metadata-unconfirmed";
+  const unconfirmedEvent = scenario === "event-unconfirmed" || scenario === "event-and-metadata-unconfirmed";
   let patchedMetadata: Record<string, unknown> | null = null;
 
   await withMockedAssignmentFetch(async (url, init) => {
@@ -5079,9 +5137,20 @@ test("supplier order confirmation email sends generated PDF through configured w
       assert.equal(url.searchParams.get("on_conflict"), "idempotency_key");
       assert.equal(url.searchParams.get("select"), "id");
       assert.equal(new Headers(init?.headers).get("Prefer"), "resolution=ignore-duplicates,return=representation");
+      const event = JSON.parse(String(init?.body));
+      if (events.has(event.idempotency_key)) return Response.json([]);
+      if (unconfirmedEvent && event.idempotency_key.endsWith(":result")) return Response.json({});
+      events.set(event.idempotency_key, event.payload);
       return Response.json([{ id: "new-audit-event" }]);
     }
     if (url.pathname.endsWith("/supplier_sales") && method === "PATCH") {
+      metadataWrites++;
+      assert.equal(eventCount, 2, "record the result before projecting it onto the sale");
+      if (persistentConflict || (scenario === "conflict-once" && metadataWrites === 1)) {
+        currentRow = { ...currentRow, updated_at: new Date(Date.parse(currentRow.updated_at) + 1000).toISOString(),
+          metadata: { ...currentRow.metadata, production_preparation: { attemptId: "concurrent" }, production_review_draft: { revision: 4 }, unrelated_note: "Keep this" } };
+      }
+      if (url.searchParams.get("updated_at") !== "eq." + currentRow.updated_at) return Response.json([]);
       const patch = JSON.parse(String(init?.body || "{}"));
       patchedMetadata = patch.metadata;
       currentRow = { ...currentRow, ...patch };
@@ -5090,19 +5159,32 @@ test("supplier order confirmation email sends generated PDF through configured w
     return Response.json([]);
   }, async () => {
     process.env.SUPPLIER_ORDER_CONFIRMATION_WEBHOOK_URL = "https://order-confirmation.test/send";
-    const result = await sendSupplierOrderConfirmationEmail({ saleId: currentRow.id, operatorName: "Fabienne" });
-
-    assert.equal(result.status, "sent");
-    assert.equal(result.providerMessageId, "outlook-message-1");
-    assert.equal(result.recipientEmail, "mia@muster.de");
-    assert.equal(result.sale.orderConfirmationEmail?.status, "sent");
+    const input = { saleId: currentRow.id, operatorName: "Fabienne", idempotencyKey: "fixture-confirmation" };
+    if (persistentConflict) {
+      await assert.rejects(sendSupplierOrderConfirmationEmail(input), unconfirmedEvent ? /nicht sicher gespeichert/ : /wurde protokolliert/);
+      assert.equal(metadataWrites, 3);
+      assert.equal(currentRow.metadata.order_confirmation_email, undefined);
+    } else {
+      const result = await sendSupplierOrderConfirmationEmail(input);
+      assert.equal(result.status, "sent");
+      assert.equal(result.providerMessageId, "outlook-message-1");
+      assert.equal(result.recipientEmail, "mia@muster.de");
+      assert.equal(result.sale.orderConfirmationEmail?.status, "sent");
+      assert.equal(metadataWrites, scenario === "conflict-once" ? 2 : 1);
+      assert.ok(patchedMetadata);
+    }
+    if (scenario === "conflict-once" || persistentConflict) {
+      assert.deepEqual(currentRow.metadata.production_preparation, { attemptId: "concurrent" });
+      assert.deepEqual(currentRow.metadata.production_review_draft, { revision: 4 });
+      assert.equal(currentRow.metadata.unrelated_note, "Keep this");
+    }
+    assert.equal(eventCount, 2);
+    if (unconfirmedEvent) assert.equal(events.has("fixture-confirmation:result"), false);
+    else assert.equal(events.get("fixture-confirmation:result")?.provider_message_id, "outlook-message-1");
+    // Even an ambiguous display update cannot authorize another provider call.
+    await sendSupplierOrderConfirmationEmail(input);
+    assert.equal(webhookCount, 1);
   });
-
-  assert.equal(webhookCount, 1);
-  assert.equal(eventCount, 2);
-  assert.ok(patchedMetadata);
-  const orderConfirmationEmailMeta = (patchedMetadata as { order_confirmation_email?: Record<string, unknown> }).order_confirmation_email;
-  assert.equal(orderConfirmationEmailMeta?.provider_message_id, "outlook-message-1");
 });
 
 for (const reservation of [
@@ -5717,13 +5799,15 @@ test("metadata writers cannot erase a preparation reserved after their last read
 });
 
 test("automatic preparation selects one paid offer, fences parallel starts and never releases production", async (t) => {
-  for (const scenario of ["success", "parallel", "ai-failure", "changed", "expired", "replaced"] as const) await t.test(scenario, async () => {
+  for (const scenario of ["success", "parallel", "ai-failure", "changed", "expired", "replaced", "manual-slow", "automatic-slow", "manual-expired", "manual-replaced"] as const) await t.test(scenario, async () => {
     const card = { id: "aaaaaaaaaaaaaaaaaaaaaaaa", idBoard: QUENTIN_REVIEW_BOARD, idList: "waiting", name: "#NEONT9999", desc: "Ordered design", closed: false, pos: 1, idAttachmentCover: null, attachments: [] };
     const accepted = { id: "design-1", title: "LED Neon", quantity: 1, section: "LED Neon", purchasedImageId: "image-1", purchasedImageUrl: "https://angebote.neontrip.de/design/image-1", description: "Size: 100 x 40 cm" };
     const item = itemRow({ id: "item-fixture", line_item_key: "design-1", product_type: "LED Neon", raw_line_item: { id: "design-1", description: "Size: 100 x 40 cm" } });
     let row = saleRow({ id: "001", recommended_supplier: "quentin", shopify_order_name: "#NEONT9999", trello_card_id: card.id, request_id: null, offer_snapshot: { lineItems: [accepted] } });
     const untouched = saleRow({ id: "002", recommended_supplier: "quentin" });
     let aiCalls = 0, claims = 0;
+    const manual = scenario.startsWith("manual-");
+    const slow = scenario.endsWith("-slow");
     const realNow = Date.now;
     let now = realNow();
     Date.now = () => now;
@@ -5735,24 +5819,29 @@ test("automatic preparation selects one paid offer, fences parallel starts and n
         assert.equal(url.searchParams.get("updated_at"), "eq." + row.updated_at);
         const patch = JSON.parse(String(init?.body));
         assert.deepEqual(Object.keys(patch), ["metadata"], "only internal preparation metadata may change");
-        if (patch.metadata.production_preparation.status === "running") claims++;
+        if (patch.metadata.production_preparation.status === "running") {
+          claims++;
+          assert.equal(Date.parse(patch.metadata.production_preparation.expiresAt) - Date.parse(patch.metadata.production_preparation.startedAt), manual ? 180_000 : 150_000);
+        }
         row = { ...row, ...patch, updated_at: new Date(Date.parse(row.updated_at) + 1000).toISOString() };
         return Response.json([structuredClone(row)]);
       }
       if (url.pathname.endsWith("/supplier_sale_items")) { assert.equal(method, "GET"); return Response.json([item]); }
-      if (url.hostname === "angebote.neontrip.de") { assert.equal(method, "GET"); return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } }); }
-      if (url.hostname === "api.trello.com") { assert.equal(method, "GET", "no Trello mutation"); assert.ok(init?.signal, "preparation Trello reads have the shared deadline"); return Response.json(url.pathname.endsWith("/customFields") ? [] : card); }
+      if (url.hostname === "angebote.neontrip.de") { if (slow) now += 20_000; assert.equal(method, "GET"); return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } }); }
+      if (url.hostname === "api.trello.com") { if (slow) now += 15_000; assert.equal(method, "GET", "no Trello mutation"); assert.ok(init?.signal, "preparation Trello reads have the shared deadline"); return Response.json(url.pathname.endsWith("/customFields") ? [] : card); }
       if (url.hostname === "login.microsoftonline.com") return Response.json({ access_token: "fixture" });
-      if (url.hostname === "graph.microsoft.com") { assert.equal(method, "GET", "no email send"); return Response.json({ value: [] }); }
+      if (url.hostname === "graph.microsoft.com") { if (slow) now += 1_000; assert.equal(method, "GET", "no email send"); return Response.json({ value: [] }); }
       if (url.pathname.endsWith("/bucket/customer-documents")) { assert.equal(method, "GET", "no storage upload"); return Response.json({ id: "customer-documents", public: false }); }
       if (url.hostname === "api.openai.com") {
         aiCalls++;
+        if (slow) now += 85_000;
+        if (scenario === "manual-expired") now += 181_000;
         assert.equal(claims, 1, "claim precedes paid AI work");
         if (scenario === "parallel") await assert.rejects(prepareSupplierSaleProductionReview(row.id), /bereits vorbereitet/);
         if (scenario === "ai-failure") return Response.json({ error: "failure" }, { status: 500 });
         if (scenario === "changed") row = { ...row, assignment_status: "in_production", updated_at: new Date(Date.parse(row.updated_at) + 1000).toISOString() };
         if (scenario === "expired") now += 151_000;
-        if (scenario === "replaced") row.metadata = { ...row.metadata, production_preparation: { attemptId: "new-owner", status: "running" } };
+        if (scenario === "replaced" || scenario === "manual-replaced") row.metadata = { ...row.metadata, production_preparation: { attemptId: "new-owner", status: "running" } };
         return Response.json({ status: "completed", output: [{ content: [{ type: "output_text", text: JSON.stringify({ changes: [], threads: {} }) }] }] });
       }
       throw new Error("Unexpected access " + method + " " + url.hostname + url.pathname);
@@ -5762,8 +5851,12 @@ test("automatic preparation selects one paid offer, fences parallel starts and n
       process.env.MICROSOFT_GRAPH_TENANT_ID = "fixture";
       process.env.MICROSOFT_GRAPH_CLIENT_ID = "fixture";
       process.env.MICROSOFT_GRAPH_CLIENT_SECRET = "fixture";
-      const result = await prepareNextSupplierSaleProductionReview();
-      const success = scenario === "success" || scenario === "parallel";
+      const started = now;
+      const result = manual
+        ? await prepareSupplierSaleProductionReview(row.id).then(() => ({ status: "prepared" })).catch(() => ({ status: "failed" }))
+        : await prepareNextSupplierSaleProductionReview();
+      if (slow) assert.equal(now - started, 152_000);
+      const success = scenario === "success" || scenario === "parallel" || scenario === "manual-slow";
       assert.equal(result.status, success ? "prepared" : "failed", JSON.stringify(result));
       assert.equal(aiCalls, 1); assert.equal(claims, 1);
       assert.equal(row.metadata.production_review !== undefined, success);
@@ -5771,7 +5864,7 @@ test("automatic preparation selects one paid offer, fences parallel starts and n
       assert.equal(row.metadata.production_handoff, undefined);
       assert.equal(row.metadata.production_review_draft || null, null);
       assert.equal(untouched.metadata.production_review, undefined, "at most one candidate per call");
-      if (scenario === "replaced") assert.equal((row.metadata.production_preparation as { attemptId: string }).attemptId, "new-owner");
+      if (scenario === "replaced" || scenario === "manual-replaced") assert.equal((row.metadata.production_preparation as { attemptId: string }).attemptId, "new-owner");
       else assert.equal(reviewPreparationStatus(row.metadata)?.status, success ? "prepared" : "failed");
       const read = await readSupplierSaleProductionReview(row.id);
       assert.deepEqual(read.preparation, reviewPreparationStatus(row.metadata));

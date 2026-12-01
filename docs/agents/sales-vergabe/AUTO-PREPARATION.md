@@ -39,7 +39,9 @@ bestehende Review-ID und Übergabestatus erneut geprüft. Die Speicherung verwen
 die aktuelle Zeilenversion. Manuelle Neuvorbereitung gleicht vorhandene Entscheidungen
 weiterhin über die bestehende Entwurfsmigration ab.
 
-Ein Versuch hat ab Reservierung 150 Sekunden Zeitbudget. Quellenabrufe einschließlich
+Ein automatischer Versuch hat ab Reservierung 150 Sekunden Zeitbudget; eine explizite
+manuelle Vorbereitung erhält 180 Sekunden. Ablaufzeit und Abbruch verwenden jeweils
+dasselbe Budget. Das bestehende Browserlimit wird nicht verlängert. Quellenabrufe einschließlich
 Trello, Mail, Bildern und KI sowie die abschließenden Datenbankzugriffe erhalten den
 gemeinsamen Abbruch. Die Kandidatensuche und Reservierung haben eigene begrenzte
 Lesezeiten. Der bestehende Graph-Tokenabruf behält seine eigenen Zeitlimits. Das ist keine Garantie für eine gesamte HTTP-Laufzeit unter 150 Sekunden:
@@ -109,6 +111,30 @@ und Ausleger besitzen andere Konfigurator-Referenzen; deren tatsächliche Design
 muss vor einer gesonderten Erweiterung anhand der jeweiligen Quelle belegt werden.
 Liefertermine oder Designzuordnungen werden nicht erfunden.
 
+## Kleine Reparaturen aus der Gegenprüfung (01.12.2026)
+
+Die erste Kandidatenprüfung fand drei Regressionen; die damalige Freigabeempfehlung
+wurde zurückgenommen. Die Reparatur bleibt in den bestehenden Domänen-/UI-Pfaden:
+
+- Ein laufender, fehlgeschlagener oder unterbrochener Vorbereitungsversuch verdeckt
+  nicht mehr den Vergleich eines neueren gespeicherten Entwurfs mit eigenen Änderungen.
+  Beide Entscheidungen bleiben möglich; Fehlerhinweis und Freigabesperre bleiben erhalten.
+- Das bekannte Ergebnis einer AB-Mail wird vor der Sale-Projektion als bestehendes
+  Ergebnisereignis abgelegt. Nur das Receipt-Feld wird mit aktuellen Metadaten zusammengeführt.
+  Höchstens drei lokale Versionsversuche; der Versand wird niemals wiederholt. Ein nicht
+  bestätigtes Ereignis wird bei Fehler nicht als sicher protokolliert bezeichnet.
+- Manuelle Vorbereitung erhält die genannten 180 statt 150 Sekunden. Besitzer-,
+  Bestell- und Versionsschutz bleiben auch bei Ablauf oder Übernahme unverändert.
+- Nach zusätzlicher ausdrücklicher Freigabe wurden die beiden ebenfalls reproduzierten
+  Ergebnisablage-Konflikte nach Design-Upload und Trello-Beschreibung genauso begrenzt
+  korrigiert: nur jeweilige Ergebnisfelder auf aktuelle Metadaten ergänzen. Provideraktion
+  nicht wiederholen. Eine inzwischen geänderte Kartenverknüpfung stoppt die Speicherung;
+  sie wird nicht durch die alte Karte überschrieben. Bei drei Konflikten bleibt ein Fehler
+  sichtbar. Ein späterer bewusster Neuversuch prüft vorhandenen Anhang/Beschreibung wie bisher.
+
+Keine allgemeine Abschaltung von Konfliktprüfungen, keine neue Queue und kein erneuter
+Versand bei unklarem Ergebnis. Die Workflow-Patchdatei bleibt unverändert und unappliziert.
+
 ## Lokaler Nachweis
 
 Tests decken Erfolg, parallelen Start, KI-Fehler, zwischenzeitliche Vergabeänderung,
@@ -121,11 +147,15 @@ Betriebsnachweis erst nach Veröffentlichung über natürliche Läufe.
 
 Ergebnis auf der nachgezogenen Main-Basis
 `cbd4bdc333ce44b88f63de669bbb6dd8d23c403d`: vollständige Quote-Suite
-1.972 Tests, davon 1.970 bestanden und zwei bestehende Skips; keine Fehler.
+1.986 Tests, davon 1.984 bestanden und zwei bestehende Skips; keine Fehler.
 Deployment-Vertrag 8/8, Ops-Katalog 8/8, TypeScript und Produktions-Build bestanden.
 Headless-UI-Smoke mit gemockten Schreibaufrufen bestanden, keine Konsolenfehler und
-kein horizontaler Überlauf bei 390 px. Die neue Metadaten-Race wurde zuerst rot
-reproduziert und danach erfolgreich mitgeprüft. Der Katalog wurde ausschließlich
+kein horizontaler Überlauf bei 390 px. Die Metadaten-Konflikte wurden zuerst rot
+reproduziert und danach erfolgreich mitgeprüft. Die 151 Domänentests umfassen einmalige
+und anhaltende Konflikte, unbekannte Ereignisablage, Kartenwechsel sowie manuelle
+152-Sekunden-Vorbereitung gegenüber automatischem Abbruch und abgelaufenem/fremdem
+Besitz. Der UI-Smoke prüft zusätzlich beide Entwurfsentscheidungen bei allen drei
+problematischen Vorbereitungszuständen. Der Katalog wurde ausschließlich
 für den geänderten Supplier-Sales-Vertrag und die geprüften Quellenfingerprints
 aktualisiert. Noch keine Aussage über erfolgreiche echte KI-Vorbereitung im Betrieb.
 

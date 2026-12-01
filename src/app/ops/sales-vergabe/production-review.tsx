@@ -61,6 +61,7 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
   const observedAssignment = useRef({ note: String(assignment.assignmentNote || ""), date: String(assignment.requestedDeliveryDate || "") });
   const assignmentNote = String(assignment.assignmentNote || "");
   const requestedDeliveryDate = String(assignment.requestedDeliveryDate || "");
+  const preparationBlocked = Boolean(preparation && ["running", "failed", "interrupted"].includes(preparation.status));
   const frozenDraft = Boolean(handoff && (handoff.status !== "partial" || handoff.reviewId === review?.id));
   if (loaded.current && approval) inputRef.current = reviewDraftContent({ approval, edited, assignmentNote, requestedDeliveryDate, manualTextNeedsReview });
   const inputKey = inputRef.current ? JSON.stringify(inputRef.current) : "";
@@ -135,10 +136,11 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
       const payload = await response.json();
       if (!response.ok || !payload.ok) { showFailure(responseFailure(payload, response.status)); return; }
       setPreparation(payload.preparation || null);
-      if (!regenerate && payload.preparation && ["running", "failed", "interrupted"].includes(payload.preparation.status)) {
-        if (payload.review && !loaded.current) install(payload);
+      const preparationProblem = !regenerate && payload.preparation && ["running", "failed", "interrupted"].includes(payload.preparation.status);
+      if (preparationProblem) {
         showFailure({ message: payload.preparation.message || "Der Auftrag wird bereits vorbereitet. Bitte später Stand laden.", action: payload.preparation.status === "running" ? "load" : "prepare" });
-        return;
+        if (!payload.review) return;
+        // A preparation problem must not hide a newer draft or discard local edits.
       }
       if (!payload.review && !regenerate) { await load(true); return; }
       if (!payload.review) throw new Error("Prüfentwurf fehlt.");
@@ -149,7 +151,7 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
         setRemoteState(payload); return;
       }
       install(payload);
-      if (regenerate || previousId !== payload.review.id || payload.handoff?.status === "synced" || recoveryAction !== "prepare") setError(null);
+      if (!preparationProblem && (regenerate || previousId !== payload.review.id || payload.handoff?.status === "synced" || recoveryAction !== "prepare")) setError(null);
     } catch { showFailure({ message: "Der Prüfstand konnte nicht geladen werden. Deine bisherige Auswahl bleibt erhalten. Bitte Stand laden erneut versuchen.", action: "load" }); }
     finally { setBusy(false); }
   }
@@ -225,7 +227,7 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
   const locked = transferring || frozenDraft;
   const paymentNeeded = Boolean(paymentConfirmation && !paymentConfirmed);
   const needsRefresh = Boolean(error && ["prepare", "load", "status"].includes(recoveryAction));
-  const releaseBlocked = transferring || issues.length > 0 || Boolean(blockReason) || paymentNeeded || needsRefresh || Boolean(saveError) || manualTextNeedsReview;
+  const releaseBlocked = preparationBlocked || transferring || issues.length > 0 || Boolean(blockReason) || paymentNeeded || needsRefresh || Boolean(saveError) || manualTextNeedsReview;
   const statusTitle = handoff?.status === "synced" ? "An Produktion übergeben"
     : handoff?.status === "pending" || statusUnclear ? "Übertragungsstand prüfen"
     : busy || saving ? "Stand wird geprüft …"
@@ -433,7 +435,7 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
               <p className="font-semibold">Gespeicherten Stand mit deiner Auswahl vergleichen</p>
               <p className="mt-2">Deine noch nicht gespeicherten Angaben stehen weiterhin in der Vorschau. Der neuere gespeicherte Stand:</p>
               {draftSummary(remoteState.draft || { approval: remoteState.approval || defaultReviewApproval(remoteState.review), assignmentNote: "", requestedDeliveryDate: "", edited: false, manualTextNeedsReview: false }, remoteState.review)}
-              <button type="button" className={`${buttonClass} mt-2`} onClick={() => { if (inputRef.current) setRetainedLocal({ input: inputRef.current, review }); install(remoteState); setError(null); }}>Gespeicherten Stand übernehmen</button>
+              <button type="button" className={`${buttonClass} mt-2`} onClick={() => { if (inputRef.current) setRetainedLocal({ input: inputRef.current, review }); install(remoteState); if (!preparationBlocked) setError(null); }}>Gespeicherten Stand übernehmen</button>
               {remoteState.review.id === review.id && !remoteState.handoff ? <button type="button" className={`${buttonClass} mt-2 ml-2`} onClick={() => { revisionRef.current = remoteState.draft?.revision || 0; setRemoteState(null); void retrySave(); }}>Meine Auswahl stattdessen speichern</button> : null}
               <p className="mt-2 text-xs">„Meine Auswahl“ ersetzt den gespeicherten Entwurf. Es wird nichts an die Produktion übergeben.</p>
             </div> : null}

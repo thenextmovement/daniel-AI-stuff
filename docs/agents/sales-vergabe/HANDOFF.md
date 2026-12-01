@@ -11,6 +11,8 @@ Stand: 2026-07-21, verifiziert gegen Ops `origin/main` auf Commit `d3e14db4e1da4
 
 ## Aktueller Befund
 
+- `[lokal repariert und geprüft; Veröffentlichung offen, 2026-12-01]` Die Gegenprüfung des Auto-Vorbereitungs-Kandidaten fand Regressionen bei Entwurfsvergleich, AB-Ergebnisablage und manuellem Zeitbudget sowie zwei ausdrücklich nachfreigegebene Trello-Ergebnisablagen. Diese sind im bestehenden Pfad korrigiert; Konfliktschutz und Provider-Idempotenz bleiben bestehen. Details und Nachweise: [Automatische Vorbereitung](./AUTO-PREPARATION.md). Der erste Kandidat darf nicht unverändert veröffentlicht werden; nur der neue geprüfte saubere Commit nach exakter Freigabe. Kein aktueller Betriebsnachweis für diese Erweiterung.
+
 - `[lokal implementiert; Veröffentlichung offen, 2026-12-01]` Automatische interne Vorbereitung höchstens eines bezahlten Offers-/Quentin-Auftrags nach vollständigem regulärem Sync. Bestehende Entwürfe bleiben erhalten; Fehler werden sichtbar und nicht automatisch wiederholt; Menschen geben abschließend frei. [Vertrag, Workflow-Patch, Nachweise und Rückweg](./AUTO-PREPARATION.md).
 
 - `[lokal implementiert; Veröffentlichung offen, 2026-12-01]` Der bestehende Completed-Offers-Sync erfasst verknüpfte offene Shopify-Sales vollständig über stabile IDs, bevor er sie nacheinander aktualisiert. Der bisherige Feed-/Batch-Wert begrenzt diese Runde nicht mehr auf die zuletzt geänderten Zeilen. Laufzeit-, Vollständigkeits- und Konfliktnachweis: [gezielter Sync-Fix](./ACTIVE-SYNC-COVERAGE.md). Keine neue Queue, Workflow- oder Datenbankänderung und keine automatische Produktionsfreigabe.

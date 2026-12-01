@@ -5237,20 +5237,18 @@ export async function prependSupplierSaleTrelloDescription(
 
   const now = new Date().toISOString();
   const operatorName = nullableText(input.operatorName || actor?.operatorName, 120);
-  await patchSaleRow(row.id, {
+  await patchProductionMetadata(row.id, {
+    trello_description_confirmed_at: now,
+    trello_description_confirmed_by: operatorName,
+    trello_description_confirmed_card_id: cardId,
+    trello_description_prepend_hash: hashPayload(next.prefix),
+    trello_description_previous_hash: hashPayload(String(card.desc || "")),
+  }, {
     trello_projection_status: "synced",
     supplier_trello_card_id: cardId,
     supplier_trello_card_url: `https://trello.com/c/${cardId}`,
     trello_projection_error: null,
-    metadata: {
-      ...jsonRecord(row.metadata),
-      trello_description_confirmed_at: now,
-      trello_description_confirmed_by: operatorName,
-      trello_description_confirmed_card_id: cardId,
-      trello_description_prepend_hash: hashPayload(next.prefix),
-      trello_description_previous_hash: hashPayload(String(card.desc || "")),
-    },
-  });
+  }, row);
   await insertEvent({
     saleId: row.id,
     eventType: "supplier_trello_description_confirmed",
@@ -5371,15 +5369,12 @@ export async function uploadSupplierSaleApprovedDesign(
     attachment_id: uploaded[index].attachmentId,
     attachment_name: plan.design.attachmentName,
   }));
-  await patchSaleRow(row.id, {
-    metadata: {
-      ...jsonRecord(row.metadata),
-      approved_design_attachments: metadataAttachments,
-      approved_design_uploaded_at: verifiedAt,
-      approved_design_uploaded_by: operatorName,
-      approved_design_card_id: cardId,
-    },
-  });
+  await patchProductionMetadata(row.id, {
+    approved_design_attachments: metadataAttachments,
+    approved_design_uploaded_at: verifiedAt,
+    approved_design_uploaded_by: operatorName,
+    approved_design_card_id: cardId,
+  }, {}, row);
   await insertEvent({
     saleId: row.id,
     eventType: "supplier_approved_design_confirmed",
@@ -6275,37 +6270,35 @@ export async function sendSupplierOrderConfirmationEmail(
     pdfHash,
   });
 
-  const updated = await patchSaleRow(row.id, {
-    metadata: {
-      ...(row.metadata || {}),
-      order_confirmation_email: {
-        status: webhook.status,
-        recipient_email: recipientEmail,
-        requested_at: now,
-        sent_at: webhook.status === "sent" ? new Date().toISOString() : null,
-        requested_by: requestedBy,
-        provider_message_id: webhook.providerMessageId,
-        error: webhook.error,
-        idempotency_key: idempotencyKey,
-        pdf_file_name: pdf.fileName,
-        pdf_sha256: pdfHash,
-      },
-    },
-  });
-
-  await insertEvent({
+  const receipt = {
+    status: webhook.status,
+    recipient_email: recipientEmail,
+    requested_at: now,
+    sent_at: webhook.status === "sent" ? new Date().toISOString() : null,
+    requested_by: requestedBy,
+    provider_message_id: webhook.providerMessageId,
+    error: webhook.error,
+    idempotency_key: idempotencyKey,
+    pdf_file_name: pdf.fileName,
+    pdf_sha256: pdfHash,
+  };
+  // Retain the known provider result before updating the independently changing sale.
+  const resultRecorded = await insertEvent({
     saleId: row.id,
     eventType: "manual_note",
     actor: actor || { operatorName: input.operatorName || null },
     idempotencyKey: `${idempotencyKey}:result`,
-    payload: {
-      kind: "order_confirmation_email",
-      status: webhook.status,
-      recipient_email: recipientEmail,
-      provider_message_id: webhook.providerMessageId,
-      error: webhook.error,
-    },
+    payload: { kind: "order_confirmation_email", ...receipt },
   });
+  let updated: SupplierSaleRow;
+  try {
+    // Retry only this metadata merge on a row-version conflict, never the webhook.
+    updated = await patchProductionMetadata(row.id, { order_confirmation_email: receipt });
+  } catch {
+    throw new QuoteValidationError(resultRecorded
+      ? "Das Versandergebnis wurde protokolliert, konnte aber noch nicht an der Vergabe gespeichert werden. Bitte den Versandstatus prüfen; nicht erneut senden."
+      : "Das Versandergebnis konnte nicht sicher gespeichert werden. Bitte den Versandstatus prüfen; nicht erneut senden.", [], 409);
+  }
 
   return {
     sale: mapSale(updated, sale.items, sale.latestEvent),
@@ -6682,11 +6675,19 @@ function productionCardHash(card: ProductionTrelloCard) {
     attachments: card.attachments.map(a => ({ id: a.id, name: a.name, url: a.url, bytes: a.bytes })).sort((a, b) => a.id.localeCompare(b.id)),
   });
 }
-async function patchProductionMetadata(saleId: string, metadataPatch: JsonRecord, patch: Partial<SupplierSaleRow> = {}) {
+async function patchProductionMetadata(
+  saleId: string, metadataPatch: JsonRecord, patch: Partial<SupplierSaleRow> = {},
+  expectedCardRow?: SupplierSaleRow,
+) {
   // Optimistic compare-and-swap preserves metadata written by a concurrent Offers/Shopify sync.
   for (let attempt = 0; attempt < 3; attempt++) {
     const row = await fetchSaleRowById(saleId);
     if (!row) throw new QuoteValidationError("Sale wurde nicht gefunden.", [], 404);
+    // A receipt for the previously verified card must not rebind a newer card.
+    if (expectedCardRow && (["supplier_trello_card_id", "quentin_trello_card_id", "trello_card_id"] as const)
+      .some(key => row[key] !== expectedCardRow[key])) {
+      throw new QuoteValidationError("Die Kartenverknüpfung wurde gleichzeitig geändert. Die Trello-Aktion wurde bereits ausgeführt; bitte den Kartenstand prüfen.", [], 409);
+    }
     if (patch.assignment_status && ["completed", "canceled"].includes(row.assignment_status)) throw new QuoteValidationError("Die Sale wurde zwischenzeitlich abgeschlossen oder storniert.", [], 409);
     const rows = await supabaseRequest<SupplierSaleRow[]>("supplier_sales", {
       method: "PATCH", headers: { Prefer: "return=representation" },
@@ -6729,7 +6730,7 @@ async function readPurchasedProductionImage(urlValue: string, fetcher: typeof fe
   return { bytes, contentType: response.headers.get("content-type")!.split(";")[0], hash: createHash("sha256").update(bytes).digest("hex") };
 }
 
-const REVIEW_PREPARATION_MAX_MS = 150_000;
+const REVIEW_PREPARATION_MAX_MS = { automatic: 150_000, manual: 180_000 } as const;
 
 export function reviewPreparationStatus(metadata: JsonRecord): ReviewPreparation | null {
   const value = metadata.production_preparation as ReviewPreparation | undefined;
@@ -6764,7 +6765,7 @@ async function claimReviewPreparation(saleId: string, automatic: boolean): Promi
     if (automatic && !automaticReviewCandidate(row)) throw new ProductionReviewError("prepare_ineligible", "Der Auftrag ist nicht mehr für die automatische Vorbereitung geeignet.", "load");
     const now = Date.now();
     const preparation: ReviewPreparation = { attemptId: randomUUID(), status: "running", mode: automatic ? "automatic" : "manual",
-      startedAt: new Date(now).toISOString(), expiresAt: new Date(now + REVIEW_PREPARATION_MAX_MS).toISOString(), message: null };
+      startedAt: new Date(now).toISOString(), expiresAt: new Date(now + REVIEW_PREPARATION_MAX_MS[automatic ? "automatic" : "manual"]).toISOString(), message: null };
     const saved = await supabaseRequest<SupplierSaleRow[]>("supplier_sales", {
       method: "PATCH", signal, headers: { Prefer: "return=representation" },
       body: JSON.stringify({ metadata: { ...row.metadata, production_preparation: preparation } }),
