@@ -433,10 +433,10 @@ export function PhoneCentral(props: Props) {
             <button type="button" aria-pressed={panel === "dial"} onClick={() => setPanel("dial")}><Grid2X2 size={17} />Wählen</button>
           </div>
           {panel === "contacts" ? <>
-            <div className={styles.panelTabs} aria-label="Kundenliste">
+            <div className={`${styles.panelTabs} ${styles.contactTabs}`} aria-label="Kundenliste">
               <button type="button" aria-pressed={contactTab==="inquiries"} onClick={()=>setContactTab("inquiries")}>Anfragen</button>
               <button type="button" aria-pressed={contactTab==="leads"} onClick={()=>setContactTab("leads")}>Hot-Leads</button>
-              <button type="button" aria-label="Telefonbuch öffnen" title="Kundenverzeichnis" aria-pressed={contactTab==="directory"} onClick={()=>setContactTab("directory")} style={{flex:"0 0 42px"}}><BookUser size={18}/></button>
+              <button type="button" aria-label="Telefonbuch öffnen" title="Kundenverzeichnis" aria-pressed={contactTab==="directory"} onClick={()=>setContactTab("directory")}><BookUser size={18}/></button>
             </div>
             {contactTab!=="directory"?<HotLeads key={contactTab} mode={contactTab==="inquiries"?"inquiries":"leads"} busy={busy} finishedCall={finishedLeadCall} revision={callHistoryRevision} onSelect={contact=>void select(contact)}/>:<>
             <h2 className={styles.leftTitle}>Kundenverzeichnis</h2>

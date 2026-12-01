@@ -1158,3 +1158,5 @@
 .leadPlanner details > .leadActions button {min-width:110px;min-height:36px;}
 .leadConfirm {width:min(440px,90vw);box-sizing:border-box;max-height:85dvh;overflow:auto;}
 .leadConfirm .leadActions button {flex:1 0 110px;min-height:42px;}
+
+.contactTabs { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 42px; }
