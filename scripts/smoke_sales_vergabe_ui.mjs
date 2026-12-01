@@ -749,6 +749,7 @@ async function main() {
   assert(await panel.getByRole("button", { name: "Gekaufte Designs bestätigt", exact: true }).getAttribute("aria-pressed") === "true", "Designvergleich nicht bestätigt");
   await panel.getByRole("button", { name: "Selbst geprüft – so lassen", exact: true }).click();
   assert(await panel.getByRole("button", { name: "Selbst geprüft – erledigt", exact: true }).getAttribute("aria-pressed") === "true", "Menschliche Entscheidung verlangt weiterhin Freitext");
+  await panel.getByText(/^Weitere Dateien und Verlauf/).click();
   await panel.getByRole("button", { name: "2 Bilddateien sichern und entfernen", exact: true }).click();
   assert(await panel.getByLabel("Datei: Variant.png").inputValue() === "remove", "Bildpaket setzt erste Variante nicht");
   assert(await panel.getByLabel("Datei: Variant-2.png").inputValue() === "remove", "Bildpaket setzt zweite Variante nicht");
@@ -756,6 +757,7 @@ async function main() {
   assert(!await release.isEnabled() && reviewPosts.length === 0, "Prüfentscheidungen lösen bereits Übergabe aus oder umgehen Dokumentprüfung");
   await panel.getByText("Alle 3 Dateien einzeln ansehen und entscheiden", { exact: true }).click();
   await panel.getByLabel("Datei: Delivery-note.pdf").selectOption("keep");
+  await panel.getByText("Produktionskartentext ansehen und bearbeiten", { exact: true }).click();
   assert((await panel.innerText()).includes("Cable Position: Bottom left"), "Auswahl aktualisiert die Produktionsvorschau nicht");
   assert(!await release.isEnabled(), "Unbezahlte Freigabe fehlt als ausdrückliche Inline-Bestätigung");
   const paymentConsent = panel.getByRole("checkbox", { name: /Ich gebe diesen Auftrag bewusst vor Zahlung frei/ });
@@ -764,6 +766,7 @@ async function main() {
   await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
   await panel.getByText(/^Gespeichert /).waitFor();
   assert(await panel.getByLabel("Datei: Delivery-note.pdf").inputValue() === "keep", "Schließen und Wiederöffnen verliert die Dateiauswahl");
+  await panel.getByText("Produktionskartentext ansehen und bearbeiten", { exact: true }).click();
   await reviewPage.getByLabel("Additional Information (English)").fill("Keep the purchased design.");
   await panel.getByText(/^Gespeichert /).waitFor();
   assert(await panel.isVisible() && (await panel.innerText()).includes("Keep the purchased design."), "Zusatztext schließt den Prüfbereich oder fehlt in der Vorschau");
@@ -883,7 +886,17 @@ async function main() {
   assert(await panel.getByText("Das wurde bestellt", { exact: true }).isVisible(), "Bestellgrundlage fehlt vor der Historie");
   assert(await history.getByText("5 Textabschnitte noch zu prüfen", { exact: true }).isVisible(), "Historie verliert offene Entscheidungen");
   assert(!await history.getByText(prepared.analysis.changes.find(c => c.id === "preserve-card-instructions").value, { exact: true }).isVisible(), "Historische Volltexte dominieren weiterhin die erste Ansicht");
-  assert(await panel.getByText(`Alle ${prepared.attachments.length} Dateien einzeln ansehen und entscheiden`, { exact: true }).isVisible(), "Einzelne Dateiauswahl ist nicht auffindbar");
+  const filesHistory = panel.getByText(/^Weitere Dateien und Verlauf/);
+  assert(await filesHistory.isVisible(), "Dateiverlauf ist nicht auffindbar");
+  assert(!await panel.getByText(`Alle ${prepared.attachments.length} Dateien einzeln ansehen und entscheiden`, { exact: true }).isVisible(), "Dateihistorie ist nicht eingeklappt");
+  assert(!await panel.getByText(/^KI-Vorschlag für/).isVisible(), "PDF-Sammelvorschläge dominieren die erste Ansicht");
+  assert(!await panel.getByRole("button", { name: /Bilddateien behalten/ }).isVisible(), "Bildsammlung dominiert die erste Ansicht");
+  assert(!await panel.getByRole("button", { name: "Text anpassen", exact: true }).isVisible(), "Langer Produktionskartentext ist nicht eingeklappt");
+  if (fixture) {
+    const drawing = prepared.documents.find(d => d.role === "drawing" && d.recommendation === "manual" && !d.supersededById);
+    assert(drawing && await panel.getByRole("region", { name: `PDF-Empfehlung: ${drawing.name}`, exact: true }).isVisible(), "Zu prüfende Zeichnung fehlt");
+    assert(await panel.getByText("Abweichung in der Zeichnung", { exact: true }).isVisible(), "Offene Zeichnungsabweichung wird versteckt");
+  }
   assert(!await release.isEnabled(), "Einklappen umgeht die Freigabeprüfung");
   if (fixture) assert(await panel.getByRole("status").getByText("4 Entscheidungen offen", { exact: true }).count() === 2, "Gebündelte Historie wird weiterhin als fünf Einzelentscheidungen gezählt");
   for (const width of [390, 1440]) {
@@ -893,14 +906,24 @@ async function main() {
       await panel.screenshot({ path: process.env.SALES_VERGABE_UI_CLARITY_SCREENSHOT.replace(".png", `-${width}.png`) });
     }
   }
+  const beforeExpanding = JSON.stringify(reviewDraft);
+  await filesHistory.click();
+  await panel.getByText(`Alle ${prepared.attachments.length} Dateien einzeln ansehen und entscheiden`, { exact: true }).click();
+  for (const attachment of prepared.attachments) {
+    assert(await panel.locator(`[data-review-field="attachments.${attachment.id}"]`).isVisible(), "Eingeklappte Datei oder Auswahl verloren: " + attachment.id);
+  }
+  await filesHistory.click();
+  assert(JSON.stringify(reviewDraft) === beforeExpanding && reviewPosts.length === 0, "Auf-/Zuklappen ändert den Entwurf oder startet eine Aktion");
   await history.getByText("Hinweise lesen und einzeln entscheiden", { exact: true }).click();
   await history.getByRole("button", { name: "Diesen Abschnitt übernehmen", exact: true }).first().click();
   await panel.getByText(/^Gespeichert /).waitFor();
+  await panel.getByText("Produktionskartentext ansehen und bearbeiten", { exact: true }).click();
   await panel.getByRole("button", { name: "Text anpassen", exact: true }).click();
   const manualDescription = panel.getByLabel("Produktionsbeschreibung (English)");
   const retainedDescription = (await manualDescription.inputValue()) + "\nManually checked note.";
   await manualDescription.fill(retainedDescription);
   await panel.getByText(/^Gespeichert /).waitFor();
+  await history.getByText("Offene Hinweise gemeinsam entscheiden", { exact: true }).click();
   await history.getByRole("button", { name: "Offene Hinweise nicht übernehmen", exact: true }).click();
   await panel.getByText(/^Gespeichert /).waitFor();
   const historyChanges = prepared.analysis.changes.filter(c => /^preserve-card-instructions/.test(c.id));
@@ -914,6 +937,21 @@ async function main() {
   await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
   await panel.getByText(/^Gespeichert /).waitFor();
   assert(await history.getByText("Alle Kartenhinweise entschieden", { exact: true }).isVisible(), "Neuladen verliert die gebündelte Historienentscheidung");
+  // Missing or ambiguous drawing evidence must remain an explicit question.
+  const originalDocuments = prepared.documents;
+  prepared.documents = [];
+  await reviewPage.reload();
+  await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
+  await panel.getByText(/^Gespeichert /).waitFor();
+  assert(await panel.getByText("Eine passende Zeichnung ist noch nicht eindeutig ermittelt. Bitte die vorhandenen Dateien prüfen.", { exact: true }).isVisible(), "Fehlende Zeichnung wird als passende Zeichnung dargestellt");
+  prepared.documents = prepared.attachments.slice(0, 2).map((a, i) => ({ id: `ambiguous-${i}`, name: `Zeichnung-${i}.pdf`, origin: "trello", href: a.url, attachmentId: a.id, status: "read", pages: 1, summary: "Zuordnung noch prüfen", role: "drawing", recommendation: "keep", findings: [], evidence: [], recipient: [], addressMatch: false }));
+  const beforeAmbiguous = JSON.stringify(reviewDraft);
+  await reviewPage.reload();
+  await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
+  await panel.getByText(/^Gespeichert /).waitFor();
+  assert(await panel.getByText("Mehrere Zeichnungen kommen infrage. Welche gehört zur gekauften Ausführung?", { exact: true }).isVisible(), "Mehrere Zeichnungen werden stillschweigend eindeutig zugeordnet");
+  assert(JSON.stringify(reviewDraft) === beforeAmbiguous && reviewPosts.length === 0, "Zeichnungskandidaten verändern die gespeicherte Auswahl");
+  prepared.documents = originalDocuments;
   await reviewPage.close();
 
   console.log(JSON.stringify({ ok: true, baseUrl: target, posts: posts.map((entry) => entry.body?.action || entry.method), dialogs: dialogs.length, mobileLayout, consoleErrors }, null, 2));

@@ -40,3 +40,32 @@ Diese Vorschau verbessert die Bedienung. Sie beweist nicht automatisch, welche
 älteren Hinweise inhaltlich veraltet sind, und bestätigt keine KI-PDF-Abweichung.
 Eine weitere automatische Einordnung benötigt einen gesonderten fachlichen Nachweis.
 Vor Veröffentlichung gelten weiterhin passende Checks und exakte Commit-Freigabe.
+
+## Zweite Vorschau: nur Arbeitsgrundlage und offene Fragen
+
+Auf ausdrücklichen Nutzerwunsch stehen die Sammelbereiche für Bilder und weitere
+PDFs jetzt geschlossen unter „Weitere Dateien und Verlauf“. Ein sichtbarer Zusatz
+weist auf offene Dateientscheidungen hin. Alle Originaldateien, Einzelentscheidungen,
+Begründungen und bisherigen Auswahlen bleiben vollständig darin enthalten.
+Auch der lange Produktionskartentext ist aufklappbar und weiterhin bearbeitbar.
+
+Die Zeichnung mit bestehenden Abweichungsbefunden bleibt sichtbar. Weitere als
+Zeichnung eingestufte, nicht als ersetzt oder zum Entfernen vorgeschlagene Dokumente
+werden als Prüfkandidaten angezeigt. Diese Darstellung bestätigt keine Passung.
+Fehlt eine eindeutige Auswahl oder gibt es mehrere Kandidaten, bleibt das als
+konkrete Frage sichtbar. Kein neuer Zuordnungswert wird gespeichert.
+
+Ziel: keine sichtbaren 16-Bilder-/4-PDF-Sammelboxen in der Erstansicht. Nachbar:
+Zeichnungsabweichungen, Dateizugriff und Textbearbeitung bleiben erreichbar.
+Wirkung: Auf-/Zuklappen ändert keinerlei Entwurfsentscheidung und löst keine
+Produktionsaktion aus. Bestehende Freigabesicherungen bleiben unverändert.
+Der erweiterte UI-Test prüft die Sichtbarkeit, den Zugriff auf jede Datei und
+unveränderten Entwurf vor/nach Aufklappen sowie die bisherigen Speicherszenarien.
+Rückweg: nur den lokalen UI-Folgecommit zurücknehmen; keine Datenmigration.
+
+Die Sichtprüfung am gemeldeten Fall und der bestehende UI-Smoke mit realer lokaler
+Kopie sowie synthetischem Beispiel bestanden. Zusätzliche Fälle mit keiner oder
+mehreren Zeichnungen zeigen ausdrücklich eine offene Zuordnung; sie ändern keine
+Dateientscheidung. Offene Befunde aus Maildokumenten bleiben ausgeklappt sichtbar.
+Alle 21 Einzeldateien wurden nach Aufklappen auf Erreichbarkeit geprüft. Der
+Entwurf bleibt durch Auf-/Zuklappen unverändert. Keine echten Provideraktionen.

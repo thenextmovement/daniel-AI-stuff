@@ -11,7 +11,7 @@ Stand: 2026-07-21, verifiziert gegen Ops `origin/main` auf Commit `d3e14db4e1da4
 
 ## Aktueller Befund
 
-- `[lokale Vorschau, Veröffentlichung nicht freigegeben, 2026-12-01]` Nach Mitarbeiterfeedback zum komplexen Prüfstand: gekaufte Ausführung oben, historische Kartenhinweise gebündelt, Datei-Historie aufklappbar. Nur offene Kartenentscheidungen können gemeinsam gesetzt werden; frühere Entscheidungen und manueller Textabgleich bleiben erhalten. [Umfang, Prüfung und Grenzen](./REVIEW-CLARITY.md).
+- `[lokale Vorschau, Veröffentlichung nicht freigegeben, 2026-12-01]` Nach Mitarbeiterfeedback zum komplexen Prüfstand: gekaufte Ausführung und zu prüfende Zeichnung vorn; weitere PDFs, Bildsammlung und Produktionskartentext zunächst eingeklappt. Offene Fragen und unklare Zeichnungszuordnung bleiben sichtbar. Historische Kartenhinweise bleiben gebündelt. Nur offene Kartenentscheidungen können gemeinsam gesetzt werden; frühere Entscheidungen und manueller Textabgleich bleiben erhalten. [Umfang, Prüfung und Grenzen](./REVIEW-CLARITY.md).
 
 - `[lokal repariert und geprüft; Veröffentlichung offen, 2026-12-01]` Die Gegenprüfung des Auto-Vorbereitungs-Kandidaten fand Regressionen bei Entwurfsvergleich, AB-Ergebnisablage und manuellem Zeitbudget sowie zwei ausdrücklich nachfreigegebene Trello-Ergebnisablagen. Diese sind im bestehenden Pfad korrigiert; Konfliktschutz und Provider-Idempotenz bleiben bestehen. Details und Nachweise: [Automatische Vorbereitung](./AUTO-PREPARATION.md). Der erste Kandidat darf nicht unverändert veröffentlicht werden; nur der neue geprüfte saubere Commit nach exakter Freigabe. Kein aktueller Betriebsnachweis für diese Erweiterung.
 
