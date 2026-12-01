@@ -13,7 +13,7 @@ const {GET}=await import("data:text/javascript;base64,"+Buffer.from(built.output
 const req={nextUrl:new URL("https://ops.neontrip.de/api/ops/voice-phone/commission?month=2026-12")};
 state.denied=true;assert.equal((await GET(req)).status,401);state.denied=false;
 assert.equal((await GET(req)).status,403);assert.equal(state.queries.length,0);
-state.staff="c618927b-6b4e-425d-917a-be72e7b905bf";assert.equal((await GET(req)).status,403);
+state.staff="other";assert.equal((await GET(req)).status,403);
 state.staff="0f828912-0611-4c89-a8d5-89ff52a6c202";
 const row={offer_id:"offer",customer_id:"customer",signed_at:"2026-12-01T12:00:00Z",qualifying_call_id:"call",excluded:false,review_reason:null,sign_net_cents:50000,extras_net_cents:1000};
 state.rows=Array.from({length:201},(_,i)=>({...row,offer_id:"offer-"+i}));
@@ -24,3 +24,11 @@ assert.equal(data.signNetCents,10050000);assert.equal(data.commission.totalCents
 assert.deepEqual(state.queries.map(q=>q.offset),[0,200,204]);assert.match(response.headers.get("cache-control"),/no-store/);
 assert.equal((await GET({nextUrl:new URL(req.nextUrl.origin+"?month=2026-11")})).status,422);
 console.log("PASS commission authorization, pagination, exclusion, totals and month boundaries");
+for(const staff of ["c618927b-6b4e-425d-917a-be72e7b905bf","0f828912-0611-4c89-a8d5-89ff52a6c201"]) {
+ state.staff=staff;
+ const result=await GET(req);
+ assert.equal(result.status,200);
+ assert.deepEqual((await result.json()).commission,data.commission,"viewers see identical Fabienne totals");
+}
+state.staff=null;assert.equal((await GET(req)).status,403);
+console.log("PASS Rahim and Daniel read-only access; missing and other identities denied");
