@@ -59,7 +59,7 @@ function queueFor(row:Candidate,offer:Offer|undefined,now:Date){
  return leadQueue(row.created_at,offer?.sentAt??null,{status:row.list_status,stage:row.stage??null,dueDate:row.due_date,dueAt:row.due_at??null,outcomes:row.outcomes??{},handledAt:row.handled_at},row.callback_at,now);
 }
 export async function listVoiceHotLeads(filter:string,sort:string,offset:number,now=new Date(),status="all",score="all",age="all"){
- if(!["all","1","3","5","7","14","30","60","90"].includes(age)||!["today","recent","inquiries","inquiries_overdue","offers_today","ignored"].includes(filter)||!["priority","amount","newest","overdue","sent"].includes(sort)||!Number.isSafeInteger(offset)||offset<0||offset>10000||!["all","inquiry","offer","reminder"].includes(status)||!["all","very_hot","hot","warm_plus","warm","cold","low_intent","problem","paused","unknown"].includes(score))throw invalid("Ungültiger Listenfilter.");
+ if(!["all","1","3","5","7","14","30","60","90"].includes(age)||!["today","recent","inquiries","inquiries_overdue","offers_today"].includes(filter)||!["priority","amount","newest","overdue","sent"].includes(sort)||!Number.isSafeInteger(offset)||offset<0||offset>10000||!["all","inquiry","offer","reminder"].includes(status)||!["all","very_hot","hot","warm_plus","warm","cold","low_intent","problem","paused","unknown"].includes(score))throw invalid("Ungültiger Listenfilter.");
  const today=berlinDate(now);
  // Fixed rollout baseline: preserve the existing three-week workset, never age out its overdue items.
  const since="2026-11-02T00:00:00+01:00";
@@ -69,11 +69,11 @@ export async function listVoiceHotLeads(filter:string,sort:string,offset:number,
  for(let i=0;i<cards.length;i+=100)rows.push(...await candidates({trello_card_id:"in.("+cards.slice(i,i+100).join(",")+")"}));
  const ids=recentOffers.map(o=>o.id);
  for(let i=0;i<ids.length;i+=100)rows.push(...await candidates({offer_ids:"ov.{"+ids.slice(i,i+100).join(",")+"}"}));
- const unique=[...new Map(rows.map(r=>[r.id,r])).values()].filter(r=>!r.blocked&&(filter==="ignored"?r.list_status==="ignored":!["ignored","no_followup"].includes(r.list_status||""))&&!["won","lost","closed","duplicate_closed","internal_test","legacy_ghost"].includes(r.status));
+ const unique=[...new Map(rows.map(r=>[r.id,r])).values()].filter(r=>!r.blocked&&!["ignored","no_followup"].includes(r.list_status||"")&&!["won","lost","closed","duplicate_closed","internal_test","legacy_ghost"].includes(r.status));
  const allOffers=await offersForRows(unique);
  const results=unique.flatMap(row=>{
   const offer=rowOffer(row,allOffers),lead=toLead(row,offer,now);
-  if(!lead.canSchedule||!row.request_id||(filter!=="ignored"&&!queueFor(row,offer,now).visible))return [];
+  if(!lead.canSchedule||!row.request_id||!queueFor(row,offer,now).visible)return [];
   // Historical reached entries have no reliable stage: preserve dismissal without inventing outcomes.
   if(row.list_status==='reached'&&!row.stage&&row.source_at&&Date.parse(lead.sourceAt)<=Date.parse(row.source_at))return [];
   if(filter==='inquiries'||filter==='inquiries_overdue'){
