@@ -81,6 +81,7 @@ export function PhoneCentral(props: Props) {
   const [pilotEnabled,setPilotEnabled]=useState(false);
   const [pilotBusy,setPilotBusy]=useState(false);
   const busy=props.busy||browserPhone.busy||pilotBusy;
+  const [overdue,setOverdue]=useState(false);
   const [query, setQuery] = useState("");
   const [phoneTeam,setPhoneTeam] = useState<PhoneTeamMember[]>([]);
   const [results, setResults] = useState<VoiceDirectoryContact[]>([]);
@@ -324,7 +325,7 @@ export function PhoneCentral(props: Props) {
             <div className={styles.operatorBlock}>        <PhoneAccount value={props.operatorName} onChange={props.onOperatorNameChange} busy={busy} onTeam={setPhoneTeam} onIdentity={setPhoneIdentity} onManage={()=>{setPhoneAdminOpen(true);if(settingsRef.current)settingsRef.current.open=true;window.setTimeout(()=>document.getElementById("voice-phone-team")?.scrollIntoView({block:"start"}),0);}}/>
         <span className={styles.connectionState}><span />{mobileAudio ? "Mein Handy" : browserPhone.registered ? "Browser verbunden" : props.busy ? "Begleitung aktiv" : "Telefon-App"}</span>
 </div>
-        <h1>Telefonzentrale</h1></div>
+        <div className={styles.centralHeading}><h1>Telefonzentrale</h1><button type="button" className={styles.button} aria-label="Telefonzentrale aktualisieren" title="Listen und Kundenübersicht aktualisieren" onClick={()=>{refreshCallHistory();setRetry(n=>n+1);setCustomerRevision(n=>n+1);}}><RefreshCw size={18}/></button></div></div>
           <section className={styles.callhead}>
             <div className={styles.customerOverview}>
             <div className={styles.calltitle}>
@@ -434,11 +435,11 @@ export function PhoneCentral(props: Props) {
           </div>
           {panel === "contacts" ? <>
             <div className={`${styles.panelTabs} ${styles.contactTabs}`} aria-label="Kundenliste">
-              <button type="button" aria-pressed={contactTab==="inquiries"} onClick={()=>setContactTab("inquiries")}>Anfragen</button>
+              <div className={styles.inquiryTab}><button type="button" aria-pressed={contactTab==="inquiries"} onClick={()=>setContactTab("inquiries")}>Anfragen</button>{contactTab==="inquiries"&&<label className={styles.overdueToggle} title="Letzte 3 Tage zusätzlich"><input type="checkbox" aria-label="Überfällige Anfragen anzeigen" checked={overdue} onChange={e=>setOverdue(e.target.checked)}/><span className={styles.srOnly}>Überfällige</span></label>}</div>
               <button type="button" aria-pressed={contactTab==="leads"} onClick={()=>setContactTab("leads")}>Hot-Leads</button>
               <button type="button" aria-label="Telefonbuch öffnen" title="Kundenverzeichnis" aria-pressed={contactTab==="directory"} onClick={()=>setContactTab("directory")}><BookUser size={18}/></button>
             </div>
-            {contactTab!=="directory"?<HotLeads key={contactTab} mode={contactTab==="inquiries"?"inquiries":"leads"} busy={busy} finishedCall={finishedLeadCall} revision={callHistoryRevision} onSelect={contact=>void select(contact)}/>:<>
+            {(["inquiries","leads"] as const).map(mode=><div key={mode} hidden={contactTab!==mode}><HotLeads overdue={mode==="inquiries"&&overdue} mode={mode} busy={busy} finishedCall={finishedLeadCall} revision={callHistoryRevision} onChanged={refreshCallHistory} onSelect={contact=>void select(contact)}/></div>)}{contactTab==="directory"?<>
             <h2 className={styles.leftTitle}>Kundenverzeichnis</h2>
             <label className={styles.search}>
               <Search size={18} />
@@ -478,7 +479,7 @@ export function PhoneCentral(props: Props) {
             {nextOffset !== null && !error ? <button type="button" className={styles.loadMore} disabled={loading}
               onClick={() => setOffset(nextOffset)}>Weitere Kontakte laden</button> : null}
             {amountError?<p className={styles.small}>Angebotsbeträge gerade nicht verfügbar.</p>:null}
-            </>}
+            </>:null}
           </> : <section aria-label="Wahltasten" className={styles.dialer}>
             <h2 className={styles.leftTitle}>Nummer wählen</h2>
             <label className={styles.dialInput}>
@@ -590,7 +591,7 @@ export function PhoneCentral(props: Props) {
                 </>
               ) : null}
               {briefCustomerId && briefRequestId && <LeadPlanner compact={props.workspace === "prepare" && !!selected?.requestId} key={briefCustomerId+":"+briefRequestId} customerId={briefCustomerId} requestId={briefRequestId} revision={callHistoryRevision} callStartedAt={leadCallStart?.customerId===briefCustomerId&&leadCallStart.requestId===briefRequestId?leadCallStart.startedAt:null} onRecorded={()=>setLeadCallStart(null)} onSaved={refreshCallHistory} onLeadChange={setHeaderLead}/>}
-              {props.workspace === "prepare" && selected?.requestId && <CallNotes key={selected.requestId} requestId={selected.requestId} target={selectedNoteCall} onSaved={refreshCallHistory}/>}
+              {props.workspace === "prepare" && selected?.requestId && <CallNotes revision={callHistoryRevision} key={selected.requestId} requestId={selected.requestId} target={selectedNoteCall} onSaved={refreshCallHistory}/>}
               {props.children}
             </section>
             <aside className={styles.context} aria-label="Kundenübersicht">

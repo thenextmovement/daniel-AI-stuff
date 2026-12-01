@@ -4,7 +4,7 @@ import type { CustomerOpsNote } from "@/lib/ops/customer-records";
 import { fetchPhoneRead } from "./phone-central-data";
 import styles from "./phone-central.module.css";
 
-export function CallNotes({ requestId, target, onSaved }: { requestId: string; target:{callId:string; time:string} | null; onSaved:()=>void }) {
+export function CallNotes({ requestId, target, onSaved, revision=0 }: { revision?:number; requestId: string; target:{callId:string; time:string} | null; onSaved:()=>void }) {
   const [notes, setNotes] = useState<CustomerOpsNote[]>([]);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
@@ -19,7 +19,7 @@ export function CallNotes({ requestId, target, onSaved }: { requestId: string; t
       })
       .catch(() => { if (!controller.signal.aborted) setError("Die gespeicherten Notizen konnten nicht geladen werden."); });
     return () => controller.abort();
-  }, [requestId, retry]);
+  }, [requestId, retry, revision]);
   async function save() {
     if (submitting.current || !draft.trim()) return;
     submitting.current = true;

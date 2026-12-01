@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {RefreshCw,ChevronDown,SlidersHorizontal,ArrowDownWideNarrow} from "lucide-react";
+import {ChevronDown,SlidersHorizontal,ArrowDownWideNarrow} from "lucide-react";
 import {Temporal} from "@js-temporal/polyfill";
 import type {VoiceDirectoryContact} from "@/lib/ops/voice-directory";
 import type {VoiceHotLead} from "@/lib/ops/voice-hot-leads";
@@ -9,41 +9,54 @@ import {readPhoneCentralResponse} from "./phone-central-data";
 import styles from "./phone-central.module.css";
 export function leadAmount(lead:Pick<VoiceHotLead,"amount"|"currency">){return lead.amount===null?null:new Intl.NumberFormat("de-DE",{style:"currency",currency:lead.currency}).format(lead.amount);}
 export function LeadStages({lead}:{lead:VoiceHotLead}){
- const labels=["Anfrage","Angebot","Nachfassen"];
- const descriptions={open:"Anruf offen",skipped:"Kein Anfrage-Anruf erfasst; Angebot bereits gesendet",reached:"Erreicht",not_reached:"Nicht erreicht"};
- return <ol className={styles.leadStages} aria-label="Anrufphasen">{labels.map((label,i)=>{const state=lead.indicators?.[i]||"open";const current=lead.canSchedule&&lead.stage===i+1;return <li key={label} data-state={state} aria-current={current?'step':undefined} title={`${current?'Aktuelle Phase. ':''}${descriptions[state]}`}><span aria-label={descriptions[state]}>{state==='reached'?'✓':state==='not_reached'?'×':state==='skipped'?'–':'○'}</span> {label}{current?<small>aktuell</small>:null}</li>;})}</ol>;
+ const steps=[{label:"Anfrage",done:!!lead.requestCreatedAt,detail:"Anfrage eingegangen"},{label:"Angebot",done:!!lead.firstSentAt,detail:"Angebot verschickt"},{label:"Nachfassen",done:lead.indicators?.[2]==="reached",detail:"Nachfassgespräch erreicht"}];
+ return <ol className={styles.leadStages} aria-label="Vorgangsphasen">{steps.map((step,i)=><li key={step.label} data-state={step.done?"reached":"open"} aria-current={lead.canSchedule&&lead.stage===i+1?'step':undefined} title={step.done?step.detail:"Noch offen"}><span aria-hidden="true">{step.done?'✓':i+1}</span><span>{step.label}</span><span className={styles.srOnly}>{step.done?'erledigt':'offen'}</span></li>)}</ol>;
 }
 export function LeadScore({lead}:{lead:VoiceHotLead}){return <span className={styles.leadScore} data-tone={!lead.score?'unknown':lead.score.score>=55?'green':lead.score.score>=22?'amber':'red'} aria-label={lead.score?`Angebots-Score ${lead.score.score} von 100`:'Score nicht verfügbar'} title={lead.score?`Angebots-Score: ${lead.score.score}/100. Grün ab 55, Gelb ab 22, Rot unter 22. Keine Abschlusswahrscheinlichkeit.`:'Score nicht verfügbar'}>{lead.score?lead.score.score:'–'}</span>;}
-export function HotLeads({onSelect,busy,revision,finishedCall,mode="leads"}:{mode?:"leads"|"inquiries";finishedCall:{customerId:string;requestId:string;callId:string}|null;onSelect:(contact:VoiceDirectoryContact)=>void;busy:boolean;revision:number}){
+function LeadPreview({lead}:{lead:VoiceHotLead}){
+ const ref=useRef<HTMLSpanElement>(null),[url,setUrl]=useState<string|null>(null);
+ useEffect(()=>{
+  const requestId=lead.requestId;setUrl(null);
+  if(!lead.offerNumber||!requestId||!ref.current)return;
+  const controller=new AbortController();
+  const observer=new IntersectionObserver(entries=>{
+   if(!entries.some(entry=>entry.isIntersecting))return;
+   observer.disconnect();
+   void fetch('/api/ops/voice-copilot/context?'+new URLSearchParams({overview:'1',customerId:lead.customerId,requestId}),{signal:controller.signal})
+    .then(r=>readPhoneCentralResponse<{context:{requestId:string;offer?:{thumbnailUrl?:string|null}}}>(r,'Bild nicht verfügbar'))
+    .then(r=>{if(!controller.signal.aborted&&r.context.requestId===lead.requestId)setUrl(r.context.offer?.thumbnailUrl||null);}).catch(()=>{});
+  },{rootMargin:'100px'});
+  observer.observe(ref.current);return()=>{observer.disconnect();controller.abort();};
+ },[lead.customerId,lead.requestId,lead.offerNumber]);
+ return lead.offerNumber?<span ref={ref} className={styles.leadThumbnail}>{url?<img src={url} alt="Angebotsvorschau" loading="lazy" onError={()=>setUrl(null)}/>:<span aria-label="Keine Angebotsvorschau">◇</span>}</span>:null;
+}
+export function HotLeads({onSelect,busy,revision,finishedCall,mode="leads",onChanged,overdue=false}:{overdue?:boolean;onChanged?:()=>void;mode?:"leads"|"inquiries";finishedCall:{customerId:string;requestId:string;callId:string}|null;onSelect:(contact:VoiceDirectoryContact)=>void;busy:boolean;revision:number}){
  const [status,setStatus]=useState("all"),[age,setAge]=useState("all"),[sort,setSort]=useState("priority"),[refresh,setRefresh]=useState(0),[offset,setOffset]=useState(0);
  const [data,setData]=useState<{results:VoiceHotLead[];nextOffset:number|null;total:number}|null>(null);
  const [loading,setLoading]=useState(false),[error,setError]=useState("");
- const [ignored,setIgnored]=useState(false),[overdue,setOverdue]=useState(false),[todayOffers,setTodayOffers]=useState(false),[savingId,setSavingId]=useState<string|null>(null);
+ const [ignored,setIgnored]=useState(false),[todayOffers,setTodayOffers]=useState(false),[savingId,setSavingId]=useState<string|null>(null);
  const title=mode==="inquiries"?"Anfragen":"Hot-Leads";
  useEffect(()=>{const reload=()=>{if(!document.hidden)setRefresh(n=>n+1);};const timer=window.setInterval(reload,60000);window.addEventListener('focus',reload);document.addEventListener('visibilitychange',reload);return()=>{clearInterval(timer);window.removeEventListener('focus',reload);document.removeEventListener('visibilitychange',reload);};},[]);
  useEffect(()=>{
   const controller=new AbortController();setLoading(true);setError("");
-  void fetch("/api/ops/voice-copilot/hot-leads?"+new URLSearchParams({filter:mode==="inquiries"?(overdue?"inquiries_overdue":"inquiries"):(ignored?"ignored":todayOffers?"offers_today":"today"),status:mode==="inquiries"?"inquiry":status,sort:mode==="inquiries"?"newest":sort,age:mode==="inquiries"?"all":age,offset:String(offset)}),{cache:"no-store",signal:controller.signal})
+  void fetch("/api/ops/voice-copilot/hot-leads?"+new URLSearchParams({filter:mode==="inquiries"?(overdue?"inquiries_overdue":"inquiries"):(ignored?"ignored":todayOffers?"offers_today":"today"),status:mode==="inquiries"?"inquiry":(ignored||todayOffers?"all":status),sort:mode==="inquiries"?"newest":sort,age:mode==="inquiries"?"all":age,offset:String(offset)}),{cache:"no-store",signal:controller.signal})
    .then(r=>readPhoneCentralResponse<NonNullable<typeof data>>(r,"Hot-Leads konnten nicht vollständig geladen werden. Bitte erneut versuchen."))
    .then(result=>{if(!controller.signal.aborted)setData(result);})
    .catch(e=>{if(!controller.signal.aborted){setData(null);setError(e.message);}}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
   return ()=>controller.abort();
  },[status,sort,age,offset,refresh,revision,finishedCall,mode,overdue,todayOffers,ignored]);
- const statusOptions={all:"Alle",inquiry:"Anfrage",offer:"Angebot",reminder:"Reminder"};
+ const statusOptions={all:"Alle",inquiry:"Anfrage",offer:"Angebot",reminder:"Reminder",offers_today:"Heute verschickte Angebote",ignored:"Ignorierte"};
  const sortOptions={priority:"Score",overdue:"Fälligkeit",amount:"Betrag",sent:"Angebotsversand"};
  async function complete(lead:VoiceHotLead,status:'called'|'ignored'|'active'){
   if(savingId)return;setSavingId(lead.id);setError('');
-  try{await readPhoneCentralResponse(await fetch('/api/ops/voice-copilot/hot-leads',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:lead.id,customerId:lead.customerId,status,sourceAt:lead.sourceAt,revision:lead.revision,stage:lead.stage,capturedAt:new Date().toISOString(),actionId:crypto.randomUUID(),dueDate:null,dueAt:null})}),'Speichern fehlgeschlagen.');setOffset(0);setRefresh(n=>n+1);}catch(e){setError(e instanceof Error?e.message:'Speichern fehlgeschlagen.');}finally{setSavingId(null);}
+  try{await readPhoneCentralResponse(await fetch('/api/ops/voice-copilot/hot-leads',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:lead.id,customerId:lead.customerId,status,sourceAt:lead.sourceAt,revision:lead.revision,stage:lead.stage,capturedAt:new Date().toISOString(),actionId:crypto.randomUUID(),dueDate:null,dueAt:null})}),'Speichern fehlgeschlagen.');setOffset(0);if(onChanged)onChanged();else setRefresh(n=>n+1);}catch(e){setError(e instanceof Error?e.message:'Speichern fehlgeschlagen.');}finally{setSavingId(null);}
  }
  return <section aria-label={title} className={styles.hotLeads}>
-  <h2 className={styles.leftTitle}>{title}</h2>
-  {mode==='inquiries'?<label className={styles.queueCheckbox} title="Letzte 3 Tage zusätzlich"><input type="checkbox" checked={overdue} onChange={e=>{setOverdue(e.target.checked);setOffset(0);}}/>Überfällige Anfragen anzeigen <small>Letzte 3 Tage zusätzlich</small></label>:<>
-  <label className={styles.queueCheckbox}><input type="checkbox" checked={todayOffers} onChange={e=>{setTodayOffers(e.target.checked);setIgnored(false);setStatus('all');setAge('all');setSort('sent');setOffset(0);}}/>Heute verschickte Angebote</label>
-  <label className={styles.queueCheckbox}><input type="checkbox" checked={ignored} onChange={e=>{setIgnored(e.target.checked);setTodayOffers(false);setStatus('all');setAge('all');setOffset(0);}}/>Ignorierte anzeigen</label>
+  {mode==='leads'?<>
   <div className={styles.leadToolbar}>
    <details className={styles.leadMenu} onKeyDown={e=>{if(e.key==='Escape')e.currentTarget.open=false;}}>
     <summary><SlidersHorizontal size={14}/><span>{statusOptions[status as keyof typeof statusOptions]}</span><ChevronDown size={12}/></summary>
-    <div className={styles.leadMenuOptions} aria-label="Status filtern">{Object.entries(statusOptions).map(([value,label])=><button type="button" key={value} aria-pressed={status===value} onClick={e=>{setStatus(value);setOffset(0);e.currentTarget.closest('details')?.removeAttribute('open');}}>{label}</button>)}</div>
+    <div className={styles.leadMenuOptions} aria-label="Status filtern">{Object.entries(statusOptions).map(([value,label])=><button type="button" key={value} aria-pressed={status===value} onClick={e=>{setStatus(value);setIgnored(value==='ignored');setTodayOffers(value==='offers_today');if(value==='offers_today'){setSort('sent');setAge('all');}if(value==='ignored')setAge('all');setOffset(0);e.currentTarget.closest('details')?.removeAttribute('open');}}>{label}</button>)}</div>
    </details>
    <details className={styles.leadMenu} onKeyDown={e=>{if(e.key==='Escape')e.currentTarget.open=false;}}>
     <summary><ArrowDownWideNarrow size={14}/><span>{sortOptions[sort as keyof typeof sortOptions]}</span><ChevronDown size={12}/></summary>
@@ -54,19 +67,19 @@ export function HotLeads({onSelect,busy,revision,finishedCall,mode="leads"}:{mod
     <div className={styles.leadMenuOptions} aria-label="Angebotsalter filtern">{['all','1','3','5','7','14','30','60','90'].map(value=><button type="button" key={value} aria-pressed={age===value} onClick={e=>{setAge(value);setOffset(0);e.currentTarget.closest('details')?.removeAttribute('open');}}>{value==='all'?'Alle':`Bis ${value} ${value==='1'?'Tag':'Tage'}`}</button>)}</div>
    </details>
 
-  </div></>}
+  </div></>:null}
   {error?<p role="alert" className={styles.searchError}>{error}</p>:null}
-  <div className={styles.leadCount}><span role="status">{loading?"Wird aktualisiert …":data?data.total+(mode==="inquiries"?" offene Anfragen":ignored?" ignorierte Einträge":" fällige Einträge"):""}</span><button type="button" className={styles.leadRefresh} aria-label={`${title} aktualisieren`} title="Aktualisieren" disabled={loading} onClick={()=>setRefresh(n=>n+1)}><RefreshCw size={15}/></button></div>
+  <div className={styles.leadCount}><span role="status">{loading?"Wird aktualisiert …":data?data.total+(mode==="inquiries"?" offene Anfragen":ignored?" ignorierte Einträge":" fällige Einträge"):""}</span></div>
   {!loading&&data&&!data.results.length?<p>Keine offenen Einträge für diese Filter.</p>:null}
   <div className={styles.leadResults}>{data?.results.map(lead=><article key={lead.id} className={styles.leadCard}>
    <div className={styles.leadHeading}><button type="button" className={styles.leadName} disabled={busy} onClick={()=>onSelect(lead)}>{lead.company||lead.displayName||"Kontakt"}</button>{lead.segment?<small className={styles.leadBadge} title="Automatisch anhand der E-Mail-Domain">{lead.segment}</small>:null}</div>
    <LeadStages lead={lead}/>
-   <button type="button" className={styles.result} disabled={busy} onClick={()=>onSelect(lead)}><span className={styles.resultContent}>{lead.company&&lead.displayName?<strong>{lead.displayName}</strong>:null}<span>{lead.requestTitle}</span><span>{lead.phone||"Rufnummer fehlt"}</span><span>{lead.email}</span>{leadAmount(lead)?<strong>{lead.offerNumber?"Angebot "+lead.offerNumber+": ":"Anfrage: "}{leadAmount(lead)}</strong>:null}<span>{lead.reasons.join(" · ")}</span></span></button>
+   <button type="button" className={styles.result} disabled={busy} onClick={()=>onSelect(lead)}><LeadPreview lead={lead}/><span className={styles.resultContent}>{lead.company&&lead.displayName?<strong>{lead.displayName}</strong>:null}<span>{lead.requestTitle}</span><span>{lead.phone||"Rufnummer fehlt"}</span><span>{lead.email}</span>{leadAmount(lead)?<strong>{lead.offerNumber?"Angebot "+lead.offerNumber+": ":"Anfrage: "}{leadAmount(lead)}</strong>:null}<span>{lead.reasons.join(" · ")}</span></span></button>
    <div className={styles.leadFooter}>
     <span className={styles.leadSent}>{lead.latestSentAt||lead.firstSentAt?<>AN gesendet am: <time dateTime={lead.latestSentAt||lead.firstSentAt!}>{new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin'}).format(new Date(lead.latestSentAt||lead.firstSentAt!))}</time></>:"Versand nicht bestätigt"}</span>
     <LeadScore lead={lead}/>
    </div>
-   {ignored?<div className={styles.leadActions}><button type="button" disabled={busy||savingId!==null} onClick={()=>void complete(lead,'active')}>Wieder aufnehmen</button></div>:mode==='inquiries'?<div className={styles.leadActions}><button type="button" disabled={busy||savingId!==null} onClick={()=>void complete(lead,'called')}>Angerufen</button><button type="button" disabled={busy||savingId!==null} onClick={()=>void complete(lead,'ignored')}>Ignorieren</button></div>:null}
+   {ignored?<div className={styles.leadActions}><button type="button" disabled={busy||savingId!==null} onClick={()=>void complete(lead,'active')}>Wieder aufnehmen</button></div>:<div className={styles.leadActions}><button type="button" disabled={busy||savingId!==null} onClick={()=>void complete(lead,'called')}>Angerufen</button><button type="button" disabled={busy||savingId!==null} onClick={()=>void complete(lead,'ignored')}>Ignorieren</button></div>}
   </article>)}</div>
   {data&&data.total>30?<div className={styles.leadActions}><button type="button" disabled={loading||offset===0} onClick={()=>setOffset(Math.max(0,offset-30))}>Zurück</button><button type="button" disabled={loading||data.nextOffset===null} onClick={()=>setOffset(data.nextOffset!)}>Weitere Leads</button></div>:null}
  </section>;
