@@ -14,7 +14,7 @@ assert.equal(await inquiry.getByRole('checkbox').isChecked(),false);assert.ok(qu
 await Promise.all([page.waitForResponse(r=>r.url().includes('inquiries_overdue')),inquiry.getByRole('checkbox').check()]);
 await inquiry.getByRole('button',{name:'Angerufen',exact:true}).click();await page.waitForTimeout(100);assert.equal(writes.at(-1).status,'called');
 await inquiry.getByRole('button',{name:'Ignorieren',exact:true}).click();await page.waitForTimeout(100);assert.equal(writes.at(-1).status,'ignored');
-const hot=page.getByRole('region',{name:'Hot-Leads',exact:true});await hot.getByRole('checkbox').check();await page.waitForTimeout(100);assert.ok(queries.some(q=>new URLSearchParams(q).get('filter')==='offers_today'&&new URLSearchParams(q).get('sort')==='sent'));
+const hot=page.getByRole('region',{name:'Hot-Leads',exact:true});await hot.getByRole('checkbox',{name:'Heute verschickte Angebote'}).check();await page.waitForTimeout(100);assert.ok(queries.some(q=>new URLSearchParams(q).get('filter')==='offers_today'&&new URLSearchParams(q).get('sort')==='sent'));
 const planner=page.getByRole('region',{name:'Nächsten Anruf planen',exact:true});assert.equal(await planner.locator('details').getAttribute('open'),null);await planner.locator('summary').click();
 await planner.getByRole('button',{name:'Nicht erreicht',exact:true}).click();const popup=page.getByRole('dialog',{name:'Nicht erreicht – Wiedervorlage'});await popup.waitFor();assert.equal(writes.length,2);
 await popup.getByRole('button',{name:'Abbrechen'}).click();assert.equal(writes.length,2);
