@@ -649,7 +649,7 @@ export type SupplierCompletedOffersSyncResult = {
       daysBack?: number;
       truncated?: boolean;
     };
-    activeShopifyRows?: { checked: number; upserted: number; failed: number; skipped: boolean };
+    activeShopifyRows?: { checked: number; upserted: number; failed: number; skipped: boolean; candidates?: number; remaining?: number; truncated?: boolean };
     unlinkedActiveShopifyRows?: { checked: number; upserted: number; failed: number; skipped: boolean; watchdogAlertCount: number };
   };
 };
@@ -4346,13 +4346,16 @@ async function fetchShopifyOrderByGid(config: NonNullable<ReturnType<typeof shop
 
 async function syncActiveSupplierSalesFromShopifyAdmin(
   actor?: SupplierSaleActor | null,
-  options?: { limit?: number },
+  options?: { limit?: number; complete?: boolean; deadline?: number },
 ) {
   const config = shopifyConfig();
   if (!config) {
     return {
       status: "skipped" as const,
       checked: 0,
+      candidates: 0,
+      remaining: 0,
+      truncated: false,
       upserted: 0,
       failed: 0,
       errors: [] as Array<{ offerId: string | null; error: string }>,
@@ -4361,38 +4364,66 @@ async function syncActiveSupplierSalesFromShopifyAdmin(
   }
 
   const limit = Math.min(Math.max(Number(options?.limit || 50), 1), 100);
-  const staleAssignedRows = await supabaseRequest<SupplierSaleRow[]>("supplier_sales", undefined, {
-    select: "*",
-    assignment_status: "eq.assigned",
-    shopify_tag_sync_status: "not.eq.synced",
-    shopify_order_id: "not.is.null",
-    order: "updated_at.desc,created_at.desc",
-    limit,
-  });
-  const remainingLimit = Math.max(limit - staleAssignedRows.length, 0);
-  const unassignedRows = remainingLimit > 0 ? await supabaseRequest<SupplierSaleRow[]>("supplier_sales", undefined, {
-    select: "*",
+  // The scheduled recovery must cover every candidate, independently of the
+  // Offers feed limit. Snapshot all pages before writes change eligibility/order.
+  const readCandidates = async (filters: Record<string, string>, pageSize: number) => {
+    if (!options?.complete) return supabaseRequest<SupplierSaleRow[]>("supplier_sales", undefined, {
+      select: "*", ...filters, shopify_order_id: "not.is.null",
+      order: "updated_at.desc,created_at.desc", limit: pageSize,
+    });
+    const rows: SupplierSaleRow[] = [];
+    const signal = AbortSignal.timeout(25_000);
+    let cursor: string | null = null;
+    while (true) {
+      signal.throwIfAborted();
+      const page: SupplierSaleRow[] = await supabaseRequest<SupplierSaleRow[]>("supplier_sales", { signal }, {
+        select: "*", ...filters, shopify_order_id: "not.is.null",
+        order: "id.asc", limit: pageSize, ...(cursor ? { id: `gt.${cursor}` } : {}),
+      });
+      // Do not infer completion from a short page: the server may cap its size.
+      if (!page.length) return rows;
+      for (const row of page) {
+        if (!row.id || (cursor !== null && row.id <= cursor)) {
+          throw new Error("Aktive Shopify-Vergabezeilen konnten nicht vollstaendig und eindeutig gelesen werden.");
+        }
+        rows.push(row);
+        cursor = row.id;
+      }
+    }
+  };
+  const staleAssignedRows = await readCandidates({
+    assignment_status: "eq.assigned", shopify_tag_sync_status: "not.eq.synced",
+  }, limit);
+  const remainingLimit = options?.complete ? limit : Math.max(limit - staleAssignedRows.length, 0);
+  const unassignedRows = remainingLimit > 0 ? await readCandidates({
     assignment_status: "not.in.(assigned,in_production,completed,canceled)",
-    shopify_order_id: "not.is.null",
-    order: "updated_at.desc,created_at.desc",
-    limit: remainingLimit,
-  }) : [];
+  }, remainingLimit) : [];
   const activeRows = [...staleAssignedRows, ...unassignedRows];
+  if (new Set(activeRows.map(row => row.id)).size !== activeRows.length) {
+    throw new Error("Eine Vergabe hat waehrend der Kandidatensuche ihren Status gewechselt. Der Abgleich wurde nicht gestartet.");
+  }
 
   const errors: Array<{ offerId: string | null; error: string }> = [];
   const warnings: string[] = [];
   let upserted = 0;
+  let checked = 0;
+  let remaining = 0;
   for (const row of activeRows) {
+    // Stop only between records; never abort a partially written row/items pair.
+    if (options?.complete && Date.now() >= (options.deadline ?? Infinity)) {
+      remaining = activeRows.length - checked;
+      errors.push({ offerId: null, error: `Zeitbudget erreicht: ${remaining} von ${activeRows.length} aktiven Shopify-Vergabezeilen noch nicht geprueft.` });
+      break;
+    }
+    checked += 1;
     try {
       const orderGid = shopifyOrderGid(row);
       if (!orderGid) {
-        if (warnings.length < 5) warnings.push(`${row.shopify_order_name || row.offer_number || row.sale_key}: Shopify Order-ID fehlt; aktiver Kurzabgleich ueberspringt Referenzsuche.`);
-        continue;
+        throw new Error("Shopify Order-ID fehlt oder ist ungueltig; kein Abgleich moeglich.");
       }
       const fetched = await fetchShopifyOrderByGid(config, orderGid);
       if (!fetched.order) {
-        if (fetched.error) errors.push({ offerId: row.offer_id || row.offer_number || row.sale_key, error: fetched.error });
-        continue;
+        throw new Error(fetched.error || "Shopify-Bestellung wurde nicht gefunden; Vergabe blieb unveraendert.");
       }
       await mergeShopifyOrderIntoExistingSale(row, fetched.order, config.domain, actor);
       upserted += 1;
@@ -4406,7 +4437,10 @@ async function syncActiveSupplierSalesFromShopifyAdmin(
 
   return {
     status: errors.length ? "failed" as const : "synced" as const,
-    checked: activeRows.length,
+    checked,
+    candidates: activeRows.length,
+    remaining,
+    truncated: remaining > 0,
     upserted,
     failed: errors.length,
     errors,
@@ -4503,6 +4537,9 @@ export async function syncCompletedOffersFromOffersApp(
   let completedChecked = 0;
   let completedUpserted = 0;
   let completedFailed = 0;
+  // The live caller allows 180 seconds; leave headroom for the in-flight
+  // record and the unchanged unlinked-row check. This is not a write abort.
+  const activeReconcileDeadline = Date.now() + 2 * 60_000;
   const feed = await fetchCompletedOffersFeed({ limit });
   warnings.push(...feed.warnings);
   if (feed.status === "failed") {
@@ -4544,9 +4581,12 @@ export async function syncCompletedOffersFromOffersApp(
   errors.push(...shopify.errors);
   warnings.push(...shopify.warnings);
 
-  const activeShopify = await syncActiveSupplierSalesFromShopifyAdmin(actor, { limit }).catch((error) => ({
+  const activeShopify = await syncActiveSupplierSalesFromShopifyAdmin(actor, { limit, complete: true, deadline: activeReconcileDeadline }).catch((error) => ({
     status: "failed" as const,
     checked: 0,
+    candidates: 0,
+    remaining: 0,
+    truncated: true,
     upserted: 0,
     failed: 1,
     errors: [{ offerId: null, error: error instanceof Error ? error.message : "Aktive Shopify-Vergabezeilen konnten nicht abgeglichen werden." }],
@@ -4598,7 +4638,10 @@ export async function syncCompletedOffersFromOffersApp(
         daysBack: shopify.daysBack,
         truncated: shopify.truncated,
       },
-      activeShopifyRows: { checked: activeShopify.checked, upserted: activeShopify.upserted, failed: activeShopify.failed, skipped: activeShopifySkipped },
+      activeShopifyRows: {
+        checked: activeShopify.checked, upserted: activeShopify.upserted, failed: activeShopify.failed, skipped: activeShopifySkipped,
+        candidates: activeShopify.candidates, remaining: activeShopify.remaining, truncated: activeShopify.truncated,
+      },
       unlinkedActiveShopifyRows: {
         checked: unlinkedShopify.checked,
         upserted: unlinkedShopify.upserted,

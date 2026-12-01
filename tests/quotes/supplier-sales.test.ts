@@ -4399,6 +4399,176 @@ test("completed offers sync emits one privacy-safe watchdog alert for an impossi
   assert.equal(itemWriteCount, 0);
 });
 
+test("completed offers sync covers every active row with stable pages and preserves concurrent decisions", async (t) => {
+  for (const scenario of ["complete", "conflict-and-missing", "budget", "broken-page", "page-error"] as const) {
+    await t.test(scenario, async () => {
+      const rows = Array.from({ length: 44 }, (_, i) => saleRow({
+        id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+        sale_key: `shopify:order:${900000 + i}`,
+        shopify_order_id: String(900000 + i), shopify_order_name: `#TEST${i}`,
+        offer_id: null, offer_number: null, document_reference: null,
+        trello_card_id: null, request_id: null, assigned_supplier: i < 2 ? "quentin" : null,
+        assignment_status: i < 2 ? "assigned" : "ready_to_assign",
+        shopify_tag_sync_status: i < 2 ? "failed" : "not_started",
+        updated_at: `2026-11-30T10:00:${String(i).padStart(2, "0")}.000Z`,
+        metadata: { production_review_draft: { revision: 4, assignmentNote: "Keep my decision", approval: { confirmed: false } } },
+      }));
+      // These states must never become candidates, regardless of their timestamps.
+      rows.push(...["canceled", "completed", "in_production"].map((status, i) => saleRow({
+        id: `excluded-${i}`, assignment_status: status as SupplierSaleRow["assignment_status"],
+      })));
+      rows.push(saleRow({ id: "assigned-synced", assignment_status: "assigned", shopify_tag_sync_status: "synced" }));
+      const state = new Map(rows.map(r => [r.id, structuredClone(r)]));
+      const nodeReads: string[] = [];
+      const patchIds: string[] = [];
+      const deletedItems: string[] = [];
+      const storedItems = new Map<string, Array<{ title: string; quantity: number }>>();
+      let candidatePageReads = 0;
+      let sawCandidateWrite = false;
+      const realNow = Date.now;
+      let fakeNow = realNow();
+      if (scenario === "budget") Date.now = () => fakeNow;
+      try {
+        await withMockedAssignmentFetch(async (url, init) => {
+          const method = String(init?.method || "GET").toUpperCase();
+          if (url.origin === "https://angebote.test") return Response.json({ ok: true, sales: [] });
+          if (url.hostname === "galaxybuzzdk.myshopify.com") {
+            const body = JSON.parse(String(init?.body || "{}"));
+            assert.doesNotMatch(body.query, /\bmutation\b/);
+            if (body.query.includes("SupplierSalesRecentOrders")) return Response.json({ data: { orders: { nodes: [], pageInfo: { hasNextPage: false } } } });
+            const index = Number(body.variables.id.split("/").at(-1)) - 900000;
+            assert.ok(index >= 0 && index < 44);
+            const row = rows[index];
+            nodeReads.push(row.id);
+            if (scenario === "conflict-and-missing" && index === 10) {
+              const current = state.get(row.id)!;
+              current.updated_at = "2026-12-01T11:00:00.000Z";
+              current.metadata = { production_review_draft: { revision: 5, assignmentNote: "New human choice", approval: { confirmed: false } } };
+            }
+            if (scenario === "conflict-and-missing" && index === 11) return Response.json({ data: { node: null } });
+            if (scenario === "budget" && nodeReads.length === 2) fakeNow += 2 * 60_000;
+            return Response.json({ data: { node: {
+              id: body.variables.id, name: row.shopify_order_name, email: "fixture@example.test",
+              createdAt: "2026-11-01T10:00:00Z", displayFinancialStatus: "PAID", displayFulfillmentStatus: "UNFULFILLED",
+              tags: index < 2 ? ["Quentin (noch bezahlen)"] : [],
+              totalPriceSet: { shopMoney: { amount: "1190", currencyCode: "EUR" } },
+              subtotalPriceSet: { shopMoney: { amount: "1000", currencyCode: "EUR" } },
+              lineItems: { nodes: [{ id: `gid://shopify/LineItem/${index}`, title: `LED Neon ${index}`, quantity: 2, customAttributes: [], product: { productType: "LED-Neon-Flex" } }] },
+            } } });
+          }
+          assert.equal(url.origin, "https://supabase.test", "no external write target is allowed");
+          if (url.pathname.endsWith("/supplier_sales")) {
+            if (method === "GET") {
+              const status = url.searchParams.get("assignment_status");
+              const shopify = url.searchParams.get("shopify_order_id");
+              const id = url.searchParams.get("id");
+              if (status && shopify === "not.is.null") {
+                candidatePageReads += 1;
+                if (scenario === "page-error" && candidatePageReads === 3) return Response.json({ error: "read failed" }, { status: 500 });
+                assert.equal(sawCandidateWrite, false, "finish candidate enumeration before mutating rows");
+                assert.equal(url.searchParams.get("order"), "id.asc");
+                assert.equal(url.searchParams.get("offset"), null);
+                assert.equal(url.searchParams.get("limit"), "20");
+                let eligible = [...state.values()].filter(r => status === "eq.assigned"
+                  ? r.assignment_status === "assigned" && r.shopify_tag_sync_status !== "synced"
+                  : !["assigned", "in_production", "completed", "canceled"].includes(r.assignment_status));
+                eligible.sort((a, b) => a.id.localeCompare(b.id));
+                if (id && scenario !== "broken-page") eligible = eligible.filter(r => r.id > id.slice(3));
+                // A server-side cap below the requested page size must not truncate the scan.
+                return Response.json(eligible.slice(0, 7));
+              }
+              if (shopify === "is.null") return Response.json([]);
+              if (shopify?.startsWith("eq.")) return Response.json([...state.values()].filter(r => r.shopify_order_id === shopify.slice(3)));
+              if (id?.startsWith("eq.")) return Response.json([state.get(id.slice(3))].filter(Boolean));
+              return Response.json([]);
+            }
+            assert.equal(method, "PATCH", "existing rows only; no new sales");
+            sawCandidateWrite = true;
+            const id = url.searchParams.get("id")!.slice(3);
+            const current = state.get(id)!;
+            patchIds.push(id);
+            if (url.searchParams.get("updated_at") !== `eq.${current.updated_at}`) return Response.json([]);
+            const payload = JSON.parse(String(init?.body));
+            assert.deepEqual(payload.metadata.production_review_draft, current.metadata.production_review_draft);
+            assert.equal(payload.assignment_status, current.assignment_status);
+            assert.equal(payload.assigned_supplier, current.assigned_supplier);
+            // Every write changes the ordering key that previously caused starvation.
+            const next = { ...current, ...payload, updated_at: new Date(realNow() + patchIds.length * 1000).toISOString() };
+            state.set(id, next);
+            return Response.json([next]);
+          }
+          if (url.pathname.endsWith("/supplier_sale_items")) {
+            if (method === "DELETE") {
+              const id = url.searchParams.get("sale_id")!.slice(3);
+              deletedItems.push(id);
+              storedItems.delete(id);
+              return Response.json([]);
+            }
+            if (method === "POST") {
+              const items = JSON.parse(String(init?.body));
+              storedItems.set(items[0].sale_id, items.map((i: { title: string; quantity: number }) => ({ title: i.title, quantity: i.quantity })));
+              return Response.json(items.map((i: object, index: number) => ({ ...i, id: `item-${index}` })));
+            }
+            return Response.json([]);
+          }
+          if (url.pathname.endsWith("/supplier_sale_events")) return Response.json([]);
+          assert.equal(method, "GET", "no assignment, task, or other write is allowed");
+          return Response.json([]);
+        }, async () => {
+          process.env.NEONTRIP_OFFERS_BASE_URL = "https://angebote.test";
+          process.env.NEONTRIP_OFFERS_INTERNAL_API_KEY = "internal-offers-key";
+          process.env.SHOPIFY_ADMIN_API_ACCESS_TOKEN = "shopify-token";
+          process.env.SHOPIFY_SHOP_DOMAIN = "galaxybuzzdk.myshopify.com";
+          const result = await syncCompletedOffersFromOffersApp({ operatorName: "Test" }, { limit: 20 });
+          if (scenario === "broken-page" || scenario === "page-error") {
+            assert.equal(result.status, "failed");
+            assert.equal(result.sources?.activeShopifyRows?.truncated, true);
+            assert.match(result.errors[0].error, scenario === "broken-page" ? /eindeutig/ : /Supabase Anfrage fehlgeschlagen/);
+            assert.equal(nodeReads.length, 0);
+            assert.equal(patchIds.length, 0);
+            return;
+          }
+          assert.equal(result.sources?.activeShopifyRows?.candidates, 44);
+          assert.equal(new Set(nodeReads).size, nodeReads.length);
+          assert.ok(candidatePageReads > 4);
+          if (scenario === "budget") {
+            assert.equal(result.status, "partial");
+            assert.equal(result.sources?.activeShopifyRows?.checked, 2);
+            assert.equal(result.sources?.activeShopifyRows?.remaining, 42);
+            assert.equal(result.sources?.activeShopifyRows?.truncated, true);
+            assert.equal(storedItems.size, 2, "finish the in-flight write before stopping");
+            assert.match(result.errors[0].error, /Zeitbudget/);
+          } else {
+            assert.equal(result.sources?.activeShopifyRows?.checked, 44);
+            assert.equal(result.sources?.activeShopifyRows?.remaining, 0);
+            assert.equal(result.sources?.activeShopifyRows?.truncated, false);
+            const failures = scenario === "conflict-and-missing" ? 2 : 0;
+            assert.equal(result.status, failures ? "partial" : "synced", JSON.stringify(result));
+            assert.equal(result.sources?.activeShopifyRows?.failed, failures);
+            assert.equal(result.sources?.activeShopifyRows?.upserted, 44 - failures);
+            assert.equal(storedItems.size, 44 - failures);
+            if (failures) {
+              assert.equal(patchIds.filter(id => id === rows[10].id).length, 1, "never blindly retry a conflict");
+              assert.equal(deletedItems.includes(rows[10].id), false);
+              assert.equal(deletedItems.includes(rows[11].id), false);
+              assert.equal((state.get(rows[10].id)!.metadata.production_review_draft as { revision: number }).revision, 5);
+              assert.ok(result.errors.some(e => /nicht gefunden/.test(e.error)));
+            }
+          }
+          for (const [id, items] of storedItems) {
+            const index = rows.findIndex(r => r.id === id);
+            assert.deepEqual(items, [{ title: `LED Neon ${index}`, quantity: 2 }]);
+          }
+          for (const original of rows.slice(44)) assert.deepEqual(state.get(original.id), original);
+          assert.deepEqual(result.watchdogAlerts, []);
+        });
+      } finally {
+        Date.now = realNow;
+      }
+    });
+  }
+});
+
 test("completed offers sync reconciles existing active supplier rows against Shopify tags", async () => {
   let activeRowsLookupCount = 0;
   let activeRowsLookupLimit: string | null = null;
@@ -4460,7 +4630,7 @@ test("completed offers sync reconciles existing active supplier rows against Sho
       ) {
         activeRowsLookupCount += 1;
         activeRowsLookupLimit = url.searchParams.get("limit");
-        return Response.json([existingRow]);
+        return Response.json(url.searchParams.has("id") ? [] : [existingRow]);
       }
       if (
         url.searchParams.get("assignment_status") === "not.in.(assigned,in_production,completed,canceled)" &&
@@ -4499,7 +4669,7 @@ test("completed offers sync reconciles existing active supplier rows against Sho
     assert.equal(result.sources?.activeShopifyRows?.upserted, 1);
   });
 
-  assert.equal(activeRowsLookupCount, 1);
+  assert.equal(activeRowsLookupCount, 2);
   assert.equal(activeRowsLookupLimit, "25");
   assert.equal(shopifyNodeLookupCount, 1);
   assert.equal(salePatchCount, 1);
