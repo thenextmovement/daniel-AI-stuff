@@ -330,7 +330,7 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
           <legend className="px-1 text-sm font-semibold">Das wurde bestellt</legend>
           <div className="grid gap-4 sm:grid-cols-2">{review.products.map((product, index) => <div key={product.id} className="flex min-w-0 items-start gap-4">
             <a href={safeLink(product.imageUrl)} target="_blank" rel="noreferrer" className="shrink-0" aria-label={`Gekauftes Design ${index + 1} öffnen: ${product.imageTitle}`}><img src={product.imageUrl} alt={product.imageTitle} className="h-28 w-28 rounded bg-stone-50 object-contain" /></a>
-            <div className="min-w-0"><p className="text-sm font-semibold">{product.quantity} × {product.orderTitle || product.imageTitle || product.title}</p>
+            <div className="min-w-0"><p className="mb-1 text-xs font-medium text-stone-600">Produkt {index + 1}</p><p className="text-sm font-semibold">{product.quantity} × {product.orderTitle || product.imageTitle || product.title}</p>
               <dl className="mt-2 space-y-1 text-sm">{product.fields.filter(f => /^(Size|Backboard Size|Letter Size|Light Color|Color|Backboard|Use|Indoor\/Outdoor)$/i.test(f.label)).map((field, i) => <div key={i}><dt className="inline text-stone-500">{({ Size: "Maße", Use: "Einsatz", Backboard: "Rückplatte", "Indoor/Outdoor": "Einsatz", "Light Color": "Lichtfarbe", Color: "Farbe", "Backboard Size": "Rückplattengröße", "Letter Size": "Buchstabengröße" } as Record<string, string>)[field.label] || field.label}: </dt><dd className="inline font-medium">{field.value}</dd></div>)}</dl>
               <label className="mt-2 flex items-center gap-2 text-xs text-stone-600"><input type="radio" name={`cover-${saleId}`} checked={approval.coverProductId === product.id} onChange={() => update({ coverProductId: product.id })} />Als Cover</label>
             </div>
@@ -371,6 +371,9 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
                 {previousCardNotes.map((change, index) => <div key={change.id} tabIndex={-1} data-review-field={`decisions.${change.id}`} className="mt-3 border-t border-stone-200 pt-3">
                   <p className="font-medium">Abschnitt {index + 1}{approval.decisions[change.id] ? ` · ${approval.decisions[change.id].action === "accept" ? "übernommen" : "nicht übernommen"}` : " · offen"}</p>
                   <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed">{change.value}</p>
+                  <details className="mt-2"><summary className="cursor-pointer text-xs font-medium">Belege ansehen</summary>
+                    {change.evidence.map((e, i) => { const source = review.sources.find(s => s.id === e.sourceId); return <div key={i} className="mt-2 border-l-2 border-amber-300 pl-2 text-xs"><p className="font-semibold">{source?.label} {source?.at ? new Date(source.at).toLocaleDateString("de-DE") : ""}</p><p className="whitespace-pre-wrap">{e.quote}</p>{source?.href ? <a href={safeLink(source.href)} target="_blank" rel="noreferrer" className="underline">Quelle öffnen</a> : null}</div>; })}
+                  </details>
                   <div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={locked} aria-pressed={approval.decisions[change.id]?.action === "accept"} className={buttonClass} onClick={() => decide(change.id, "accept")}>Diesen Abschnitt übernehmen</button><button type="button" disabled={locked} aria-pressed={approval.decisions[change.id]?.action === "reject"} className={buttonClass} onClick={() => decide(change.id, "reject")}>Diesen Abschnitt verwerfen</button></div>
                 </div>)}
               </details>

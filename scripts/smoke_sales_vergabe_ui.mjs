@@ -743,6 +743,10 @@ async function main() {
   reviewPosts.length = 0;
   reviewedSale.productionPreparation = null;
   await release.waitFor(); assert(!await release.isEnabled(), "Offene Entscheidungen erlauben Freigabe");
+  const boughtSummary = panel.locator('[data-review-field="coverProductId"]');
+  for (let i = 0; i < prepared.products.length; i++) {
+    assert(await boughtSummary.getByText(`Produkt ${i + 1}`, { exact: true }).isVisible(), "Sichtbare Produktnummer fehlt am gekauften Design");
+  }
   assert(await panel.getByRole("status").getByText("5 Entscheidungen offen", { exact: true }).count() === 2, "Status zählt die tatsächlich offenen menschlichen Entscheidungen nicht");
   await panel.getByRole("button", { name: "Vorschlag übernehmen", exact: true }).click();
   await panel.getByRole("button", { name: "Nach gekauften Designs produzieren", exact: true }).click();
@@ -915,6 +919,22 @@ async function main() {
   await filesHistory.click();
   assert(JSON.stringify(reviewDraft) === beforeExpanding && reviewPosts.length === 0, "Auf-/Zuklappen ändert den Entwurf oder startet eine Aktion");
   await history.getByText("Hinweise lesen und einzeln entscheiden", { exact: true }).click();
+  const beforeEvidence = JSON.stringify(reviewDraft);
+  for (const change of prepared.analysis.changes.filter(c => /^preserve-card-instructions/.test(c.id))) {
+    const note = history.locator(`[data-review-field="decisions.${change.id}"]`);
+    const evidence = note.locator("details");
+    assert(await evidence.getAttribute("open") === null, "Belege dominieren die eingeklappte Erstansicht");
+    await evidence.getByText("Belege ansehen", { exact: true }).click();
+    for (const e of change.evidence) {
+      assert(await evidence.getByText(e.quote, { exact: true }).first().isVisible(), "Originalbeleg eines Kartenhinweises fehlt");
+      const source = prepared.sources.find(source => source.id === e.sourceId);
+      if (source?.href?.startsWith("https://")) {
+        assert((await evidence.getByRole("link", { name: "Quelle öffnen", exact: true }).evaluateAll(links => links.map(link => link.getAttribute("href")))).includes(source.href), "Quellenlink des Originalbelegs fehlt");
+      }
+    }
+    await evidence.getByText("Belege ansehen", { exact: true }).click();
+  }
+  assert(JSON.stringify(reviewDraft) === beforeEvidence && reviewPosts.length === 0, "Belegansicht verändert Entscheidungen oder startet eine Aktion");
   await history.getByRole("button", { name: "Diesen Abschnitt übernehmen", exact: true }).first().click();
   await panel.getByText(/^Gespeichert /).waitFor();
   await panel.getByText("Produktionskartentext ansehen und bearbeiten", { exact: true }).click();

@@ -69,3 +69,22 @@ mehreren Zeichnungen zeigen ausdrücklich eine offene Zuordnung; sie ändern kei
 Dateientscheidung. Offene Befunde aus Maildokumenten bleiben ausgeklappt sichtbar.
 Alle 21 Einzeldateien wurden nach Aufklappen auf Erreichbarkeit geprüft. Der
 Entwurf bleibt durch Auf-/Zuklappen unverändert. Keine echten Provideraktionen.
+
+## Gegenprüfung vor Veröffentlichung
+
+Die zwei entdeckten Anzeige-Regressionsbefunde sind nach ausdrücklicher Freigabe
+minimal korrigiert: sichtbare Produktnummer je gekauftem Design sowie der bisherige
+aufklappbare Originalbeleg mit Quellenlink je gruppiertem Kartenhinweis.
+Ziel: dieselbe Zuordnung und Belegfunktion wie vor der Vereinfachung. Nachbar:
+kompakte Erstansicht und alle Entscheidungen. Wirkung: reine Anzeige; weder neue
+Daten noch neue Speicher- oder Produktionsaktionen. Nur vorhandene Belege werden
+aus dem Prüfstand dargestellt, ohne Kürzung oder erneute Interpretation.
+Der vorhandene UI-Test prüft beide Funktionen und unveränderte Entwurfsdaten beim
+Öffnen und Schließen der Belege. Veröffentlichung bleibt gesondert freizugeben.
+
+Erneute Prüfung nach diesen zwei Korrekturen: bestehender UI-Smoke mit komplexer
+lokaler Kopie und synthetischem Beispiel bestanden, einschließlich Produktnummern,
+aller Originalzitate/Quellenlinks, unverändertem Entwurf beim Beleg-Aufklappen,
+21 Dateien, manuellen Texten, Neuladen und Konflikt-/Freigabesicherungen.
+Quote-Suite: 1.985 bestanden, zwei bestehende Skips, keine Fehler (1.987 gesamt).
+Desktop- und 390-px-Ansicht kontrolliert, keine Browserfehler/kein Seitenüberlauf.
