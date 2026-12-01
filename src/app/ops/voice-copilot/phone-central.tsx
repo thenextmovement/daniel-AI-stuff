@@ -93,17 +93,19 @@ export function PhoneCentral(props: Props) {
   const [headerLead,setHeaderLead]=useState<VoiceHotLead|null>(null);
   const currentLead=headerLead && headerLead.customerId===briefCustomerId && (headerLead.requestId===briefRequestId||headerLead.id===briefRequestId)?headerLead:null;
   const [customerRevision,setCustomerRevision]=useState(0);
+  const [inquiriesLoading,setInquiriesLoading]=useState(false),[leadsLoading,setLeadsLoading]=useState(false),[customerLoading,setCustomerLoading]=useState(false);
+  const refreshing=loading||inquiriesLoading||leadsLoading||customerLoading;
   const [contactDetails,setContactDetails]=useState<CustomerEditorData|null>(null);
   const phonePicker=useRef<HTMLDialogElement>(null);
   const placetelCall=useRef<PlacetelCallHandle>(null);
   const [organizationLabel,setOrganizationLabel]=useState<{customerId:string;name:string|null;manual:boolean}|null>(null);
   useEffect(()=>{
-    if(!briefCustomerId)return;
-    const controller=new AbortController();
+    if(!briefCustomerId){setCustomerLoading(false);return;}
+    const controller=new AbortController();setCustomerLoading(true);
     void fetch("/api/ops/voice-copilot/customer?"+new URLSearchParams({customerId:briefCustomerId}),{cache:"no-store",signal:controller.signal})
       .then(response=>readPhoneCentralResponse<CustomerEditorData>(response,"Organisation konnte nicht geladen werden."))
       .then(data=>{if(!controller.signal.aborted){setContactDetails(data);setOrganizationLabel({customerId:briefCustomerId,name:data.organizations.find(org=>org.id===data.customer.customer_organization_id)?.name||null,manual:data.organizationManuallySet});}})
-      .catch(()=>{});
+      .catch(()=>{}).finally(()=>{if(!controller.signal.aborted)setCustomerLoading(false);});
     return ()=>controller.abort();
   },[briefCustomerId,customerRevision]);
   const [noteTarget, setNoteTarget] = useState<{requestId:string; callId:string; time:string} | null>(null);
@@ -325,7 +327,7 @@ export function PhoneCentral(props: Props) {
             <div className={styles.operatorBlock}>        <PhoneAccount value={props.operatorName} onChange={props.onOperatorNameChange} busy={busy} onTeam={setPhoneTeam} onIdentity={setPhoneIdentity} onManage={()=>{setPhoneAdminOpen(true);if(settingsRef.current)settingsRef.current.open=true;window.setTimeout(()=>document.getElementById("voice-phone-team")?.scrollIntoView({block:"start"}),0);}}/>
         <span className={styles.connectionState}><span />{mobileAudio ? "Mein Handy" : browserPhone.registered ? "Browser verbunden" : props.busy ? "Begleitung aktiv" : "Telefon-App"}</span>
 </div>
-        <div className={styles.centralHeading}><h1>Telefonzentrale</h1><button type="button" className={styles.button} aria-label="Telefonzentrale aktualisieren" title="Listen und Kundenübersicht aktualisieren" onClick={()=>{refreshCallHistory();setRetry(n=>n+1);setCustomerRevision(n=>n+1);}}><RefreshCw size={18}/></button></div></div>
+        <div className={styles.centralHeading}><h1>Telefonzentrale</h1><div className={styles.centralRefresh}>{refreshing?<span role="status">Wird aktualisiert …</span>:null}<button type="button" className={styles.button} disabled={refreshing} aria-busy={refreshing} aria-label="Telefonzentrale aktualisieren" title="Listen und Kundenübersicht aktualisieren" onClick={()=>{refreshCallHistory();setRetry(n=>n+1);setCustomerRevision(n=>n+1);}}><RefreshCw size={18} className={refreshing?styles.refreshSpin:undefined}/></button></div></div></div>
           <section className={styles.callhead}>
             <div className={styles.customerOverview}>
             <div className={styles.calltitle}>
@@ -439,7 +441,7 @@ export function PhoneCentral(props: Props) {
               <button type="button" aria-pressed={contactTab==="leads"} onClick={()=>setContactTab("leads")}>Hot-Leads</button>
               <button type="button" aria-label="Telefonbuch öffnen" title="Kundenverzeichnis" aria-pressed={contactTab==="directory"} onClick={()=>setContactTab("directory")}><BookUser size={18}/></button>
             </div>
-            {(["inquiries","leads"] as const).map(mode=><div key={mode} hidden={contactTab!==mode}><HotLeads overdue={mode==="inquiries"&&overdue} mode={mode} busy={busy} finishedCall={finishedLeadCall} revision={callHistoryRevision} onChanged={refreshCallHistory} onSelect={contact=>void select(contact)}/></div>)}{contactTab==="directory"?<>
+            {(["inquiries","leads"] as const).map(mode=><div key={mode} hidden={contactTab!==mode}><HotLeads onLoadingChange={mode==="inquiries"?setInquiriesLoading:setLeadsLoading} overdue={mode==="inquiries"&&overdue} mode={mode} busy={busy} finishedCall={finishedLeadCall} revision={callHistoryRevision} onChanged={refreshCallHistory} onSelect={contact=>void select(contact)}/></div>)}{contactTab==="directory"?<>
             <h2 className={styles.leftTitle}>Kundenverzeichnis</h2>
             <label className={styles.search}>
               <Search size={18} />

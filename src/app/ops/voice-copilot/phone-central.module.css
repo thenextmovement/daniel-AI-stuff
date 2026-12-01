@@ -1200,9 +1200,14 @@
 }
 
 /* Shared queue controls and request/offer progress. */
-.centralHeading { display:flex; align-items:center; gap:12px; }
+.centralHeading { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
 .centralHeading h1 { margin-right:auto; }
-.centralHeading > button { padding:9px; flex-shrink:0; }
+.centralRefresh { display:flex; align-items:center; gap:8px; margin-left:auto; }
+.centralRefresh > span { font-size:11px; color:#68766e; }
+.centralRefresh > button { padding:9px; flex-shrink:0; }
+.refreshSpin { animation:centralRefreshSpin 1s linear infinite; }
+@keyframes centralRefreshSpin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .refreshSpin { animation:none; } }
 .overdueToggle { display:inline-flex; align-items:center; gap:5px; font-size:12px; white-space:nowrap; cursor:pointer; }
 .overdueToggle input { accent-color:#286d53; width:15px; height:15px; }
 .hotLeads .leadCard .result { display:flex; align-items:flex-start; gap:10px; text-align:left; }
