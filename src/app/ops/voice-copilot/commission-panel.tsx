@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from "react";
 import {COMMISSION_STAFF,canViewFabienneCommission} from "@/lib/ops/voice-commission";
 import {ArrowUpRight, ChevronDown, CircleAlert, Target, Wallet, X} from "lucide-react";
 import styles from "./commission-panel.module.css";
-type Data={month:string;signNetCents:number;extrasNetCents:number;creditedOffers:number;reviewOffers:number;commission:{totalCents:number;signCents:number;extraCents:number};tiers:[number,number][];nextGoal:number|null;updatedAt:string};
+type Data={month:string;signNetCents:number;extrasNetCents:number;creditedOffers:number;reviewOffers:number;commission:{totalCents:number;signCents:number;extraCents:number};tiers:[number,number][];nextGoal:number|null;callCoverage:{totalRequests:number;calledRequests:number;allCalledRequests:number;manuallyConfirmedRequests:number;percent:number};updatedAt:string};
 const money=(cents:number)=>new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"}).format(cents/100);
 export function CommissionPanel({staffId}:{staffId?:string}) {
  const dialog=useRef<HTMLDialogElement>(null);const [open,setOpen]=useState(false);const [data,setData]=useState<Data|null>(null);const [error,setError]=useState("");const [loading,setLoading]=useState(false);
@@ -45,13 +45,21 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
       <strong className={styles.amount}>{money(data.commission.totalCents)}</strong>
       <div className={styles.breakdown}><span>Schilder <b>{money(data.commission.signCents)}</b></span><span>Zubehör & Versand <b>{money(data.commission.extraCents)}</b></span></div>
      </section>
-     <section className={styles.goal} aria-label="Nächstes Ziel">
-      <span className={styles.cardLabel}><Target size={16} aria-hidden="true"/>{data.nextGoal?"Nächstes Ziel":"Alle Ziele erreicht"}</span>
+     <section className={styles.goal} aria-label="Nächste Provisionsstufe">
+      <span className={styles.cardLabel}><Target size={16} aria-hidden="true"/>{data.nextGoal?"Nächste Provisionsstufe":"Höchste Stufe erreicht"}</span>
       {data.nextGoal?<><strong className={styles.goalAmount}>{money(data.nextGoal*100)}</strong><span className={styles.goalCaption}>Schildumsatz netto · {money(goalAmount*100)} Provision auf Schilder</span>
-       <div className={styles.progress} role="progressbar" aria-label="Fortschritt zum nächsten Ziel" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}><span style={{width:progress+"%"}}/></div>
+       <div className={styles.progress} role="progressbar" aria-label="Fortschritt zur nächsten Provisionsstufe" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}><span style={{width:progress+"%"}}/></div>
        <div className={styles.goalRemaining}><span>Noch <b>{money(Math.max(0,data.nextGoal*100-data.signNetCents))}</b></span><b>{Math.round(progress)} %</b></div></>:<><strong className={styles.goalAmount}>Geschafft.</strong><p>Die höchste hinterlegte Zielmarke ist erreicht.</p></>}
      </section>
     </div>
+    <section className={styles.coverage} aria-label="Anrufquote im aktuellen Monat">
+     <div className={styles.sectionHeading}><h3>Anfragen · {month}</h3><span>{data.callCoverage.percent} % angerufen</span></div>
+     <strong className={styles.coverageCount}>{data.callCoverage.calledRequests} von {data.callCoverage.totalRequests} Anfragen angerufen</strong>
+     <div className={styles.progress} role="progressbar" aria-label="Anrufquote" aria-valuenow={data.callCoverage.percent} aria-valuemin={0} aria-valuemax={100}><span style={{width:data.callCoverage.percent+"%"}}/></div>
+     <p>Neue Anfragen dieses Monats, von Fabienne angerufen. Jede Anfrage zählt einmal, auch bei mehreren Versuchen.</p>
+     <p><b>{data.callCoverage.allCalledRequests} Anfragen insgesamt diesen Monat angerufen</b> · einschließlich älterer Vorgänge.</p>
+     {data.callCoverage.manuallyConfirmedRequests>0&&<p className={styles.manualConfirmation}>{data.callCoverage.manuallyConfirmedRequests} davon manuell bestätigt · Ausnahme vom 01.12.2026</p>}
+    </section>
     <dl className={styles.metrics}>
      <div><dt>Schildumsatz netto</dt><dd>{money(data.signNetCents)}</dd></div>
      <div><dt>Zubehör & Versand netto</dt><dd>{money(data.extrasNetCents)}</dd></div>
@@ -74,6 +82,7 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
     </section>
     <details className={styles.rules}><summary>So wird die Provision berechnet<ChevronDown size={17} aria-hidden="true"/></summary><div>
      <p>Dezember 2026 ist der Testmonat. Es zählen Fabiennes bestätigte ausgehende Gespräche ab 1. Dezember: mindestens 60 Sekunden und eine Unterschrift innerhalb von 30 Tagen danach.</p>
+     <p>Einmalige Ausnahme: Rahims manuell bestätigte Anrufnotizen vom 01.12.2026 zählen ohne gemessene Mindestdauer. Die Anrufquote zählt auch Wählversuche; diese allein begründen keine Provision.</p>
      <p>Ab 60.000 € Schildumsatz kommen 1 % auf Zubehör und Versand hinzu. Ein Abschluss wird einmal gezählt. Spätere Anrufe anderer Mitarbeiter ändern Fabiennes Zuordnung nicht.</p>
     </div></details>
    </>}
