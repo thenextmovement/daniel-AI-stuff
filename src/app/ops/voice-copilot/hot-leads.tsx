@@ -37,6 +37,12 @@ export function HotLeads({onSelect,busy,revision,finishedCall,mode="leads",onCha
  const [ignored,setIgnored]=useState(false),[todayOffers,setTodayOffers]=useState(false),[savingId,setSavingId]=useState<string|null>(null);
  useEffect(()=>{onLoadingChange?.(loading);return()=>onLoadingChange?.(false);},[loading,onLoadingChange]);
  const ignoreDialog=useRef<HTMLDialogElement>(null),[pendingIgnore,setPendingIgnore]=useState<VoiceHotLead|null>(null);
+ const filterToolbar=useRef<HTMLDivElement>(null);
+ useEffect(()=>{
+  const closeOutside=(event:Event)=>{filterToolbar.current?.querySelectorAll<HTMLDetailsElement>("details[open]").forEach(menu=>{if(!menu.contains(event.target as Node))menu.open=false;});};
+  document.addEventListener("pointerdown",closeOutside);document.addEventListener("focusin",closeOutside);
+  return()=>{document.removeEventListener("pointerdown",closeOutside);document.removeEventListener("focusin",closeOutside);};
+ },[]);
  const title=mode==="inquiries"?"Anfragen":"Hot-Leads";
  useEffect(()=>{const reload=()=>{if(!document.hidden)setRefresh(n=>n+1);};const timer=window.setInterval(reload,60000);window.addEventListener('focus',reload);document.addEventListener('visibilitychange',reload);return()=>{clearInterval(timer);window.removeEventListener('focus',reload);document.removeEventListener('visibilitychange',reload);};},[]);
  useEffect(()=>{
@@ -55,16 +61,16 @@ export function HotLeads({onSelect,busy,revision,finishedCall,mode="leads",onCha
  }
  return <section aria-label={title} className={styles.hotLeads}>
   {mode==='leads'?<>
-  <div className={styles.leadToolbar}>
-   <details className={styles.leadMenu} onKeyDown={e=>{if(e.key==='Escape')e.currentTarget.open=false;}}>
-    <summary><SlidersHorizontal size={14}/><span>{statusOptions[status as keyof typeof statusOptions]}</span><ChevronDown size={12}/></summary>
+  <div ref={filterToolbar} className={styles.leadToolbar}>
+   <details name="voice-lead-filter" className={styles.leadMenu} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}>
+    <summary title={statusOptions[status as keyof typeof statusOptions]}><SlidersHorizontal size={14}/><span>{statusOptions[status as keyof typeof statusOptions]}</span><ChevronDown size={12}/></summary>
     <div className={styles.leadMenuOptions} aria-label="Status filtern">{Object.entries(statusOptions).map(([value,label])=><button type="button" key={value} aria-pressed={status===value} onClick={e=>{setStatus(value);setIgnored(value==='ignored');setTodayOffers(value==='offers_today');if(value==='offers_today'){setSort('sent');setAge('all');}if(value==='ignored')setAge('all');setOffset(0);e.currentTarget.closest('details')?.removeAttribute('open');}}>{label}</button>)}</div>
    </details>
-   <details className={styles.leadMenu} onKeyDown={e=>{if(e.key==='Escape')e.currentTarget.open=false;}}>
-    <summary><ArrowDownWideNarrow size={14}/><span>{sortOptions[sort as keyof typeof sortOptions]}</span><ChevronDown size={12}/></summary>
+   <details name="voice-lead-filter" className={styles.leadMenu} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}>
+    <summary title={sortOptions[sort as keyof typeof sortOptions]}><ArrowDownWideNarrow size={14}/><span>{sortOptions[sort as keyof typeof sortOptions]}</span><ChevronDown size={12}/></summary>
     <div className={styles.leadMenuOptions} aria-label="Sortieren">{Object.entries(sortOptions).map(([value,label])=><button type="button" key={value} aria-pressed={sort===value} onClick={e=>{setSort(value);setOffset(0);e.currentTarget.closest('details')?.removeAttribute('open');}}>{label}{value==='overdue'?' · älteste zuerst':value==='sent'?' · neueste zuerst':' · absteigend'}</button>)}</div>
    </details>
-   <details className={styles.leadMenu} onKeyDown={e=>{if(e.key==='Escape')e.currentTarget.open=false;}}>
+   <details name="voice-lead-filter" className={styles.leadMenu} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}>
     <summary title="Alter ab bestätigtem Angebotsversand"><span>{age==='all'?'Angebotsalter':`≤ ${age} ${age==='1'?'Tag':'Tage'}`}</span><ChevronDown size={12}/></summary>
     <div className={styles.leadMenuOptions} aria-label="Angebotsalter filtern">{['all','1','3','5','7','14','30','60','90'].map(value=><button type="button" key={value} aria-pressed={age===value} onClick={e=>{setAge(value);setOffset(0);e.currentTarget.closest('details')?.removeAttribute('open');}}>{value==='all'?'Alle':`Bis ${value} ${value==='1'?'Tag':'Tage'}`}</button>)}</div>
    </details>

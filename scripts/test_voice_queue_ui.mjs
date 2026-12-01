@@ -15,6 +15,19 @@ assert.equal(await page.getByRole('checkbox',{name:'Überfällige Anfragen anzei
 await Promise.all([page.waitForResponse(r=>r.url().includes('inquiries_overdue')),page.getByRole('checkbox',{name:'Überfällige Anfragen anzeigen'}).check()]);
 
 const hot=page.getByRole('region',{name:'Hot-Leads',exact:true});
+const menus=hot.locator('details'),summaries=hot.locator('summary');
+await summaries.nth(0).click();await summaries.nth(1).click();assert.equal(await hot.locator('details[open]').count(),1);
+assert.equal(await menus.nth(0).getAttribute('open'),null);
+await inquiry.getByRole('status').click();assert.equal(await hot.locator('details[open]').count(),0);
+await summaries.nth(2).focus();await page.keyboard.press('Enter');assert.equal(await hot.locator('details[open]').count(),1);
+await page.keyboard.press('Escape');assert.equal(await hot.locator('details[open]').count(),0);assert.equal(await summaries.nth(2).evaluate(el=>el===document.activeElement),true);
+await summaries.nth(0).click();await hot.getByRole('button',{name:'Heute verschickte Angebote',exact:true}).click();
+await summaries.nth(1).click();
+assert.equal(await hot.getByRole('button',{name:'Angebotsversand · neueste zuerst',exact:true}).evaluate(el=>getComputedStyle(el).whiteSpace),'nowrap');
+await hot.screenshot({path:`/tmp/voice-filters-${width}.png`});
+const boxes=await summaries.evaluateAll(els=>els.map(el=>{const r=el.getBoundingClientRect();return {top:r.top,height:r.height};}));
+assert.equal(new Set(boxes.map(r=>r.top)).size,1);assert.equal(new Set(boxes.map(r=>r.height)).size,1);
+await inquiry.getByRole('status').click();
 for(const list of [inquiry,hot]){
  assert.equal(await list.getByRole('button',{name:'Angerufen',exact:true}).count(),0);
  const confirmation=list.getByRole('dialog',{name:'Vorgang ignorieren'}),before=writes.length;

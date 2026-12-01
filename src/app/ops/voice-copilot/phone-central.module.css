@@ -1073,7 +1073,7 @@
 /* Compact lead queue: filters stay small; the desktop sidebar scrolls independently. */
 .left .panelTabs { margin-bottom:10px; }
 .leadToolbar { display:flex; align-items:center; gap:6px; padding-top:2px; }
-.leadMenu { position:relative; min-width:0; }
+.leadMenu { position:static; min-width:0; }
 .leadMenu summary,.leadRefresh { display:flex; align-items:center; justify-content:center; gap:6px; height:32px; border:1px solid #d5dfd9; border-radius:7px; background:#fff; color:#385547; cursor:pointer; }
 .leadMenu summary { padding:0 9px; font-size:12px; list-style:none; }
 .leadMenu summary::-webkit-details-marker { display:none; }
@@ -1112,8 +1112,10 @@
 }
 
 /* Keep the added age menu inside narrow sidebar columns. */
-.leadToolbar { position:relative; flex-wrap:wrap; gap:5px; }
-.leadMenu summary { padding-inline:7px; gap:4px; }
+.leadToolbar { position:relative; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
+.leadMenu summary { padding-inline:7px; gap:4px; white-space:nowrap; }
+.leadMenu summary span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.leadMenu summary svg { flex-shrink:0; }
 .leadMenu:nth-of-type(3) { position:static; }
 .leadMenu:nth-of-type(3) .leadMenuOptions { left:0; right:0; max-height:320px; overflow-y:auto; }
 
@@ -1227,7 +1229,8 @@
 .headerLeadStatus { width:100%; }
 .srOnly { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 .callhead .headerActions [aria-label="OPS Telefon"] > button { min-height:44px; min-width:180px; padding:11px 22px; font-size:15px; font-weight:650; }
-.leadMenuOptions { max-width:min(290px,80vw); }
+.leadMenuOptions { width:max-content; max-width:100%; box-sizing:border-box; }
+.leadMenuOptions button { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
 .inquiryTab { display:flex; align-items:center; min-width:0; gap:4px; }
 .inquiryTab > button { flex:1; min-width:0; }
