@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Search, Phone, Headphones, ChevronRight, Bot, Delete, Users, Grid2X2, RefreshCw } from "lucide-react";
+import { Search, Phone, Headphones, ChevronRight, Bot, Delete, Users, Grid2X2, BookUser, RefreshCw } from "lucide-react";
 import type { VoiceCopilotSuggestion } from "@/lib/ops/voice-copilot";
 import type { VoiceCustomerContext } from "@/lib/ops/voice-knowledge";
 import {HotLeads,leadAmount,LeadPlanner,LeadStages,LeadScore} from "./hot-leads";
@@ -108,7 +108,7 @@ export function PhoneCentral(props: Props) {
   const [noteTarget, setNoteTarget] = useState<{requestId:string; callId:string; time:string} | null>(null);
   const selectNoteTarget = (callId:string, time = new Date().toISOString()) => setNoteTarget({requestId:briefRequestId, callId, time});
   const selectedNoteCall = noteTarget?.requestId === briefRequestId ? noteTarget : null;
-  const [contactTab,setContactTab]=useState<"directory"|"leads">("directory");
+  const [contactTab,setContactTab]=useState<"directory"|"leads"|"inquiries">("inquiries");
   const [directoryAmounts,setDirectoryAmounts]=useState<VoiceHotLead[]>([]);
   const [amountError,setAmountError]=useState(false);
   const directoryIds=results.map(c=>c.customerId).join(",");
@@ -434,10 +434,11 @@ export function PhoneCentral(props: Props) {
           </div>
           {panel === "contacts" ? <>
             <div className={styles.panelTabs} aria-label="Kundenliste">
-              <button type="button" aria-pressed={contactTab==="directory"} onClick={()=>setContactTab("directory")}>Verzeichnis</button>
+              <button type="button" aria-pressed={contactTab==="inquiries"} onClick={()=>setContactTab("inquiries")}>Anfragen</button>
               <button type="button" aria-pressed={contactTab==="leads"} onClick={()=>setContactTab("leads")}>Hot-Leads</button>
+              <button type="button" aria-label="Telefonbuch öffnen" title="Kundenverzeichnis" aria-pressed={contactTab==="directory"} onClick={()=>setContactTab("directory")} style={{flex:"0 0 42px"}}><BookUser size={18}/></button>
             </div>
-            {contactTab==="leads"?<HotLeads busy={busy} finishedCall={finishedLeadCall} revision={callHistoryRevision} onSelect={contact=>void select(contact)}/>:<>
+            {contactTab!=="directory"?<HotLeads key={contactTab} mode={contactTab==="inquiries"?"inquiries":"leads"} busy={busy} finishedCall={finishedLeadCall} revision={callHistoryRevision} onSelect={contact=>void select(contact)}/>:<>
             <h2 className={styles.leftTitle}>Kundenverzeichnis</h2>
             <label className={styles.search}>
               <Search size={18} />

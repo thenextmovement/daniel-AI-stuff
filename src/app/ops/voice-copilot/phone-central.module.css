@@ -1150,3 +1150,11 @@
 .leadPlanner .leadCalendar input { box-sizing:border-box; min-height:30px; max-width:100%; padding:4px 6px; font-size:12px; }
 .leadPlanner .leadDismissActions { margin-top:8px; padding-top:6px; border-top:1px solid #e6ebe8; }
 .leadPlanner .leadDismissActions button { background:transparent; border-color:transparent; color:#66736f; font-size:11px; min-height:28px; }
+
+.queueCheckbox {display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 4px;font-size:13px;color:#345b47;cursor:pointer;}
+.queueCheckbox input {accent-color:#345b47;width:16px;height:16px;}
+.queueCheckbox small {flex-basis:100%;margin-left:24px;color:#68756f;}
+.leadPlanner summary {cursor:pointer;font-weight:600;list-style:none;}
+.leadPlanner details > .leadActions button {min-width:110px;min-height:36px;}
+.leadConfirm {width:min(440px,90vw);box-sizing:border-box;max-height:85dvh;overflow:auto;}
+.leadConfirm .leadActions button {flex:1 0 110px;min-height:42px;}
