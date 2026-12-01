@@ -35,6 +35,7 @@ export function HotLeads({onSelect,busy,revision,finishedCall,mode="leads",onCha
  const [data,setData]=useState<{results:VoiceHotLead[];nextOffset:number|null;total:number}|null>(null);
  const [loading,setLoading]=useState(false),[error,setError]=useState("");
  const [ignored,setIgnored]=useState(false),[todayOffers,setTodayOffers]=useState(false),[savingId,setSavingId]=useState<string|null>(null);
+ const ignoreDialog=useRef<HTMLDialogElement>(null),[pendingIgnore,setPendingIgnore]=useState<VoiceHotLead|null>(null);
  const title=mode==="inquiries"?"Anfragen":"Hot-Leads";
  useEffect(()=>{const reload=()=>{if(!document.hidden)setRefresh(n=>n+1);};const timer=window.setInterval(reload,60000);window.addEventListener('focus',reload);document.addEventListener('visibilitychange',reload);return()=>{clearInterval(timer);window.removeEventListener('focus',reload);document.removeEventListener('visibilitychange',reload);};},[]);
  useEffect(()=>{
@@ -47,9 +48,9 @@ export function HotLeads({onSelect,busy,revision,finishedCall,mode="leads",onCha
  },[status,sort,age,offset,refresh,revision,finishedCall,mode,overdue,todayOffers,ignored]);
  const statusOptions={all:"Alle",inquiry:"Anfrage",offer:"Angebot",reminder:"Reminder",offers_today:"Heute verschickte Angebote",ignored:"Ignorierte"};
  const sortOptions={priority:"Score",overdue:"Fälligkeit",amount:"Betrag",sent:"Angebotsversand"};
- async function complete(lead:VoiceHotLead,status:'called'|'ignored'|'active'){
+ async function complete(lead:VoiceHotLead,status:'ignored'|'active'){
   if(savingId)return;setSavingId(lead.id);setError('');
-  try{await readPhoneCentralResponse(await fetch('/api/ops/voice-copilot/hot-leads',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:lead.id,customerId:lead.customerId,status,sourceAt:lead.sourceAt,revision:lead.revision,stage:lead.stage,capturedAt:new Date().toISOString(),actionId:crypto.randomUUID(),dueDate:null,dueAt:null})}),'Speichern fehlgeschlagen.');setOffset(0);if(onChanged)onChanged();else setRefresh(n=>n+1);}catch(e){setError(e instanceof Error?e.message:'Speichern fehlgeschlagen.');}finally{setSavingId(null);}
+  try{await readPhoneCentralResponse(await fetch('/api/ops/voice-copilot/hot-leads',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:lead.id,customerId:lead.customerId,status,sourceAt:lead.sourceAt,revision:lead.revision,stage:lead.stage,capturedAt:new Date().toISOString(),actionId:crypto.randomUUID(),dueDate:null,dueAt:null})}),'Speichern fehlgeschlagen.');setOffset(0);if(onChanged)onChanged();else setRefresh(n=>n+1);ignoreDialog.current?.close();setPendingIgnore(null);}catch(e){setError(e instanceof Error?e.message:'Speichern fehlgeschlagen.');}finally{setSavingId(null);}
  }
  return <section aria-label={title} className={styles.hotLeads}>
   {mode==='leads'?<>
@@ -79,9 +80,14 @@ export function HotLeads({onSelect,busy,revision,finishedCall,mode="leads",onCha
     <span className={styles.leadSent}>{lead.latestSentAt||lead.firstSentAt?<>AN gesendet am: <time dateTime={lead.latestSentAt||lead.firstSentAt!}>{new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin'}).format(new Date(lead.latestSentAt||lead.firstSentAt!))}</time></>:lead.requestCreatedAt?<>Anfrage vom: <time dateTime={lead.requestCreatedAt}>{new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin"}).format(new Date(lead.requestCreatedAt))}</time></>:null}</span>
     <LeadScore lead={lead}/>
    </div>
-   {ignored?<div className={styles.leadActions}><button type="button" disabled={busy||savingId!==null} onClick={()=>void complete(lead,'active')}>Wieder aufnehmen</button></div>:<div className={styles.leadActions}>{mode==='leads'?<button type="button" disabled={busy||savingId!==null} onClick={()=>void complete(lead,'called')}>Angerufen</button>:null}<button type="button" disabled={busy||savingId!==null} onClick={()=>void complete(lead,'ignored')}>Ignorieren</button></div>}
+   {ignored?<div className={styles.leadActions}><button type="button" disabled={busy||savingId!==null} onClick={()=>void complete(lead,'active')}>Wieder aufnehmen</button></div>:<div className={styles.leadActions}><button type="button" disabled={busy||savingId!==null} onClick={()=>{setPendingIgnore(lead);setError('');ignoreDialog.current?.showModal();}}>Ignorieren</button></div>}
   </article>)}</div>
   {data&&data.total>30?<div className={styles.leadActions}><button type="button" disabled={loading||offset===0} onClick={()=>setOffset(Math.max(0,offset-30))}>Zurück</button><button type="button" disabled={loading||data.nextOffset===null} onClick={()=>setOffset(data.nextOffset!)}>Weitere Leads</button></div>:null}
+ <dialog ref={ignoreDialog} className={styles.leadConfirm} aria-label="Vorgang ignorieren" onCancel={e=>{if(savingId)e.preventDefault();else setPendingIgnore(null);}}>
+  <h3>Vorgang ignorieren?</h3><p>{pendingIgnore?.company||pendingIgnore?.displayName||"Dieser Vorgang"} wird aus der aktiven Liste ausgeblendet. Du kannst den Vorgang unter „Ignorierte“ wieder aufnehmen. Der Kunde bleibt gespeichert.</p>
+  {error?<p role="alert">{error}</p>:null}
+  <div className={styles.leadActions}><button type="button" autoFocus disabled={savingId!==null} onClick={()=>{ignoreDialog.current?.close();setPendingIgnore(null);}}>Abbrechen</button><button type="button" disabled={busy||savingId!==null||!pendingIgnore} onClick={()=>{if(pendingIgnore)void complete(pendingIgnore,'ignored');}}>Ja, ignorieren</button></div>
+ </dialog>
  </section>;
 }
 
@@ -90,7 +96,7 @@ export function LeadPlanner({customerId,requestId,revision,callStartedAt,onRecor
  useEffect(()=>{onLeadChange?.(lead);},[lead,onLeadChange]);
  const [date,setDate]=useState(''),[time,setTime]=useState('');
  const frozen=useRef<(Pick<VoiceHotLead,'stage'|'capturedAt'> & {baseline:VoiceHotLead['stage']})|null>(null);
- const confirm=useRef<HTMLDialogElement>(null);
+ const confirm=useRef<HTMLDialogElement>(null),ignoreMissed=useRef(false);
  const missed=useRef<HTMLDialogElement>(null);
  useEffect(()=>{const timer=window.setInterval(()=>{if(!document.hidden)setRefresh(n=>n+1);},60000);return()=>clearInterval(timer);},[]);
  useEffect(()=>{setLead(null);frozen.current=null;setError('');setNotice('');missed.current?.close();confirm.current?.close();},[customerId,requestId]);
@@ -110,7 +116,7 @@ export function LeadPlanner({customerId,requestId,revision,callStartedAt,onRecor
    const dueAt=day&&clock?Temporal.ZonedDateTime.from(`${day}T${clock}[Europe/Berlin]`,{disambiguation:'reject'}).toInstant().toString():null;
    await readPhoneCentralResponse(await fetch('/api/ops/voice-copilot/hot-leads',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:lead.id,customerId:lead.customerId,status,sourceAt:lead.sourceAt,revision:lead.revision,stage:captured?.stage??lead.stage,capturedAt:captured?.capturedAt??new Date().toISOString(),actionId:crypto.randomUUID(),followup,dueDate:day,dueAt})}),'Speichern fehlgeschlagen. Bitte aktualisieren.');
    if(['reached','not_reached','ignored','no_followup'].includes(status)){frozen.current=null;onRecorded();}
-   missed.current?.close();
+   missed.current?.close();confirm.current?.close();
    setNotice(followup==='scheduled'?`Nicht erreicht · Wiedervorlage: ${day}`:followup==='ignored'?'Nicht erreicht · Vorgang ignoriert.':status==='scheduled'?`Wiedervorlage: ${day}${clock?' um '+clock:''}`:status==='ignored'?'Aus Hot-Leads entfernt. Im Verzeichnis weiterhin vorhanden.':status==='not_reached'?'Nicht erreicht gespeichert. Bitte nächsten Versuch planen.':status==='reached'?'Erreicht gespeichert.':status==='active'?'Wieder aufgenommen.':'Kein weiterer Anruf geplant.');
    setRefresh(n=>n+1);onSaved();
   }catch(e){setError(e instanceof Error?e.message:'Speichern fehlgeschlagen.');setRefresh(n=>n+1);}finally{setSaving(false);}
@@ -126,15 +132,20 @@ export function LeadPlanner({customerId,requestId,revision,callStartedAt,onRecor
  {lead.needsPlanning?<p className={styles.leadPlanningHint}>Nächsten Versuch planen:</p>:null}
  <div className={`${styles.leadActions} ${styles.leadQuickDays}`} aria-label="Wiedervorlage in Kalendertagen"><small>In Tagen</small>{[1,2,3,4,5,6,7].map(n=><button key={n} type="button" title={n===1?"Morgen (Europe/Berlin)":`In ${n} Kalendertagen (Europe/Berlin)`} disabled={saving} onClick={()=>void save('scheduled',shiftLeadDate(berlinDate(),n))}>+{n}</button>)}</div>
  <form className={styles.leadCalendar} onSubmit={e=>{e.preventDefault();void save('scheduled',date,time);}}><label>Datum<input type="date" required min={berlinDate()} value={date} onChange={e=>setDate(e.target.value)}/></label><label>Uhrzeit (optional)<input type="time" value={time} onChange={e=>setTime(e.target.value)}/></label><button className={styles.button} disabled={saving||!date}>Planen</button></form>
- <div className={`${styles.leadActions} ${styles.leadDismissActions}`}><button type="button" disabled={saving} onClick={()=>void save('no_followup')}>Kein weiterer Anruf</button><button type="button" disabled={saving} onClick={()=>confirm.current?.showModal()}>Ignorieren</button></div>
- <dialog ref={confirm} className={styles.leadConfirm}><h3>Aus Hot-Leads entfernen?</h3><p>Dieser Vorgang bleibt ausgeblendet, bis du ihn im Verzeichnis wieder aufnimmst. Der Kunde bleibt gespeichert.</p><div className={styles.leadActions}><button type="button" onClick={()=>confirm.current?.close()}>Abbrechen</button><button type="button" onClick={()=>{confirm.current?.close();void save('ignored');}}>Ja, ignorieren</button></div></dialog>
+ <div className={`${styles.leadActions} ${styles.leadDismissActions}`}><button type="button" disabled={saving} onClick={()=>void save('no_followup')}>Kein weiterer Anruf</button><button type="button" disabled={saving} onClick={()=>{ignoreMissed.current=false;confirm.current?.showModal();}}>Ignorieren</button></div>
+
  </>}
  </details>
+ <dialog ref={confirm} className={styles.leadConfirm} aria-label="Vorgang ignorieren" onCancel={e=>{if(saving)e.preventDefault();}}>
+  <h3>Vorgang ignorieren?</h3><p>Dieser Vorgang wird aus der aktiven Liste ausgeblendet. Du kannst ihn unter „Ignorierte“ wieder aufnehmen. Der Kunde bleibt gespeichert.</p>
+  {error?<p role="alert">{error}</p>:null}
+  <div className={styles.leadActions}><button type="button" autoFocus disabled={saving} onClick={()=>confirm.current?.close()}>Abbrechen</button><button type="button" disabled={saving} onClick={()=>void (ignoreMissed.current?save('not_reached',null,'','ignored'):save('ignored'))}>Ja, ignorieren</button></div>
+ </dialog>
  <dialog ref={missed} className={styles.leadConfirm} aria-label="Nicht erreicht – Wiedervorlage" onCancel={e=>{if(saving)e.preventDefault();}}>
   <h3>Nicht erreicht</h3><p>Wann möchtest du es erneut versuchen?</p>
   {error?<p role="alert">{error}</p>:null}
   <div className={styles.leadActions}>{[1,2,3,7,14,30].map(n=><button type="button" key={n} disabled={saving} onClick={()=>void save('not_reached',shiftLeadDate(berlinDate(),n),'','scheduled')}>{n===1?'In 1 Tag':`In ${n} Tagen`}</button>)}</div>
-  <div className={styles.leadActions}><button type="button" disabled={saving} onClick={()=>void save('not_reached',null,'','ignored')}>Ignorieren</button><button type="button" disabled={saving} onClick={()=>missed.current?.close()}>Abbrechen</button></div>
+  <div className={styles.leadActions}><button type="button" disabled={saving} onClick={()=>{ignoreMissed.current=true;confirm.current?.showModal();}}>Ignorieren</button><button type="button" disabled={saving} onClick={()=>missed.current?.close()}>Abbrechen</button></div>
  </dialog>
  </section>;
 }

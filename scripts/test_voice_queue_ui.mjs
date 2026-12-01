@@ -13,13 +13,27 @@ const inquiry=page.getByRole('region',{name:'Anfragen',exact:true});await inquir
 assert.equal(await page.getByRole('checkbox',{name:'Überfällige Anfragen anzeigen'}).isChecked(),false);assert.ok(queries.some(q=>new URLSearchParams(q).get('filter')==='inquiries'));
 await Promise.all([page.waitForResponse(r=>r.url().includes('inquiries_overdue')),page.getByRole('checkbox',{name:'Überfällige Anfragen anzeigen'}).check()]);
 
-await inquiry.getByRole('button',{name:'Ignorieren',exact:true}).click();await page.waitForTimeout(100);assert.equal(writes.at(-1).status,'ignored');
-const hot=page.getByRole('region',{name:'Hot-Leads',exact:true});await hot.locator('summary').first().click();await hot.getByRole('button',{name:'Heute verschickte Angebote',exact:true}).click();await page.waitForTimeout(100);assert.ok(queries.some(q=>new URLSearchParams(q).get('filter')==='offers_today'&&new URLSearchParams(q).get('sort')==='sent'));
+const hot=page.getByRole('region',{name:'Hot-Leads',exact:true});
+for(const list of [inquiry,hot]){
+ assert.equal(await list.getByRole('button',{name:'Angerufen',exact:true}).count(),0);
+ const confirmation=list.getByRole('dialog',{name:'Vorgang ignorieren'}),before=writes.length;
+ await list.getByRole('button',{name:'Ignorieren',exact:true}).click();await confirmation.waitFor();assert.equal(writes.length,before);
+ await confirmation.getByRole('button',{name:'Abbrechen',exact:true}).click();assert.equal(writes.length,before);
+ await list.getByRole('button',{name:'Ignorieren',exact:true}).click();await page.keyboard.press('Escape');assert.equal(writes.length,before);
+ await list.getByRole('button',{name:'Ignorieren',exact:true}).click();await confirmation.getByRole('button',{name:'Ja, ignorieren',exact:true}).click();await confirmation.waitFor({state:'hidden'});assert.equal(writes.length,before+1);assert.equal(writes.at(-1).status,'ignored');
+}
+fail=true;await inquiry.getByRole('button',{name:'Ignorieren',exact:true}).click();const failedConfirm=inquiry.getByRole('dialog',{name:'Vorgang ignorieren'});await failedConfirm.getByRole('button',{name:'Ja, ignorieren',exact:true}).click();await failedConfirm.getByRole('alert').waitFor();assert.equal(await failedConfirm.isVisible(),true);await failedConfirm.getByRole('button',{name:'Abbrechen',exact:true}).click();fail=false;
+await hot.locator('summary').first().click();await hot.getByRole('button',{name:'Heute verschickte Angebote',exact:true}).click();await page.waitForTimeout(100);assert.ok(queries.some(q=>new URLSearchParams(q).get('filter')==='offers_today'&&new URLSearchParams(q).get('sort')==='sent'));
 const planner=page.getByRole('region',{name:'Nächsten Anruf planen',exact:true});assert.equal(await planner.locator('details').getAttribute('open'),null);await planner.locator('summary').click();
-await planner.getByRole('button',{name:'Nicht erreicht',exact:true}).click();const popup=page.getByRole('dialog',{name:'Nicht erreicht – Wiedervorlage'});await popup.waitFor();assert.equal(writes.length,1);
-await popup.getByRole('button',{name:'Abbrechen'}).click();assert.equal(writes.length,1);
+await planner.getByRole('button',{name:'Nicht erreicht',exact:true}).click();const popup=page.getByRole('dialog',{name:'Nicht erreicht – Wiedervorlage'});await popup.waitFor();assert.equal(writes.length,3);
+await popup.getByRole('button',{name:'Abbrechen'}).click();assert.equal(writes.length,3);
 for(const n of [1,2,3,7,14,30]){await planner.getByRole('button',{name:'Nicht erreicht',exact:true}).click();await popup.getByRole('button',{name:n===1?'In 1 Tag':`In ${n} Tagen`,exact:true}).click();await popup.waitFor({state:'hidden'});assert.equal(writes.at(-1).status,'not_reached');assert.equal(writes.at(-1).followup,'scheduled');assert.ok(writes.at(-1).dueDate);}
-await planner.getByRole('button',{name:'Nicht erreicht',exact:true}).click();await popup.getByRole('button',{name:'Ignorieren',exact:true}).click();await popup.waitFor({state:'hidden'});assert.equal(writes.at(-1).followup,'ignored');
+await planner.getByRole('button',{name:'Nicht erreicht',exact:true}).click();await popup.getByRole('button',{name:'Ignorieren',exact:true}).click();
+const confirm=planner.getByRole('dialog',{name:'Vorgang ignorieren'}),beforeIgnore=writes.length;await confirm.waitFor();assert.equal(writes.length,beforeIgnore);
+await confirm.getByRole('button',{name:'Abbrechen',exact:true}).click();assert.equal(writes.length,beforeIgnore);assert.equal(await popup.isVisible(),true);
+await popup.getByRole('button',{name:'Ignorieren',exact:true}).click();await confirm.getByRole('button',{name:'Ja, ignorieren',exact:true}).click();await popup.waitFor({state:'hidden'});assert.equal(writes.length,beforeIgnore+1);assert.equal(writes.at(-1).followup,'ignored');
+await planner.getByRole('button',{name:'Ignorieren',exact:true}).click();await confirm.waitFor();const beforeDirect=writes.length;await confirm.getByRole('button',{name:'Abbrechen',exact:true}).click();assert.equal(writes.length,beforeDirect);
+await planner.getByRole('button',{name:'Ignorieren',exact:true}).click();await confirm.getByRole('button',{name:'Ja, ignorieren',exact:true}).click();await confirm.waitFor({state:'hidden'});assert.equal(writes.length,beforeDirect+1);assert.equal(writes.at(-1).status,'ignored');
 fail=true;await planner.getByRole('button',{name:'Nicht erreicht',exact:true}).click();await popup.getByRole('button',{name:'In 1 Tag',exact:true}).click();await popup.getByRole('alert').waitFor();assert.equal(await popup.isVisible(),true);assert.equal(await popup.getByRole('button',{name:'In 1 Tag'}).isEnabled(),true);
 await page.screenshot({path:`/tmp/voice-queue-${width}.png`,fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);await page.close();console.log('PASS queue filters and missed popup',width);
 }}finally{await browser.close();await new Promise(r=>server.close(r))}
