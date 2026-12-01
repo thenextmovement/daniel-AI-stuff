@@ -60,13 +60,6 @@ function initials(value: string) {
 }
 export function PhoneCentral(props: Props) {
   const { selected } = props;
-  const [view,setView]=useState("kompakt");
-  const [listOpen,setListOpen]=useState(true);
-  const [contextOpen,setContextOpen]=useState(false);
-  const views={kompakt:"Kompakt",fokus:"Fokus",arbeitsliste:"Arbeitsliste",kundenakte:"Kundenakte"};
-  useEffect(()=>{try{const saved=localStorage.getItem("ops-voice-layout");if(saved&&["kompakt","fokus","arbeitsliste","kundenakte"].includes(saved))setView(saved);}catch{}},[]);
-  function changeView(next:string){setView(next);try{localStorage.setItem("ops-voice-layout",next);}catch{}}
-
   const [leadCallStart,setLeadCallStart]=useState<{customerId:string;requestId:string;startedAt:string}|null>(null);
   const leadCallStarted=useCallback((customerId:string,requestId:string,startedAt:string)=>setLeadCallStart({customerId,requestId,startedAt}),[]);
   const [finishedLeadCall,setFinishedLeadCall]=useState<{customerId:string;requestId:string;callId:string}|null>(null);
@@ -299,7 +292,7 @@ export function PhoneCentral(props: Props) {
 
   return (
     <div className={styles.page}>
-    <main className={styles.shell} data-layout={view} data-list-open={listOpen} data-header-design="salbei" data-contact-design="3">
+    <main className={styles.shell} data-header-design="salbei" data-contact-design="3">
       <header className={styles.top}>
         <div className={styles.brandrow}>
         <a className={styles.brand} href="/ops">
@@ -326,11 +319,6 @@ export function PhoneCentral(props: Props) {
           <OpsAppSwitcher active="voiceCopilot" tone="light" />
         </div>
       </header>
-      <div className={styles.viewToolbar}>
-        <div><strong>Dein Arbeitsplatz</strong><span>Ansicht wählen · Funktionen bleiben erhalten</span></div>
-        <div className={styles.viewOptions} role="group" aria-label="Ansicht wählen">{Object.entries(views).map(([id,label])=><button type="button" key={id} aria-pressed={view===id} onClick={()=>changeView(id)}>{label}</button>)}</div>
-        {view==="kundenakte"?<button type="button" className={styles.viewToggle} aria-expanded={listOpen} aria-controls="voice-contact-list" onClick={()=>setListOpen(!listOpen)}>{listOpen?"Liste einklappen":"Liste einblenden"}</button>:null}
-      </div>
       <div className={styles.titlebar}>
         <div className={styles.centralIdentity}>
             <div className={styles.operatorBlock}>        <PhoneAccount value={props.operatorName} onChange={props.onOperatorNameChange} busy={busy} onTeam={setPhoneTeam} onIdentity={setPhoneIdentity} onManage={()=>{setPhoneAdminOpen(true);if(settingsRef.current)settingsRef.current.open=true;window.setTimeout(()=>document.getElementById("voice-phone-team")?.scrollIntoView({block:"start"}),0);}}/>
@@ -439,7 +427,7 @@ export function PhoneCentral(props: Props) {
       </section>:null}
       {phoneIdentity?.browserCallingAvailable||browserPhone.call?<PhoneTransferPanel phone={browserPhone}/>:null}
       <div className={styles.layout}>
-        <aside id="voice-contact-list" className={styles.left} aria-label="Kundensuche und Team" hidden={view==="kundenakte"&&!listOpen}>
+        <aside className={styles.left} aria-label="Kundensuche und Team">
           <div className={styles.panelTabs} aria-label="Telefonbereich">
             <button type="button" aria-pressed={panel === "contacts"} onClick={() => setPanel("contacts")}><Users size={17} />Kunden</button>
             <button type="button" aria-pressed={panel === "dial"} onClick={() => setPanel("dial")}><Grid2X2 size={17} />Wählen</button>
@@ -594,7 +582,7 @@ export function PhoneCentral(props: Props) {
                     <p className={styles.small}>
                       {activeContact && !activeContact.requestId
                         ? "Für diesen Kontakt ist noch kein Vorgang verknüpft. Du kannst ihn trotzdem über die Telefon-App anrufen."
-                        : selected || activeContact ? "Letzte Absprachen, Nachrichten und verknüpfte Vorgänge findest du in der Kundenübersicht."
+                        : selected || activeContact ? "Letzte Absprachen, Nachrichten und verknüpfte Vorgänge findest du rechts."
                           : "Wähle links einen Kontakt. Hier findest du seine letzten Absprachen, Nachrichten und Vorgänge."}
                     </p>
                   </div>
@@ -606,8 +594,6 @@ export function PhoneCentral(props: Props) {
               {props.children}
             </section>
             <aside className={styles.context} aria-label="Kundenübersicht">
-              <button type="button" className={styles.contextToggle} aria-expanded={contextOpen} aria-controls="voice-context-content" onClick={()=>setContextOpen(!contextOpen)}>Kundendetails &amp; Verlauf {contextOpen?"−":"+"}</button>
-              <div id="voice-context-content" hidden={view==="fokus"&&!contextOpen}>
               {!briefCustomerId && <RecentCalls busy={busy} onSelect={select} onNumber={phone=>{changeNumber(phone);setPanel("dial");}}/>}
               {briefCustomerId && <CustomerBrief key={briefCustomerId + ":" + briefRequestId}
                 id={briefCustomerId} requestId={briefRequestId} context={selected} revision={callHistoryRevision} onNoteTarget={(callId,time)=>{
@@ -643,7 +629,7 @@ export function PhoneCentral(props: Props) {
                   />
                 </div>
               ) : null}
-            </div></aside>
+            </aside>
           </div>
         </div>
       </div>
