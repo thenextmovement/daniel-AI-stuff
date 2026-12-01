@@ -941,7 +941,7 @@
 
 /* Keep contact rows and the image footprint stable when optional data is absent. */
 .titlebar .callhead > .customerOverview { flex:1.2 1 330px; }
-@media(min-width:761px) and (max-width:1550px) {
+@media(min-width:761px) and (max-width:1199px) {
  .titlebar .callhead { display:grid; grid-template-columns:minmax(0,1fr) auto; }
  .callhead > .customerOverview { grid-column:1; }
  .callhead > .contactFacts { grid-column:1; border-left:0; padding:0; min-width:0; }
@@ -1197,4 +1197,47 @@
  .detailgrid[data-compact-panels="true"] { padding:10px; gap:10px; }
  .detailgrid[data-compact-panels="true"] .context,
  .detailgrid[data-compact-panels="true"] .conversation { padding:12px; }
+}
+
+/* Shared queue controls and request/offer progress. */
+.centralHeading { display:flex; align-items:center; gap:12px; }
+.centralHeading h1 { margin-right:auto; }
+.centralHeading > button { padding:9px; flex-shrink:0; }
+.overdueToggle { display:inline-flex; align-items:center; gap:5px; font-size:12px; white-space:nowrap; cursor:pointer; }
+.overdueToggle input { accent-color:#286d53; width:15px; height:15px; }
+.hotLeads .leadCard .result { display:flex; align-items:flex-start; gap:10px; text-align:left; }
+.leadThumbnail { display:grid; place-items:center; flex:0 0 64px; width:64px; height:56px; overflow:hidden; border-radius:6px; background:#f0f3f1; color:#78847d; }
+.leadThumbnail img { width:100%; height:100%; object-fit:contain; }
+.hotLeads .leadActions { display:flex; gap:8px; margin:10px 0 0; }
+.hotLeads .leadActions button { flex:1; min-height:32px; padding:6px 10px; font-size:12px; }
+.leadStages, .hotLeads .leadStages, .headerLeadStatus .leadStages {
+ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; width:100%; border:1px solid #dce5df; border-radius:7px; overflow:hidden; background:#f6f8f6; padding:0;
+}
+.leadStages li, .leadStages li[aria-current="step"] { display:flex; justify-content:center; gap:5px; padding:7px 3px; border-radius:0; background:transparent; min-width:0; font-size:10px; color:#78827c; }
+.leadStages li + li { border-left:1px solid #dce5df; }
+.leadStages li[data-state="reached"] { background:#e9f4ed; color:#246749; }
+.leadStages li[aria-current="step"] { box-shadow:inset 0 -2px #6b5488; }
+.leadStages span, .hotLeads .leadStages span, .headerLeadStatus .leadStages span { font-size:inherit; font-weight:600; }
+.leadStages li > span:first-child { font-size:12px; }
+.headerLeadStatus { width:100%; }
+.srOnly { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+.callhead .headerActions [aria-label="OPS Telefon"] > button { min-height:44px; min-width:180px; padding:11px 22px; font-size:15px; font-weight:650; }
+.leadMenuOptions { max-width:min(290px,80vw); }
+
+.inquiryTab { display:flex; align-items:center; min-width:0; gap:4px; }
+.inquiryTab > button { flex:1; min-width:0; }
+.inquiryTab .overdueToggle { padding:5px; }
+
+@media (min-width:1200px) and (max-width:1600px) {
+ .titlebar .callhead { display:grid; grid-template-columns:minmax(185px,0.9fr) minmax(230px,1.15fr) minmax(190px,0.9fr); gap:12px; }
+ .titlebar .callhead > .customerOverview,
+ .titlebar .callhead > .contactFacts,
+ .titlebar .callhead > .customerLinks { min-width:0; }
+ .callhead .customerLinks { gap:8px; }
+ .callhead .customerLinkButtons { min-width:0; flex:1; }
+ .shell[data-header-design="salbei"] .offerPeek { flex:0 0 64px; }
+ .shell[data-header-design="salbei"] .offerPeekButton { width:64px; height:88px; }
+ .contactFacts > div { grid-template-columns:minmax(0,0.8fr) minmax(0,1.2fr); gap:6px; }
+ .contactFacts dd { overflow-wrap:anywhere; }
+ .callhead .name { font-size:20px; }
 }

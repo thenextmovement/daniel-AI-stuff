@@ -55,7 +55,7 @@ export function PilotPhone(props:{staffId:string|undefined;customerId:string|und
  if(!allowed||!config?.enabled||(!eligible&&!active&&!starting))return null;
  return <div aria-label="OPS Telefon"><audio ref={audio} autoPlay/>
   {active||starting?<button type="button" className={styles.button} style={{background:"#b42318",color:"white"}} onClick={()=>void stop()}>Auflegen{call?.state==="stopping"?" · Bestätigung ausstehend":""}</button>:<button type="button" className={styles.button+" "+styles.primary} disabled={props.disabled||!config.ready} onClick={()=>void start()}>In OPS anrufen</button>}
-  <small role="status">{starting?"Verbindung wird vorbereitet …":call?.state==="connected"?("Gespräch verbunden · "+duration):call?.state==="ended"?`Gespräch beendet · ${call.talkSeconds} Sekunden${call.durationConfirmed?" bestätigt":" · Dauer noch nicht bestätigt"}`:active?"Anruf wird aufgebaut …":"Audio über diesen Browser · Anruf wird erfasst"}</small>
+  {(starting||call||active)&&<small role="status">{starting?"Verbindung wird vorbereitet …":call?.state==="connected"?("Gespräch verbunden · "+duration):call?.state==="ended"?`Gespräch beendet · ${call.talkSeconds} Sekunden${call.durationConfirmed?" bestätigt":" · Dauer noch nicht bestätigt"}`:active?"Anruf wird aufgebaut …":""}</small>}
   {call?.answeredAt&&active&&<strong role="timer" aria-label="Gesprächsdauer" style={{display:"block",fontVariantNumeric:"tabular-nums",fontSize:"1.5rem"}}>{duration}</strong>}
   {error&&<p role="alert">{error}</p>}
  </div>;

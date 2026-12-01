@@ -7,8 +7,8 @@ const built=await build({stdin:{contents:`import React,{useState} from'react';im
 const js=built.outputFiles.find(f=>f.path.endsWith('.js')).text,css=built.outputFiles.find(f=>f.path.endsWith('.css'))?.text||'';
 const server=createServer((req,res)=>{res.setHeader('content-type',req.url==='/app.js'?'application/javascript':'text/html');res.end(req.url==='/app.js'?js:`<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:Arial}${css}</style><div id="root"></div><script src="/app.js"></script>`)});await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch();
 try{for(const width of [1440,390]){
-const page=await browser.newPage({viewport:{width,height:1000}});const errors=[],writes=[];page.on('pageerror',e=>errors.push(e.message));
-await page.route('**/api/**',r=>{const req=r.request(),url=new URL(req.url());if(req.method()!=='GET'){writes.push(req.postDataJSON());return r.fulfill({json:{ok:true,state:{revision:1}}});}if(url.pathname.endsWith('/hot-leads'))return r.fulfill({json:{ok:true,results:[{...lead,listStatus:url.searchParams.get('filter')==='ignored'?'ignored':null}],total:1,nextOffset:null}});if(url.pathname==='/api/ops/voice-phone')return r.fulfill({json:{ok:true,enabled:true,team:[],profile:null,browserCallingAvailable:true}});if(url.pathname.endsWith('/overview'))return r.fulfill({json:{summary:'Warmweißes Neon-Schild für den Empfang. Lieferung in drei Wochen gewünscht. Entscheidung nach interner Abstimmung.',latest:null,email:2,phone:1,notes:0}});if(url.pathname.endsWith('/context'))return r.fulfill({json:url.searchParams.has('history')?{entries:[{id:'sample-call',kind:'call',subject:'Anforderungen besprochen',detail:'Freigabe nach interner Abstimmung.',occurred_at:'2026-12-01T10:00:00Z'}],brief:[],nextOffset:null}:{context}});if(url.pathname.endsWith('/links'))return r.fulfill({json:{links:{quentin:'https://example.invalid/quoting',inquiry:'https://example.invalid/anfrage',offer:'https://example.invalid/angebot'}}});if(url.pathname.endsWith('/notes'))return r.fulfill({json:{notes:[]}});return r.fulfill({status:503,json:{error:'Synthetisch nicht verfügbar'}})});
+const page=await browser.newPage({viewport:{width,height:1000}});page.setDefaultTimeout(15000);const errors=[],writes=[],queries=[];page.on('pageerror',e=>errors.push(e.message));
+await page.route('**/api/**',r=>{const req=r.request(),url=new URL(req.url());if(req.method()!=='GET'){writes.push(req.postDataJSON());return r.fulfill({json:{ok:true,state:{revision:1}}});}if(url.pathname.endsWith('/hot-leads'))queries.push(url.search);if(url.pathname.endsWith('/hot-leads'))return r.fulfill({json:{ok:true,results:[{...lead,listStatus:url.searchParams.get('filter')==='ignored'?'ignored':null}],total:1,nextOffset:null}});if(url.pathname==='/api/ops/voice-phone')return r.fulfill({json:{ok:true,enabled:true,team:[],profile:null,browserCallingAvailable:true}});if(url.pathname.endsWith('/overview'))return r.fulfill({json:{summary:'Warmweißes Neon-Schild für den Empfang. Lieferung in drei Wochen gewünscht. Entscheidung nach interner Abstimmung.',latest:null,email:2,phone:1,notes:0}});if(url.pathname.endsWith('/context'))return r.fulfill({json:url.searchParams.has('history')?{entries:[{id:'sample-call',kind:'call',subject:'Anforderungen besprochen',detail:'Freigabe nach interner Abstimmung.',occurred_at:'2026-12-01T10:00:00Z'}],brief:[],nextOffset:null}:{ok:true,context}});if(url.pathname.endsWith('/links'))return r.fulfill({json:{links:{quentin:'https://example.invalid/quoting',inquiry:'https://example.invalid/anfrage',offer:'https://example.invalid/angebot'}}});if(url.pathname.endsWith('/notes'))return r.fulfill({json:{notes:[]}});return r.fulfill({status:503,json:{error:'Synthetisch nicht verfügbar'}})});
 await page.goto(`http://127.0.0.1:${server.address().port}`);
 await page.getByRole('textbox',{name:'Gesprächsnotiz'}).fill('Ungespeicherte Notiz bleibt erhalten');
 assert.equal(await page.getByRole('group',{name:'Ansicht vergleichen'}).count(),0);
@@ -17,6 +17,18 @@ await page.getByRole('button',{name:'Nicht erreicht',exact:true}).waitFor();
 assert.equal(await page.locator('[data-header-design]').getAttribute('data-header-design'),'salbei');
 assert.equal(await page.locator('[data-compact-panels=true]').count(),1);
 await page.screenshot({path:`/tmp/voice-compact-panels-ready-${width}.png`,fullPage:true});
+if(width===1440){
+ const heights={};
+ for(const w of [1601,1600,1551,1550,1440,1280,1200,1199,1100]){
+  await page.setViewportSize({width:w,height:1000});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Responsive overflow '+w);
+  heights[w]=await page.locator('section[class*="callhead"]').evaluate(el=>el.getBoundingClientRect().height);
+ }
+ assert.ok(Math.abs(heights[1550]-heights[1551])<10,'No header jump at old 1550px breakpoint');
+ assert.ok(heights[1280]<240,'Compact desktop customer header');
+ await page.setViewportSize({width,height:1000});
+ console.log('PASS responsive header',heights);
+}
 await page.evaluate(()=>{window.noteNode=document.querySelector('#voice-call-note');window.simulateCall()});
 await page.getByRole('button',{name:'Auflegen',exact:true}).waitFor();
 {
@@ -34,10 +46,30 @@ await page.getByRole('button',{name:'Auflegen',exact:true}).click();assert.equal
 await page.reload();
 assert.equal(await page.getByRole('group',{name:'Ansicht vergleichen'}).count(),0);
 await page.getByRole('button',{name:'Hot-Leads',exact:true}).click();
-await page.getByRole('checkbox',{name:'Ignorierte anzeigen'}).check();
+const hot=page.getByRole('region',{name:'Hot-Leads',exact:true});
+await hot.locator('summary').first().click();
+await hot.getByRole('button',{name:'Ignorierte',exact:true}).click();
 await page.getByRole('button',{name:'Wieder aufnehmen',exact:true}).waitFor();
 
-assert.ok(await page.getByRole('checkbox',{name:'Ignorierte anzeigen'}).isChecked());
+await hot.locator('article').first().scrollIntoViewIfNeeded();await hot.getByRole('img',{name:'Angebotsvorschau',exact:true}).waitFor();
+const before=queries.length;
+await page.getByRole('button',{name:'Anfragen',exact:true}).click();
+await page.getByRole('button',{name:'Hot-Leads',exact:true}).click();
+await page.waitForTimeout(150);
+assert.equal(queries.length,before,'Tab switches must not refetch lists');
+assert.ok((await hot.locator('summary').first().innerText()).includes('Ignorierte'));
+assert.equal(await page.getByRole('button',{name:/aktualisieren/i}).count(),1);
+await page.getByRole('textbox',{name:'Gesprächsnotiz'}).fill('Entwurf beim Aktualisieren');
+await Promise.all([page.waitForResponse(r=>r.url().includes('filter=ignored')),page.getByRole('button',{name:'Telefonzentrale aktualisieren'}).click()]);
+assert.equal(await page.getByRole('textbox',{name:'Gesprächsnotiz'}).inputValue(),'Entwurf beim Aktualisieren');
+await page.getByRole('button',{name:'Anfragen',exact:true}).click();
+assert.equal(await page.getByRole('heading',{name:'Anfragen',exact:true}).count(),0);
+const checkbox=page.getByRole('checkbox',{name:'Überfällige Anfragen anzeigen'});
+assert.equal(await checkbox.isChecked(),false);
+const tabBox=await page.getByRole('button',{name:'Anfragen',exact:true}).boundingBox(),checkBox=await checkbox.boundingBox();
+assert.ok(checkBox.x>=tabBox.x+tabBox.width&&Math.abs(checkBox.y-tabBox.y)<40,'Overdue checkbox is next to inquiry tab');
+await Promise.all([page.waitForResponse(r=>r.url().includes('inquiries_overdue')),checkbox.check()]);
+await page.screenshot({path:'/tmp/voice-list-controls-'+width+'.png',fullPage:true});
 assert.deepEqual(errors,[]);await page.close();console.log('PASS classic header, compact panels, draft identity, call lifecycle, no writes',width);
  }
 // The existing pilot controls and timer still work in the compact panel layout.

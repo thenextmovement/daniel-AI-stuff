@@ -109,7 +109,6 @@ export function CustomerBrief({id,requestId,context,revision,onNoteTarget}:{revi
   return <section className={styles.prep} aria-label="Gesprächsüberblick">
     <header className={styles.overviewHeader}>
       <h3>Auf einen Blick</h3>
-      <button type="button" className={styles.link} disabled={summaryLoading || loading} onClick={()=>{setOffset(0);setRetry(n=>n+1);}}>{summaryLoading ? "Wird aktualisiert …" : "Aktualisieren"}</button>
     </header>
     <div className={styles.historyTabs} role="group" aria-label="Zusammenfassung auswählen">
       <button type="button" aria-pressed={summaryTab==="latest"} onClick={()=>setSummaryTab("latest")}>Letztes Gespräch</button>
@@ -144,7 +143,6 @@ export function CustomerBrief({id,requestId,context,revision,onNoteTarget}:{revi
     {error && <p role="status">Verlauf konnte nicht geladen werden. <button onClick={()=>setRetry(n=>n+1)}>Erneut versuchen</button></p>}
     <section aria-label="Kommunikationsverlauf"><h3>E-Mail- und Telefonverlauf</h3>
       <p className={styles.small}>{channel==="notes" ? "Unsere Notizen zum ausgewählten Vorgang" : "Alle Vorgänge dieses Kunden"} · Neueste zuerst</p>
-      <button type="button" className={styles.link} disabled={loading} onClick={()=>{setOffset(0);setRetry(n=>n+1);}}>Verlauf aktualisieren</button>
       <div className={styles.historyTabs} role="group" aria-label="Verlauf auswählen">
         {(["email","phone","notes"] as const).filter(kind=>kind!=="notes" || requestId).map(kind=><button key={kind} type="button" aria-pressed={channel===kind} onClick={()=>{
           if(kind===channel)return;
