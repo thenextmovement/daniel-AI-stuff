@@ -1,4 +1,5 @@
 import { chromium } from "playwright";
+import { readFileSync } from "node:fs";
 
 const now = "2026-06-15T10:00:00.000Z";
 
@@ -753,6 +754,7 @@ async function main() {
   assert(await panel.getByLabel("Datei: Variant-2.png").inputValue() === "remove", "Bildpaket setzt zweite Variante nicht");
   assert(await panel.getByLabel("Datei: Delivery-note.pdf").inputValue() === "", "Bildpaket entscheidet einen ungeprüften Lieferschein");
   assert(!await release.isEnabled() && reviewPosts.length === 0, "Prüfentscheidungen lösen bereits Übergabe aus oder umgehen Dokumentprüfung");
+  await panel.getByText("Alle 3 Dateien einzeln ansehen und entscheiden", { exact: true }).click();
   await panel.getByLabel("Datei: Delivery-note.pdf").selectOption("keep");
   assert((await panel.innerText()).includes("Cable Position: Bottom left"), "Auswahl aktualisiert die Produktionsvorschau nicht");
   assert(!await release.isEnabled(), "Unbezahlte Freigabe fehlt als ausdrückliche Inline-Bestätigung");
@@ -859,6 +861,59 @@ async function main() {
   assert(draftSaves.length > 0 && draftSaves.every(s => s.draft.approval.confirmed === false), "Speichern erteilt eine Produktionsfreigabe");
   assert(reviewPosts.at(-1).productionDraftRevision === reviewDraft.revision, "Freigabe verwendet nicht die gespeicherte Entwurfsversion");
   assert(reviewDialogs.length === 0, "Prüfablauf öffnet weiterhin zusätzliche Dialogfenster");
+  // A complex historic card must stay readable without discarding decisions.
+  const fixture = process.env.SALES_VERGABE_UI_COMPLEX_REVIEW_FIXTURE;
+  const complex = fixture ? JSON.parse(readFileSync(fixture, "utf8")) : {
+    ...prepared, id: "history-review", products: [prepared.products[0]],
+    analysis: { summary: "Eine aktuelle Bestellung, fünf bisherige Kartenabschnitte.", threads: [], changes: Array.from({ length: 5 }, (_, i) => ({
+      id: i ? `preserve-card-instructions-${i * 6}` : "preserve-card-instructions", kind: "conflict", productId: null,
+      field: "Additional Information", value: `Frühere Variante ${i + 1}: Maße und Ausführung aus der Anfrage.\nZusätzliche Kartenangaben im ursprünglichen Zusammenhang prüfen.`,
+      reason: "Vorhandenen Sonderhinweis beibehalten oder ausdrücklich verwerfen.", evidence: [{ sourceId: "card", quote: "Zusätzliche Kartenangaben" }],
+    })) },
+    attachments: Array.from({ length: 21 }, (_, i) => ({ ...prepared.attachments[0], id: `history-file-${i}`, name: `Variante-${i + 1}.png` })),
+  };
+  if (process.env.SALES_VERGABE_UI_PURCHASED_IMAGE) await reviewPage.route("**/clarity-purchased-design.png", route => route.fulfill({ path: process.env.SALES_VERGABE_UI_PURCHASED_IMAGE, contentType: "image/png" }));
+  Object.assign(prepared, complex, { saleId: reviewedSale.id, orderName: reviewedSale.shopifyOrderName });
+  reviewHandoff = null; reviewDraft = null; reviewPosts.length = 0;
+  reviewedSale.shopifyPaymentStatus = "paid"; reviewedSale.paymentDecisionStatus = "paid_confirmed";
+  await reviewPage.reload();
+  await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
+  await panel.getByText(/^Gespeichert /).waitFor();
+  const history = panel.getByRole("region", { name: "Bisherige Kartenhinweise", exact: true });
+  assert(await panel.getByText("Das wurde bestellt", { exact: true }).isVisible(), "Bestellgrundlage fehlt vor der Historie");
+  assert(await history.getByText("5 Textabschnitte noch zu prüfen", { exact: true }).isVisible(), "Historie verliert offene Entscheidungen");
+  assert(!await history.getByText(prepared.analysis.changes.find(c => c.id === "preserve-card-instructions").value, { exact: true }).isVisible(), "Historische Volltexte dominieren weiterhin die erste Ansicht");
+  assert(await panel.getByText(`Alle ${prepared.attachments.length} Dateien einzeln ansehen und entscheiden`, { exact: true }).isVisible(), "Einzelne Dateiauswahl ist nicht auffindbar");
+  assert(!await release.isEnabled(), "Einklappen umgeht die Freigabeprüfung");
+  if (fixture) assert(await panel.getByRole("status").getByText("4 Entscheidungen offen", { exact: true }).count() === 2, "Gebündelte Historie wird weiterhin als fünf Einzelentscheidungen gezählt");
+  for (const width of [390, 1440]) {
+    await reviewPage.setViewportSize({ width, height: 1000 });
+    assert(!await reviewPage.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), "Komplexer Prüfstand läuft horizontal über");
+    if (process.env.SALES_VERGABE_UI_CLARITY_SCREENSHOT) {
+      await panel.screenshot({ path: process.env.SALES_VERGABE_UI_CLARITY_SCREENSHOT.replace(".png", `-${width}.png`) });
+    }
+  }
+  await history.getByText("Hinweise lesen und einzeln entscheiden", { exact: true }).click();
+  await history.getByRole("button", { name: "Diesen Abschnitt übernehmen", exact: true }).first().click();
+  await panel.getByText(/^Gespeichert /).waitFor();
+  await panel.getByRole("button", { name: "Text anpassen", exact: true }).click();
+  const manualDescription = panel.getByLabel("Produktionsbeschreibung (English)");
+  const retainedDescription = (await manualDescription.inputValue()) + "\nManually checked note.";
+  await manualDescription.fill(retainedDescription);
+  await panel.getByText(/^Gespeichert /).waitFor();
+  await history.getByRole("button", { name: "Offene Hinweise nicht übernehmen", exact: true }).click();
+  await panel.getByText(/^Gespeichert /).waitFor();
+  const historyChanges = prepared.analysis.changes.filter(c => /^preserve-card-instructions/.test(c.id));
+  assert(reviewDraft.approval.decisions[historyChanges[0].id].action === "accept", "Gemeinsame Entscheidung überschreibt die vorhandene Einzelentscheidung");
+  assert(historyChanges.slice(1).every(c => reviewDraft.approval.decisions[c.id].action === "reject"), "Offene historische Abschnitte wurden nicht vollständig entschieden");
+  assert(reviewDraft.edited === true && reviewDraft.manualTextNeedsReview === true && reviewDraft.approval.description === retainedDescription,
+    "Gebündelte Entscheidung verliert den manuellen Text oder umgeht seinen erforderlichen Abgleich");
+  assert(await panel.getByRole("button", { name: "Manuellen Kartentext abgeglichen", exact: true }).isVisible(), "Textabgleich ist nach der Sammelentscheidung nicht zugänglich");
+  assert(reviewDraft.approval.confirmed === false && reviewPosts.length === 0 && !await release.isEnabled(), "Historienauswahl löst Vorbereitung oder Freigabe aus");
+  await reviewPage.reload();
+  await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
+  await panel.getByText(/^Gespeichert /).waitFor();
+  assert(await history.getByText("Alle Kartenhinweise entschieden", { exact: true }).isVisible(), "Neuladen verliert die gebündelte Historienentscheidung");
   await reviewPage.close();
 
   console.log(JSON.stringify({ ok: true, baseUrl: target, posts: posts.map((entry) => entry.body?.action || entry.method), dialogs: dialogs.length, mobileLayout, consoleErrors }, null, 2));

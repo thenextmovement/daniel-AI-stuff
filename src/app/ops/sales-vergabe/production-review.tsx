@@ -221,7 +221,20 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
     const sizeUpdate = approval ? drawingSizeUpdate(review, document, approval.decisions) : null;
     return recommendation ? [{ document, recommendation, sizeUpdate }] : [];
   }) : [];
-  const openSteps = review && approval ? reviewOpenStepCount(review, approval, issues) : 0;
+  const previousCardNotes = review?.analysis.changes.filter(c => /^preserve-card-instructions(?:-\d+)?$/.test(c.id)
+    && c.kind === "conflict" && c.field === "Additional Information" && !c.productId && !c.questionOnly && !c.requiresThreadId
+    && c.evidence.length > 0 && c.evidence.every(e => review.sources.some(source => source.id === e.sourceId && source.kind === "card"))) || [];
+  const previousCardNoteIds = new Set(previousCardNotes.map(c => c.id));
+  const openPreviousCardNotes = previousCardNotes.filter(c => !approval?.decisions[c.id]);
+  const openCardNoteProblems = problems.filter(p => p.code === "decision_missing" && previousCardNotes.some(c => p.field === `decisions.${c.id}`)).length;
+  const openSteps = review && approval ? reviewOpenStepCount(review, approval, issues) - Math.max(0, openCardNoteProblems - 1) : 0;
+  function decideOpenCardNotes(action: "accept" | "reject") {
+    if (!review || !approval) return;
+    const decisions = { ...approval.decisions };
+    for (const change of openPreviousCardNotes) decisions[change.id] = { action, note: "" };
+    update({ decisions, ...(!edited ? rendered(review, decisions) : {}) });
+    if (edited) setManualTextNeedsReview(true);
+  }
   const designsConfirmed = designQuestions.length > 0 && designQuestions.every(c => approval?.decisions[c.id]);
   const transferring = busy || saving || statusUnclear || handoff?.status === "pending" || handoff?.status === "synced";
   const locked = transferring || frozenDraft;
@@ -308,12 +321,24 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
 
       {handoff?.status === "synced" ? <p role="status" className="mt-4 flex items-center gap-2 rounded-lg bg-emerald-50 p-3 text-emerald-900"><CheckCircle2 className="h-5 w-5" />Übergabe bestätigt: Karteninhalt, Dateien, Cover und Position wurden zurückgelesen.</p> : null}
       {handoff?.status === "pending" ? <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm">Freigabe läuft oder ihr Ergebnis ist noch unklar. Nicht erneut auslösen. Den Stand neu laden.</p> : null}
-      {review && approval ? (
+      {review && approval ? (<>
+        <fieldset disabled={locked} tabIndex={-1} data-review-field="coverProductId" className="mt-4 rounded-lg border border-stone-200 bg-white p-4">
+          <legend className="px-1 text-sm font-semibold">Das wurde bestellt</legend>
+          <div className="grid gap-4 sm:grid-cols-2">{review.products.map((product, index) => <div key={product.id} className="flex min-w-0 items-start gap-4">
+            <a href={safeLink(product.imageUrl)} target="_blank" rel="noreferrer" className="shrink-0" aria-label={`Gekauftes Design ${index + 1} öffnen: ${product.imageTitle}`}><img src={product.imageUrl} alt={product.imageTitle} className="h-28 w-28 rounded bg-stone-50 object-contain" /></a>
+            <div className="min-w-0"><p className="text-sm font-semibold">{product.quantity} × {product.orderTitle || product.imageTitle || product.title}</p>
+              <dl className="mt-2 space-y-1 text-sm">{product.fields.filter(f => /^(Size|Backboard Size|Letter Size|Light Color|Color|Backboard|Use|Indoor\/Outdoor)$/i.test(f.label)).map((field, i) => <div key={i}><dt className="inline text-stone-500">{({ Size: "Maße", Use: "Einsatz", Backboard: "Rückplatte", "Indoor/Outdoor": "Einsatz", "Light Color": "Lichtfarbe", Color: "Farbe", "Backboard Size": "Rückplattengröße", "Letter Size": "Buchstabengröße" } as Record<string, string>)[field.label] || field.label}: </dt><dd className="inline font-medium">{field.value}</dd></div>)}</dl>
+              <label className="mt-2 flex items-center gap-2 text-xs text-stone-600"><input type="radio" name={`cover-${saleId}`} checked={approval.coverProductId === product.id} onChange={() => update({ coverProductId: product.id })} />Als Cover</label>
+            </div>
+          </div>)}</div>
+          <p className="mt-3 border-t border-stone-100 pt-3 text-xs text-stone-500">Grundlage: angenommene Bestellung und gekauftes Design. Abweichende Karten- oder Mailangaben werden separat geprüft.</p>
+        </fieldset>
         <div className="mt-4 grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)]">
           <div className="min-w-0 space-y-4">
             <div className="rounded-lg border border-stone-200 bg-white p-3 text-sm">
               <p role="status" className="font-semibold">{statusTitle}</p>
-              <p className="mt-2">Die KI liefert Hinweise. Du entscheidest, was übernommen wird. Eine Begründung ist optional.</p>
+              {blockReason ? <p className="mt-2 text-sm text-amber-900">{blockReason}</p> : null}
+              <p className="mt-2 text-xs text-stone-600">Prüfe die offenen Punkte. Die abschließende Entscheidung bleibt bei dir; eine Begründung ist optional.</p>
               <p className="mt-2 text-xs text-stone-600" aria-live="polite">{frozenDraft ? "Freigegebener Entwurf gespeichert" : saveError ? "Nicht gespeichert – deine Auswahl bleibt geöffnet" : dirty || saveState === "saving" ? "Auswahl wird gespeichert …" : savedAt ? `Gespeichert ${new Date(savedAt).toLocaleTimeString("de-DE")}` : "Entwurf wird gesichert …"}</p>
               {previousChoices.length ? <details className="mt-2 text-xs"><summary className="cursor-pointer font-medium">Bisherige Entscheidungen zum Abgleichen ({previousChoices.length})</summary>{previousChoices.map((choice, i) => <p key={i} className="mt-2"><strong>{choice.label}</strong><br />{choice.value}</p>)}</details> : null}
               {frozenDraft && handoff?.status === "partial" ? <p className="mt-2 text-xs">Die gespeicherte Übergabe wird fortgesetzt. Für inhaltliche Änderungen zuerst neu vorbereiten.</p> : null}
@@ -334,7 +359,20 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
                 {designQuestions.map(c => <label key={c.id} className="mt-2 block text-xs">{c.reason}<input disabled={locked} aria-label={`Klärung: ${c.reason}`} data-review-field={`decisions.${c.id}.note`} placeholder="Geprüftes Ergebnis; nötige Textänderung in der Vorschau übernehmen" value={approval.decisions[c.id]?.note || ""} onChange={e => decide(c.id, "reject", e.target.value)} className={`${fieldClass} mt-1`} />{fieldFeedback(`decisions.${c.id}.note`, approval.decisions[c.id]?.note.length || 0, 2000)}</label>)}
               </details>
             </div> : null}
-            {review.analysis.changes.filter(c => (c.kind !== "addition" || c.questionOnly) && !designQuestions.some(q => q.id === c.id)).map(change => {
+            {previousCardNotes.length ? <section aria-label="Bisherige Kartenhinweise" className="rounded-lg border border-stone-200 bg-white p-4 text-sm">
+              <h4 className="font-semibold">Bisherige Kartenhinweise</h4>
+              <p className="mt-2 text-stone-600">Die bisherige Karte enthält zusätzliche Angaben, möglicherweise auch frühere Varianten. Nur ausdrücklich übernommene Hinweise ergänzen die neue Produktionsvorschau.</p>
+              <p className="mt-2 font-medium">{openPreviousCardNotes.length ? `${openPreviousCardNotes.length} Textabschnitte noch zu prüfen` : "Alle Kartenhinweise entschieden"}</p>
+              <details className="mt-3"><summary className="cursor-pointer text-sm font-medium underline">Hinweise lesen und einzeln entscheiden</summary>
+                {previousCardNotes.map((change, index) => <div key={change.id} tabIndex={-1} data-review-field={`decisions.${change.id}`} className="mt-3 border-t border-stone-200 pt-3">
+                  <p className="font-medium">Abschnitt {index + 1}{approval.decisions[change.id] ? ` · ${approval.decisions[change.id].action === "accept" ? "übernommen" : "nicht übernommen"}` : " · offen"}</p>
+                  <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed">{change.value}</p>
+                  <div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={locked} aria-pressed={approval.decisions[change.id]?.action === "accept"} className={buttonClass} onClick={() => decide(change.id, "accept")}>Diesen Abschnitt übernehmen</button><button type="button" disabled={locked} aria-pressed={approval.decisions[change.id]?.action === "reject"} className={buttonClass} onClick={() => decide(change.id, "reject")}>Diesen Abschnitt verwerfen</button></div>
+                </div>)}
+              </details>
+              {openPreviousCardNotes.length ? <><div className="mt-4 flex flex-wrap gap-2"><button type="button" disabled={locked} className={buttonClass} onClick={() => decideOpenCardNotes("accept")}>Offene Hinweise zusätzlich übernehmen</button><button type="button" disabled={locked} className={buttonClass} onClick={() => decideOpenCardNotes("reject")}>Offene Hinweise nicht übernehmen</button></div><p className="mt-2 text-xs text-stone-500">Entscheidet nur die offenen Textabschnitte. Bereits getroffene Entscheidungen bleiben erhalten. Die Originalkarte bleibt bis zur Freigabe unverändert.</p></> : null}
+            </section> : null}
+            {review.analysis.changes.filter(c => (c.kind !== "addition" || c.questionOnly) && !designQuestions.some(q => q.id === c.id) && !previousCardNoteIds.has(c.id)).map(change => {
               const decision = approval.decisions[change.id];
               const current = review.products.find(p => p.id === change.productId)?.fields.find(f => f.label.toLowerCase() === change.field.toLowerCase())?.value;
               return <div key={change.id} tabIndex={-1} data-review-field={`decisions.${change.id}`} className={`rounded-lg border p-3 text-sm ${decision ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
@@ -374,8 +412,8 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
             </details>
           </div>
           <div className="min-w-0 space-y-4">
-            <fieldset disabled={locked} tabIndex={-1} data-review-field="coverProductId"><legend className="mb-2 text-sm font-semibold">Gekauftes Design und Cover</legend><div className="grid grid-cols-2 gap-2">{review.products.map((product, index) => <div key={product.id} className="min-w-0 rounded-lg border border-stone-200 bg-white p-2"><p className="mb-2 text-xs font-semibold">Produkt {index + 1} · {product.fields.find(f => f.label === "Size")?.value || product.title}</p><a href={safeLink(product.imageUrl)} target="_blank" rel="noreferrer" aria-label={`Gekauftes Design ${index + 1} öffnen: ${product.imageTitle}`}><img src={product.imageUrl} alt={product.imageTitle} className="h-32 w-full object-contain" /></a><p className="mt-2 break-words text-xs">{product.title} · {product.imageTitle}</p><label className="mt-2 flex items-center gap-2 text-xs"><input type="radio" name={`cover-${saleId}`} checked={approval.coverProductId === product.id} onChange={() => update({ coverProductId: product.id })} />Als Cover</label></div>)}</div></fieldset>
-            <div><h4 className="text-sm font-semibold">Dateien auf der Karte</h4><p className="mt-1 text-xs text-stone-500">Entfernte Dateien werden zuvor in der privaten Ablage bytegleich gesichert.</p>
+
+            <div><h4 className="text-sm font-semibold">Zeichnungen und Dateien prüfen</h4><p className="mt-1 text-xs text-stone-500">Entfernte Dateien werden zuvor in der privaten Ablage bytegleich gesichert.</p>
               {drawingRecommendations.map(({ document, recommendation, sizeUpdate }) => <section key={document.id} aria-label={`PDF-Empfehlung: ${document.name}`} className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
                 <p className="text-xs font-medium text-amber-900">Empfehlung aus der KI-PDF-Prüfung</p>
                 {approval.attachments[document.attachmentId] ? <p className="mt-2 font-medium text-emerald-800">Dateiauswahl entschieden: {approval.attachments[document.attachmentId] === "keep" ? "behalten" : "sichern und entfernen"}</p> : null}
@@ -405,7 +443,8 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
               </section>)}
               {openDocuments.length ? <div className="mt-3 rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm">
                 <p className="font-semibold">KI-Vorschlag für {openDocuments.length} PDF{openDocuments.length === 1 ? "" : "s"}</p>
-                {openDocuments.map(d => <p key={d.id} className="mt-2 text-xs"><strong>{d.name}: {d.recommendation === "remove" ? "sichern und entfernen" : "behalten"}.</strong> {d.summary}</p>)}
+                <ul className="mt-2 space-y-1 text-xs">{openDocuments.map(d => <li key={d.id}><strong>{d.name}</strong> · {d.recommendation === "remove" ? "sichern und entfernen" : "behalten"}</li>)}</ul>
+                <details className="mt-3 text-xs"><summary className="cursor-pointer font-medium">Begründungen zu den PDF-Vorschlägen</summary>{openDocuments.map(d => <p key={d.id} className="mt-2"><strong>{d.name}:</strong> {d.summary}</p>)}</details>
                 <button type="button" disabled={locked} className={`${buttonClass} mt-3`} onClick={() => update(confirmDocumentSuggestions(review, approval))}>PDF-Auswahl geprüft – Vorschlag übernehmen</button>
                 <p className="mt-2 text-xs text-stone-500">Nur Auswahl im Entwurf. PDFs mit offenen Abweichungen bleiben einzeln zu prüfen.</p>
               </div> : null}
@@ -413,10 +452,11 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
               {openImages.length > 1 ? <div className="mt-3 rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm">
                 <p className="font-semibold">{openImages.length} offene Bilddateien gemeinsam entscheiden</p>
                 <p className="mt-2 text-xs">Die gekauften Designs oben werden bei der Freigabe auf die Karte übernommen. Prüfe die Bilddateien unten und wähle, ob sie zusätzlich gebraucht werden. PDFs, Vektordateien und bereits getroffene Entscheidungen bleiben unverändert.</p>
-                <p className="mt-2 break-words text-xs text-stone-600">{openImages.map(a => reviewAttachmentLabel(review, a)).join(" · ")}</p>
+                <details className="mt-3 text-xs"><summary className="cursor-pointer font-medium">Welche {openImages.length} Bilddateien sind gemeint?</summary><ul className="mt-2 space-y-1">{openImages.map(a => <li key={a.id}><a href={safeLink(a.url)} target="_blank" rel="noreferrer" className="break-words underline">{reviewAttachmentLabel(review, a)}</a></li>)}</ul></details>
                 <div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={locked} className={buttonClass} onClick={() => update(decideImageVariants(review, approval, "remove"))}>{openImages.length} Bilddateien sichern und entfernen</button><button type="button" disabled={locked} className={buttonClass} onClick={() => update(decideImageVariants(review, approval, "keep"))}>{openImages.length} Bilddateien behalten</button></div>
                 <p className="mt-2 text-xs text-stone-500">Speichert hier nur deine Auswahl. Dateien werden erst bei der Produktionsfreigabe gesichert und entfernt.</p>
               </div> : null}
+              <details className="mt-4 rounded-lg border border-stone-200 bg-white p-3"><summary className="cursor-pointer text-sm font-medium">Alle {review.attachments.length} Dateien einzeln ansehen und entscheiden</summary>
               {review.attachments.map(a => <div key={a.id} className="mt-2 rounded-lg border border-stone-200 bg-white p-3">
                 <div className="flex gap-3">{a.previewUrl ? <img src={a.previewUrl} alt="" className="h-14 w-20 object-contain" /> : null}<div className="min-w-0"><a href={safeLink(a.url)} target="_blank" rel="noreferrer" className="break-words text-sm font-medium underline">{reviewAttachmentLabel(review, a)}</a><p className="mt-1 text-xs text-stone-500">{a.reason}</p></div></div>
                 {review.documents?.filter(d => d.origin === "trello" && d.attachmentId === a.id).map(d => <div key={d.id} className="mt-2 text-xs"><p className="font-medium">{d.status === "read" ? `${d.pages} PDF-Seite${d.pages === 1 ? "" : "n"} mit KI geprüft` : "Manuelle PDF-Prüfung erforderlich"}</p><p className="mt-1">{d.summary}</p>{drawingRecommendations.some(r => r.document.id === d.id) ? <p className="mt-2 text-amber-900">Abweichungen und nächster Schritt stehen oben in der PDF-Empfehlung.</p> : d.findings.map((f, i) => <p key={i} className="mt-2 rounded bg-amber-50 p-2 text-amber-950">{f}</p>)}{d.evidence.length ? <details className="mt-2"><summary className="cursor-pointer">Textbelege ansehen</summary>{d.evidence.map((e, i) => <p key={i} className="mt-2 whitespace-pre-wrap">Seite {e.page}: {e.quote}</p>)}</details> : null}</div>)}
@@ -424,6 +464,7 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
                   <option value="">Bitte prüfen</option><option value="keep">Behalten</option><option value="remove" disabled={a.removable === false}>Sichern und entfernen</option>
                 </select>
               </div>)}
+              </details>
             </div>
             <label className="block text-sm font-medium">Produktionsliste<select data-review-field="priority" disabled={locked} className={`${fieldClass} mt-1`} value={approval.priority} onChange={e => update({ priority: e.target.value as ProductionPriority })}>{Object.entries(PRODUCTION_LISTS).map(([key, list]) => <option key={key} value={key}>{list.name} · ganz oben</option>)}</select></label>
             {approval.priority !== review.priority || approval.priorityReason ? <div><input disabled={locked} className={fieldClass} data-review-field="priorityReason" aria-label="Optionale Notiz zur Produktionsliste" placeholder="Optionale Notiz zur abweichenden Produktionsliste" value={approval.priorityReason} onChange={e => update({ priorityReason: e.target.value })} />{fieldFeedback("priorityReason", approval.priorityReason.length, 2000)}</div> : null}
@@ -441,13 +482,13 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
             </div> : null}
             {retainedLocal ? <details className="rounded-lg border p-3 text-xs"><summary>Vorherige lokale Auswahl ansehen</summary>{draftSummary(retainedLocal.input, retainedLocal.review)}</details> : null}
             {error ? <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-950"><p className="font-semibold">{statusTitle}</p><p className="mt-1 whitespace-pre-line">{error}</p>{recoveryAction !== "edit" ? <button type="button" className={`${buttonClass} mt-2`} disabled={busy || saving || (recoveryAction === "prepare" && Boolean(handoff?.releaseAttempted))} onClick={() => void load(recoveryAction === "prepare")}>{recoveryAction === "prepare" ? "Neu vorbereiten – Entscheidungen abgleichen" : "Stand laden"}</button> : null}<p className="mt-2 text-xs">{statusUnclear || handoff?.status === "pending" ? "Solange der Übergabestand unklar ist, wird keine weitere Freigabe gestartet." : "Dein gespeicherter Entwurf bleibt erhalten."}</p></div> : null}
-            {issues.length || blockReason ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm"><p className="font-semibold">Noch zu erledigen</p>{blockReason ? <p className="mt-2">{blockReason}</p> : null}<ul className="mt-2 space-y-2">{problems.map((problem, i) => <li key={i}>{problem.message.replace(/^Entscheidung fehlt: /, "").replace(/^Datei prüfen: /, "Dateiauswahl: ")}{problem.field ? <button type="button" className="ml-2 underline" onClick={() => focusField(problem.field!)}>Zum Punkt</button> : null}</li>)}</ul></div> : null}
+            {issues.length || blockReason ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm"><p className="font-semibold">Noch zu erledigen</p>{blockReason ? <p className="mt-2">{blockReason}</p> : null}<details className="mt-2"><summary className="cursor-pointer">Einzelprüfungen und Hinweise anzeigen</summary><ul className="mt-2 space-y-2">{problems.map((problem, i) => <li key={i}>{problem.message.replace(/^Entscheidung fehlt: /, "").replace(/^Datei prüfen: /, "Dateiauswahl: ")}{problem.field ? <button type="button" className="ml-2 underline" onClick={() => focusField(problem.field!)}>Zum Punkt</button> : null}</li>)}</ul></details></div> : null}
             {paymentConfirmation ? <label className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><input type="checkbox" disabled={transferring} checked={paymentConfirmed} onChange={e => setPaymentConfirmed(e.target.checked)} className="mt-1" /><span>Ich gebe diesen Auftrag bewusst vor Zahlung frei.<span className="mt-1 block text-xs">Die Zahlung bleibt offen.</span></span></label> : null}
             <p className="text-xs text-stone-600">Mit der Freigabe bestätigst du Titel, Beschreibung, Dateien, Cover und Produktionsliste.</p>
             <button type="button" disabled={releaseBlocked} onClick={() => void release()} className="w-full rounded-lg bg-stone-950 px-4 py-3 text-sm font-semibold text-white disabled:bg-stone-300">{saving ? "Übergabe wird geprüft …" : handoff?.status === "partial" ? "Geprüfte Übergabe fortsetzen" : "Geprüft – an Produktion freigeben"}</button>
           </div>
         </div>
-      ) : null}
+      </>) : null}
     </section>
   );
 }
