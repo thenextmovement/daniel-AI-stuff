@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';import{createServer}from'node:http';import{chromium}from'playwright';
+const built=await build({stdin:{contents:`import React from'react';import{createRoot}from'react-dom/client';import{HotLeads,LeadPlanner}from'./src/app/ops/voice-copilot/hot-leads';createRoot(document.getElementById('root')).render(<main><HotLeads mode="inquiries" onSelect={()=>{}} busy={false} revision={0} finishedCall={null}/><HotLeads onSelect={()=>{}} busy={false} revision={0} finishedCall={null}/><LeadPlanner customerId="customer" requestId="request" revision={0} callStartedAt={null} onRecorded={()=>{}} onSaved={()=>{}}/></main>);`,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,outdir:'/tmp/queue-preview',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'}});
+const js=built.outputFiles.find(f=>f.path.endsWith('.js')).text,css=built.outputFiles.find(f=>f.path.endsWith('.css'))?.text||'';
+const server=createServer((req,res)=>{res.setHeader('content-type',req.url==='/app.js'?'application/javascript':'text/html');res.end(req.url==='/app.js'?js:`<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:16px;font-family:Arial}main{max-width:620px;margin:auto}${css}</style><div id="root"></div><script src="/app.js"></script>`)});await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch();
+const lead={id:'id',customerId:'customer',requestId:'request',canSchedule:true,stage:1,indicators:['open','open','open'],displayName:'Testkontakt',company:null,phone:'+4930123456',sourceAt:'2026-12-01T10:00:00Z',revision:0,firstSentAt:null,latestSentAt:null,amount:null,score:null,reasons:[],listStatus:null};
+try{for(const width of [390,1440]){
+const page=await browser.newPage({viewport:{width,height:900}});const writes=[],queries=[],errors=[];let fail=false;
+page.on('pageerror',e=>errors.push(e.message));
+await page.route('**/api/**',r=>{const req=r.request(),url=new URL(req.url());if(req.method()==='PATCH'){writes.push(req.postDataJSON());return r.fulfill(fail?{status:409,json:{error:'Bitte aktualisieren'}}:{json:{ok:true,state:{revision:1}}});}queries.push(url.searchParams.toString());return r.fulfill({json:{ok:true,results:[lead],total:1,nextOffset:null}})});
+await page.goto(`http://127.0.0.1:${server.address().port}`);
+const inquiry=page.getByRole('region',{name:'Anfragen',exact:true});await inquiry.getByRole('button',{name:'Angerufen',exact:true}).waitFor();
+assert.equal(await inquiry.getByRole('checkbox').isChecked(),false);assert.ok(queries.some(q=>new URLSearchParams(q).get('filter')==='inquiries'));
+await Promise.all([page.waitForResponse(r=>r.url().includes('inquiries_overdue')),inquiry.getByRole('checkbox').check()]);
+await inquiry.getByRole('button',{name:'Angerufen',exact:true}).click();await page.waitForTimeout(100);assert.equal(writes.at(-1).status,'called');
+await inquiry.getByRole('button',{name:'Ignorieren',exact:true}).click();await page.waitForTimeout(100);assert.equal(writes.at(-1).status,'ignored');
+const hot=page.getByRole('region',{name:'Hot-Leads',exact:true});await hot.getByRole('checkbox').check();await page.waitForTimeout(100);assert.ok(queries.some(q=>new URLSearchParams(q).get('filter')==='offers_today'&&new URLSearchParams(q).get('sort')==='sent'));
+const planner=page.getByRole('region',{name:'Nächsten Anruf planen',exact:true});assert.equal(await planner.locator('details').getAttribute('open'),null);await planner.locator('summary').click();
+await planner.getByRole('button',{name:'Nicht erreicht',exact:true}).click();const popup=page.getByRole('dialog',{name:'Nicht erreicht – Wiedervorlage'});await popup.waitFor();assert.equal(writes.length,2);
+await popup.getByRole('button',{name:'Abbrechen'}).click();assert.equal(writes.length,2);
+for(const n of [1,2,3,7,14,30]){await planner.getByRole('button',{name:'Nicht erreicht',exact:true}).click();await popup.getByRole('button',{name:n===1?'In 1 Tag':`In ${n} Tagen`,exact:true}).click();await popup.waitFor({state:'hidden'});assert.equal(writes.at(-1).status,'not_reached');assert.equal(writes.at(-1).followup,'scheduled');assert.ok(writes.at(-1).dueDate);}
+await planner.getByRole('button',{name:'Nicht erreicht',exact:true}).click();await popup.getByRole('button',{name:'Ignorieren',exact:true}).click();await popup.waitFor({state:'hidden'});assert.equal(writes.at(-1).followup,'ignored');
+fail=true;await planner.getByRole('button',{name:'Nicht erreicht',exact:true}).click();await popup.getByRole('button',{name:'In 1 Tag',exact:true}).click();await popup.getByRole('alert').waitFor();assert.equal(await popup.isVisible(),true);assert.equal(await popup.getByRole('button',{name:'In 1 Tag'}).isEnabled(),true);
+await page.screenshot({path:`/tmp/voice-queue-${width}.png`,fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);await page.close();console.log('PASS queue filters and missed popup',width);
+}}finally{await browser.close();await new Promise(r=>server.close(r))}

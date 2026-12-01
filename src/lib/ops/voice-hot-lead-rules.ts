@@ -10,7 +10,7 @@ export function contactSegment(email:string|null):"Privat"|"B2B"|null{
 
 export type LeadStage=1|2|3;
 export type LeadOutcome='reached'|'not_reached';
-export type LeadProgress={status:HotLeadState['status']|'not_reached'|'no_followup'|'active'|null;stage:LeadStage|null;dueDate:string|null;dueAt:string|null;outcomes:Partial<Record<LeadStage,LeadOutcome>>;handledAt:string|null};
+export type LeadProgress={status:HotLeadState['status']|'not_reached'|'no_followup'|'active'|'called'|null;stage:LeadStage|null;dueDate:string|null;dueAt:string|null;outcomes:Partial<Record<LeadStage,LeadOutcome>>;handledAt:string|null};
 export function leadQueue(createdAt:string,sentAt:string|null,p:LeadProgress,callbackAt:string|null,now=new Date()){
  const today=berlinDate(now);
  const stage:LeadStage=!sentAt?1:p.outcomes[2]||p.stage===3?3:2;
@@ -23,7 +23,7 @@ export function leadQueue(createdAt:string,sentAt:string|null,p:LeadProgress,cal
  const effectiveDate=activeCallback?berlinDate(new Date(activeCallback)):dueDate;
  const overdueDays=Math.max(0,Temporal.PlainDate.from(effectiveDate).until(Temporal.PlainDate.from(today)).days);
  const needsPlanning=!scheduled&&((stage===3&&p.status!=='no_followup')||(p.status==='not_reached'&&p.stage===stage));
- const visible=!['ignored','no_followup'].includes(p.status||'')&&!(stage===1&&p.status==='reached'&&p.stage===1)&&
+ const visible=!['ignored','no_followup'].includes(p.status||'')&&!(stage===1&&['reached','called'].includes(p.status||'')&&p.stage===1)&&
   (callback!==null?callback<=now.getTime():dueDate<=today&&(!dueAt||Date.parse(dueAt)<=now.getTime()));
  return {stage,indicators,dueDate:effectiveDate,dueAt:activeCallback||dueAt,overdueDays,needsPlanning,visible};
 }

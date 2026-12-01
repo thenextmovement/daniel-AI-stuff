@@ -20,6 +20,11 @@ try{
    return route.fulfill({status:503,json:{ok:false,error:'Synthetic unavailable'}});
   });
   await page.goto(process.env.PREVIEW_URL||'http://127.0.0.1:44223/ops/voice-copilot');
+  assert.equal(await page.getByRole('button',{name:'Anfragen',exact:true}).getAttribute('aria-pressed'),'true');
+  await page.getByRole('region',{name:'Anfragen',exact:true}).getByRole('button',{name:'Angerufen',exact:true}).first().waitFor();
+  const tabLayout=await page.getByLabel('Kundenliste',{exact:true}).evaluate(el=>({columns:getComputedStyle(el).gridTemplateColumns,ys:Array.from(el.querySelectorAll('button'),b=>b.getBoundingClientRect().y)}));
+  assert.ok(Math.max(...tabLayout.ys)-Math.min(...tabLayout.ys)<2,JSON.stringify(tabLayout));
+  await page.getByRole('button',{name:'Telefonbuch öffnen'}).click();await page.getByRole('heading',{name:'Kundenverzeichnis'}).waitFor();
   await page.getByRole('button',{name:'Hot-Leads',exact:true}).click();
   const list=page.getByRole('region',{name:'Hot-Leads'});
   await list.getByLabel('Angebots-Score 64 von 100').first().waitFor();
@@ -27,7 +32,7 @@ try{
   assert.equal(await list.getByText(/überfällig/).count(),0);
   await list.getByText('20.11.2026',{exact:true}).first().waitFor();
   await list.locator('summary').filter({hasText:'Score'}).click();
-  assert.equal(await list.getByRole('button',{name:/absteigend|älteste zuerst/}).count(),3);
+  assert.equal(await list.getByRole('button',{name:/absteigend|älteste zuerst|neueste zuerst/}).count(),4);
   await list.getByRole('button',{name:'Betrag · absteigend',exact:true}).click();
   await list.locator('summary').filter({hasText:'Betrag'}).waitFor();
   await list.locator('summary').filter({hasText:'Angebotsalter'}).click();
@@ -53,13 +58,16 @@ try{
   assert.equal(await list.getByRole('button',{name:'Erreicht',exact:true}).count(),0);
   await page.screenshot({path:'/tmp/hot-age-cards-'+width+'.png',fullPage:true});await list.getByRole('button',{name:'Testkontakt',exact:true}).click();
   const planner=page.getByRole('region',{name:'Nächsten Anruf planen'});
+  await planner.locator('summary').waitFor();
+  assert.equal(await planner.locator('details').getAttribute('open'),null);
+  assert.ok((await planner.boundingBox()).height<100,'Planner starts collapsed');
+  await planner.locator('summary').click();
   await planner.getByRole('button',{name:'Erreicht',exact:true}).waitFor({timeout:10000}).catch(async e=>{console.log(errors);console.log((await page.locator('body').innerText()).slice(-5000));throw e;});
   const header=page.getByLabel('Anrufstatus und Angebots-Score',{exact:true});
   await header.getByLabel('Angebots-Score 64 von 100').waitFor();
   await header.locator('li[aria-current="step"]').filter({hasText:'Angebot'}).waitFor();
   assert.equal(await header.locator('li[aria-current="step"][data-state="open"]').count(),1);
   await planner.locator('li[aria-current="step"]').filter({hasText:'Angebot'}).waitFor();
-  assert.ok((await planner.boundingBox()).height<(width>760?290:360),'Planner stays compact');
   assert.equal(await header.locator('li[data-state="not_reached"]').count(),1);
   await page.getByRole('region',{name:'Kundenkarte',exact:true}).getByText('(20.11.2026)',{exact:true}).waitFor();
   assert.ok((await page.getByRole('button',{name:'KI-Sprachtest',exact:true}).boundingBox()).height<=28);
@@ -83,7 +91,7 @@ try{
   await page.getByRole('button',{name:'Abbrechen',exact:true}).click();assert.equal(writes.length,2);
   await planner.getByRole('button',{name:'Ignorieren',exact:true}).click();await page.getByRole('button',{name:'Ja, ignorieren',exact:true}).click();await planner.getByRole('button',{name:'Wieder in Hot-Leads aufnehmen'}).waitFor();assert.equal(writes[2].status,'ignored');
   await planner.getByRole('button',{name:'Wieder in Hot-Leads aufnehmen'}).click();await planner.getByRole('button',{name:'+7',exact:true}).waitFor();assert.equal(writes[3].status,'active');
-  await planner.getByRole('button',{name:'Nicht erreicht',exact:true}).click();await planner.getByText(/Nicht erreicht gespeichert/).waitFor();assert.equal(writes[4].status,'not_reached');
+  await planner.getByRole('button',{name:'Nicht erreicht',exact:true}).click();await page.getByRole('dialog',{name:'Nicht erreicht – Wiedervorlage'}).getByRole('button',{name:'In 1 Tag',exact:true}).click();await planner.getByText(/Nicht erreicht · Wiedervorlage/).waitFor();assert.equal(writes[4].status,'not_reached');
   await planner.getByLabel('Datum',{exact:true}).fill('2027-02-01');await planner.getByLabel('Uhrzeit (optional)').fill('10:30');await planner.getByRole('button',{name:'Planen',exact:true}).click();await planner.getByText(/2027-02-01/).waitFor();assert.equal(writes[5].dueAt,'2027-02-01T09:30:00Z');
   await page.screenshot({path:'/tmp/hot-age-planner-'+width+'.png',fullPage:true});
   assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);

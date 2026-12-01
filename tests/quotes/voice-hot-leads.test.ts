@@ -76,3 +76,56 @@ test("offer age uses confirmed first send, filters before pagination and accepts
   await assert.rejects(()=>listVoiceHotLeads('today','amount',0,now,'all','all','91'));
  }finally{globalThis.fetch=oldFetch;for(const key of Object.keys(process.env))if(!(key in env))delete process.env[key];Object.assign(process.env,env);}
 });
+
+test('today inquiry queue uses Berlin dates; optional overdue is only three days; handled calls stay out',async()=>{
+ const oldFetch=globalThis.fetch,env={...process.env};
+ const base={request_id:'req',customer_id:'customer',trello_card_id:null,title:'Test',status:'new',deal_status:'open',name:'Test',company:null,company_name:null,email:null,phone:null,additional_phones:[],estimated_amount:null,list_status:null,revision:0,blocked:false,callback_at:null};
+ const rows=[{...base,id:'today',created_at:'2026-11-30T23:30:00Z'},{...base,id:'yesterday',created_at:'2026-11-30T12:00:00Z'},{...base,id:'three',created_at:'2026-11-28T12:00:00Z'},{...base,id:'four',created_at:'2026-11-27T12:00:00Z'},{...base,id:'future',created_at:'2026-12-02T12:00:00Z'},{...base,id:'called',created_at:'2026-12-01T10:00:00Z',last_confirmed_call:'2026-12-01T11:00:00Z'},{...base,id:'missed',created_at:'2026-12-01T10:00:00Z',outcomes:{1:'not_reached'}}];
+ try{
+ Object.assign(process.env,{SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic',NEONTRIP_OFFERS_BASE_URL:'https://offers.invalid',NEONTRIP_OFFERS_INTERNAL_API_KEY:'synthetic'});
+ globalThis.fetch=async input=>Response.json(new URL(String(input)).hostname==='offers.invalid'?{results:[],nextCursor:null}:rows);
+ assert.deepEqual((await listVoiceHotLeads('inquiries','newest',0,new Date('2026-12-01T12:00:00Z'))).results.map(x=>x.id),['today']);
+ assert.deepEqual((await listVoiceHotLeads('inquiries_overdue','newest',0,new Date('2026-12-01T12:00:00Z'))).results.map(x=>x.id),['today','yesterday','three']);
+ }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
+});
+test('latest sent sorting preserves first sent phase and today includes a new version of an older offer',async()=>{
+ const oldFetch=globalThis.fetch,env={...process.env};
+ const base={request_id:'req',customer_id:'customer',trello_card_id:null,title:'Test',status:'new',deal_status:'open',name:'Test',company:null,company_name:null,email:null,phone:null,additional_phones:[],estimated_amount:null,list_status:null,revision:0,blocked:false,callback_at:null,created_at:'2026-11-20T12:00:00Z'};
+ const rows=[{...base,id:'newVersion',offer_ids:['old','new']},{...base,id:'other',offer_ids:['other']}];
+ const offer={trelloCardId:null,offerNumber:'TEST',status:'SENT',totalGross:100,currency:'EUR',viewedAt:null,closed:false};
+ const offers=[{...offer,id:'old',createdAt:'2026-11-20T12:00:00Z',sentAt:'2026-11-20T13:00:00Z'},{...offer,id:'new',createdAt:'2026-11-21T12:00:00Z',sentAt:'2026-12-01T11:00:00Z'},{...offer,id:'other',createdAt:'2026-11-29T12:00:00Z',sentAt:'2026-11-30T13:00:00Z'}];
+ try{
+ Object.assign(process.env,{SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic',NEONTRIP_OFFERS_BASE_URL:'https://offers.invalid',NEONTRIP_OFFERS_INTERNAL_API_KEY:'synthetic'});
+ globalThis.fetch=async input=>Response.json(new URL(String(input)).hostname==='offers.invalid'?{results:offers,nextCursor:null}:rows);
+ const result=await listVoiceHotLeads('today','sent',0,new Date('2026-12-01T12:00:00Z'));
+ assert.deepEqual(result.results.map(x=>x.id),['newVersion','other']);assert.equal(result.results[0].firstSentAt,'2026-11-20T13:00:00Z');
+ assert.deepEqual((await listVoiceHotLeads('offers_today','sent',0,new Date('2026-12-01T12:00:00Z'))).results.map(x=>x.id),['newVersion']);
+ }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
+});
+
+// Manual list completion must not fabricate a reached outcome.
+test('called inquiry disappears while a later offer remains actionable',async()=>{
+ const {leadQueue}=await import('../../src/lib/ops/voice-hot-lead-rules');
+ const state={status:'called' as const,stage:1 as const,dueDate:null,dueAt:null,outcomes:{},handledAt:'2026-12-01T10:00:00Z'};
+ const now=new Date('2026-12-01T12:00:00Z');
+ assert.equal(leadQueue('2026-12-01T09:00:00Z',null,state,null,now).visible,false);
+ const afterOffer=leadQueue('2026-12-01T09:00:00Z','2026-12-01T11:00:00Z',state,null,now);
+ assert.equal(afterOffer.visible,true);assert.equal(afterOffer.stage,2);assert.notEqual(afterOffer.indicators[0],'reached');
+});
+test('missed-call API writes one atomic command and rejects invalid follow-up before a write',async()=>{
+ const oldFetch=globalThis.fetch,env={...process.env};
+ const id='22222222-2222-4222-8222-222222222222',customerId='11111111-1111-4111-8111-111111111111',now=new Date().toISOString();
+ const input={id,customerId,status:'not_reached',revision:0,sourceAt:now,stage:1,capturedAt:now,actionId:'33333333-3333-4333-8333-333333333333',followup:'scheduled',dueDate:shiftLeadDate(berlinDate(),1)};
+ const writes:{path:string;body:Record<string,unknown>}[]=[];
+ try{
+ Object.assign(process.env,{SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic'});
+ globalThis.fetch=async(url,init)=>{
+  const path=new URL(String(url)).pathname;
+  if(init?.method==='POST'){writes.push({path,body:JSON.parse(String(init.body))});return Response.json({revision:2});}
+  return Response.json([{id,request_id:'req',customer_id:customerId,created_at:now,status:'new',blocked:false,list_status:null,revision:0,additional_phones:[],offer_ids:[]}]);
+ };
+ await saveVoiceHotLead(input);assert.equal(writes.length,1);assert.equal(writes[0].path,'/rest/v1/rpc/save_voice_hot_lead_followup');assert.equal(writes[0].body.p_followup,'scheduled');assert.equal(writes[0].body.p_due_date,input.dueDate);
+ await assert.rejects(()=>saveVoiceHotLead({...input,followup:'invalid'}));
+ await assert.rejects(()=>saveVoiceHotLead({...input,dueDate:'2026-02-30'}));assert.equal(writes.length,1);
+ }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
+});
