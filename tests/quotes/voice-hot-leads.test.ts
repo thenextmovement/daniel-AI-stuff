@@ -129,3 +129,16 @@ test('missed-call API writes one atomic command and rejects invalid follow-up be
  await assert.rejects(()=>saveVoiceHotLead({...input,dueDate:'2026-02-30'}));assert.equal(writes.length,1);
  }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
 });
+
+
+test('ignored filter retrieves old dismissed inquiries without reopening closed or blocked leads',async()=>{
+ const oldFetch=globalThis.fetch,env={...process.env};
+ const base={request_id:'req',customer_id:'customer',trello_card_id:null,title:'Test',status:'new',deal_status:'open',name:'Test',additional_phones:[],list_status:'ignored',revision:1,blocked:false,callback_at:null,created_at:'2026-09-01T10:00:00Z'};
+ const rows=[{...base,id:'ignored'},{...base,id:'active',list_status:'active'},{...base,id:'closed',status:'closed'},{...base,id:'blocked',blocked:true},{...base,id:'no-followup',list_status:'no_followup'}];
+ try{
+ Object.assign(process.env,{SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic',NEONTRIP_OFFERS_BASE_URL:'https://offers.invalid',NEONTRIP_OFFERS_INTERNAL_API_KEY:'synthetic'});
+ globalThis.fetch=async input=>Response.json(new URL(String(input)).hostname==='offers.invalid'?{results:[],nextCursor:null}:rows);
+ assert.deepEqual((await listVoiceHotLeads('ignored','newest',0,new Date('2026-12-01T12:00:00Z'))).results.map(x=>x.id),['ignored']);
+ assert.ok(!(await listVoiceHotLeads('today','newest',0,new Date('2026-12-01T12:00:00Z'))).results.some(x=>x.id==='ignored'));
+ }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
+});
