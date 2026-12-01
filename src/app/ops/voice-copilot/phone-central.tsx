@@ -324,7 +324,7 @@ export function PhoneCentral(props: Props) {
             <div className={styles.operatorBlock}>        <PhoneAccount value={props.operatorName} onChange={props.onOperatorNameChange} busy={busy} onTeam={setPhoneTeam} onIdentity={setPhoneIdentity} onManage={()=>{setPhoneAdminOpen(true);if(settingsRef.current)settingsRef.current.open=true;window.setTimeout(()=>document.getElementById("voice-phone-team")?.scrollIntoView({block:"start"}),0);}}/>
         <span className={styles.connectionState}><span />{mobileAudio ? "Mein Handy" : browserPhone.registered ? "Browser verbunden" : props.busy ? "Begleitung aktiv" : "Telefon-App"}</span>
 </div>
-        <h1>Telefonzentrale</h1><CommissionPanel staffId={phoneIdentity?.profile?.id}/></div>
+        <h1>Telefonzentrale</h1></div>
           <section className={styles.callhead}>
             <div className={styles.customerOverview}>
             <div className={styles.calltitle}>
@@ -632,6 +632,7 @@ export function PhoneCentral(props: Props) {
           </div>
         </div>
       </div>
+      <CommissionPanel staffId={phoneIdentity?.profile?.id}/>
       <details ref={settingsRef} id="voice-settings" className={styles.admin} onToggle={event=>{if(event.target===event.currentTarget&&!event.currentTarget.open)setPhoneAdminOpen(false);}}>
         <summary>Einstellungen &amp; Wissen</summary>
         {phoneIdentity?.canManagePhone?<PhoneStaffAdmin identity={phoneIdentity} open={phoneAdminOpen} onToggle={()=>setPhoneAdminOpen(!phoneAdminOpen)}/>:null}
