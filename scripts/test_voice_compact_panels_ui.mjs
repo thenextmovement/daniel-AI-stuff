@@ -11,35 +11,36 @@ const page=await browser.newPage({viewport:{width,height:1000}});const errors=[]
 await page.route('**/api/**',r=>{const req=r.request(),url=new URL(req.url());if(req.method()!=='GET'){writes.push(req.postDataJSON());return r.fulfill({json:{ok:true,state:{revision:1}}});}if(url.pathname.endsWith('/hot-leads'))return r.fulfill({json:{ok:true,results:[{...lead,listStatus:url.searchParams.get('filter')==='ignored'?'ignored':null}],total:1,nextOffset:null}});if(url.pathname==='/api/ops/voice-phone')return r.fulfill({json:{ok:true,enabled:true,team:[],profile:null,browserCallingAvailable:true}});if(url.pathname.endsWith('/overview'))return r.fulfill({json:{summary:'Warmweißes Neon-Schild für den Empfang. Lieferung in drei Wochen gewünscht. Entscheidung nach interner Abstimmung.',latest:null,email:2,phone:1,notes:0}});if(url.pathname.endsWith('/context'))return r.fulfill({json:url.searchParams.has('history')?{entries:[{id:'sample-call',kind:'call',subject:'Anforderungen besprochen',detail:'Freigabe nach interner Abstimmung.',occurred_at:'2026-12-01T10:00:00Z'}],brief:[],nextOffset:null}:{context}});if(url.pathname.endsWith('/links'))return r.fulfill({json:{links:{quentin:'https://example.invalid/quoting',inquiry:'https://example.invalid/anfrage',offer:'https://example.invalid/angebot'}}});if(url.pathname.endsWith('/notes'))return r.fulfill({json:{notes:[]}});return r.fulfill({status:503,json:{error:'Synthetisch nicht verfügbar'}})});
 await page.goto(`http://127.0.0.1:${server.address().port}`);
 await page.getByRole('textbox',{name:'Gesprächsnotiz'}).fill('Ungespeicherte Notiz bleibt erhalten');
-await page.getByRole('button',{name:'Kundenmappe · Navy & Eisblau',exact:true}).click();
+assert.equal(await page.getByRole('group',{name:'Ansicht vergleichen'}).count(),0);
 await page.getByRole('img',{name:'Angebotsvorschau hello'}).waitFor();
-await page.getByRole('img',{name:'Designvorschau',exact:true}).waitFor();
-await page.screenshot({path:`/tmp/voice-kundenmappe-ready-${width}.png`,fullPage:true});
+await page.getByRole('button',{name:'Nicht erreicht',exact:true}).waitFor();
+assert.equal(await page.locator('[data-header-design]').getAttribute('data-header-design'),'salbei');
+assert.equal(await page.locator('[data-compact-panels=true]').count(),1);
+await page.screenshot({path:`/tmp/voice-compact-panels-ready-${width}.png`,fullPage:true});
 await page.evaluate(()=>{window.noteNode=document.querySelector('#voice-call-note');window.simulateCall()});
 await page.getByRole('button',{name:'Auflegen',exact:true}).waitFor();
-for(const [id,label] of Object.entries({dossier:'Kundenmappe · Navy & Eisblau',classic:'Bisherige Ansicht'})){
-await page.getByRole('button',{name:label,exact:true}).click();
-assert.equal(await page.locator('main').getAttribute('data-layout-view'),id);
+{
+const id='compact';
 assert.equal(await page.getByRole('textbox',{name:'Gesprächsnotiz'}).inputValue(),'Ungespeicherte Notiz bleibt erhalten');
 assert.ok(await page.evaluate(()=>window.noteNode===document.querySelector('#voice-call-note')));
 assert.equal(await page.getByRole('button',{name:'Auflegen',exact:true}).count(),1);
 assert.equal(await page.evaluate(()=>window.phoneMounts),1);assert.equal(await page.evaluate(()=>window.phoneUnmounts||0),0);
 assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`Overflow ${id}/${width}`);
-await page.screenshot({path:`/tmp/voice-kundenmappe-${id}-${width}.png`,fullPage:true});
+await page.screenshot({path:`/tmp/voice-compact-panels-${id}-${width}.png`,fullPage:true});
 }
-assert.equal(writes.length,0,'Layout switches cause no writes');
+assert.equal(writes.length,0,'Rendering compact panels causes no writes');
 await page.getByRole('button',{name:'Auflegen',exact:true}).click();assert.equal(await page.evaluate(()=>window.phoneFinishes),1);
 
-await page.reload();assert.equal(await page.locator('main').getAttribute('data-layout-view'),'classic');
-await page.getByRole('button',{name:'Kundenmappe · Navy & Eisblau',exact:true}).click();
+await page.reload();
+assert.equal(await page.getByRole('group',{name:'Ansicht vergleichen'}).count(),0);
 await page.getByRole('button',{name:'Hot-Leads',exact:true}).click();
 await page.getByRole('checkbox',{name:'Ignorierte anzeigen'}).check();
 await page.getByRole('button',{name:'Wieder aufnehmen',exact:true}).waitFor();
-await page.getByRole('button',{name:'Bisherige Ansicht',exact:true}).click();
+
 assert.ok(await page.getByRole('checkbox',{name:'Ignorierte anzeigen'}).isChecked());
-assert.deepEqual(errors,[]);await page.close();console.log('PASS comparison views, draft identity, call lifecycle, no writes, default',width);
+assert.deepEqual(errors,[]);await page.close();console.log('PASS classic header, compact panels, draft identity, call lifecycle, no writes',width);
  }
-// The production pilot component must keep its audio element and active call across both layouts.
+// The existing pilot controls and timer still work in the compact panel layout.
 const page=await browser.newPage({viewport:{width:1440,height:1000}});const writes=[];const errors=[];
 page.on('pageerror',e=>errors.push(e.message));
 const pilot={id:'44444444-4444-4444-8444-444444444444',staffId:'pilot-test',customerId:lead.customerId,requestId:lead.requestId,phone:lead.phone,state:'connected',createdAt:Date.now()-10000,answeredAt:Date.now()-5000,endedAt:null,talkSeconds:0,durationConfirmed:false,revision:0};
@@ -54,8 +55,7 @@ await page.route('**/api/**',r=>{const req=r.request(),url=new URL(req.url());
 await page.goto(`http://127.0.0.1:${server.address().port}`);
 await page.getByRole('timer',{name:'Gesprächsdauer'}).waitFor();
 await page.evaluate(()=>window.pilotAudio=document.querySelector('audio'));
-for(const label of ['Kundenmappe · Navy & Eisblau','Bisherige Ansicht','Kundenmappe · Navy & Eisblau']){
- await page.getByRole('button',{name:label,exact:true}).click();
+{
  assert.ok(await page.evaluate(()=>window.pilotAudio===document.querySelector('audio')));
  assert.equal(await page.getByRole('button',{name:'Auflegen',exact:true}).count(),1);
  assert.equal(await page.getByRole('timer',{name:'Gesprächsdauer'}).count(),1);

@@ -60,7 +60,6 @@ function initials(value: string) {
 }
 export function PhoneCentral(props: Props) {
   const { selected } = props;
-  const [layoutView, setLayoutView] = useState<"classic" | "dossier">("classic");
   const [leadCallStart,setLeadCallStart]=useState<{customerId:string;requestId:string;startedAt:string}|null>(null);
   const leadCallStarted=useCallback((customerId:string,requestId:string,startedAt:string)=>setLeadCallStart({customerId,requestId,startedAt}),[]);
   const [finishedLeadCall,setFinishedLeadCall]=useState<{customerId:string;requestId:string;callId:string}|null>(null);
@@ -293,7 +292,7 @@ export function PhoneCentral(props: Props) {
 
   return (
     <div className={styles.page}>
-    <main className={styles.shell} data-header-design={layoutView === "classic" ? "salbei" : "navy"} data-contact-design="3" data-layout-view={layoutView}>
+    <main className={styles.shell} data-header-design="salbei" data-contact-design="3">
       <header className={styles.top}>
         <div className={styles.brandrow}>
         <a className={styles.brand} href="/ops">
@@ -320,11 +319,6 @@ export function PhoneCentral(props: Props) {
           <OpsAppSwitcher active="voiceCopilot" tone="light" />
         </div>
       </header>
-      <div className={styles.layoutChooser} role="group" aria-label="Ansicht vergleichen">
-        <button type="button" aria-pressed={layoutView === "classic"} onClick={() => setLayoutView("classic")}>Bisherige Ansicht</button>
-        <button type="button" aria-pressed={layoutView === "dossier"} onClick={() => setLayoutView("dossier")}>Kundenmappe · Navy &amp; Eisblau</button>
-      </div>
-      <div className={styles.workspace}>
       <div className={styles.titlebar}>
         <div className={styles.centralIdentity}>
             <div className={styles.operatorBlock}>        <PhoneAccount value={props.operatorName} onChange={props.onOperatorNameChange} busy={busy} onTeam={setPhoneTeam} onIdentity={setPhoneIdentity} onManage={()=>{setPhoneAdminOpen(true);if(settingsRef.current)settingsRef.current.open=true;window.setTimeout(()=>document.getElementById("voice-phone-team")?.scrollIntoView({block:"start"}),0);}}/>
@@ -345,7 +339,6 @@ export function PhoneCentral(props: Props) {
               </div>
             </div>
             <div className={styles.actions + " " + styles.headerActions}>
-              {layoutView === "dossier" && dialPhone && <span className={styles.dossierDialNumber}><Phone size={20}/>{dialPhone}</span>}
               <PilotPhone staffId={phoneIdentity?.profile?.id} customerId={briefCustomerId} requestId={briefRequestId} phone={dialPhone} disabled={busy||contextLoading} onEnabled={setPilotEnabled} onBusy={setPilotBusy} onEnded={refreshCallHistory} onStarted={leadCallStarted}/>
               {!pilotEnabled && briefCustomerId && briefRequestId && dialPhone && props.workspace === "prepare" &&
                 <PlacetelCallButton ref={placetelCall} key={briefCustomerId + ":" + briefRequestId} customerId={briefCustomerId}
@@ -433,7 +426,6 @@ export function PhoneCentral(props: Props) {
         <button type="button" className={styles.button} disabled={browserPhone.working||browserPhone.aiHandoff.state==="redirecting"||browserPhone.aiHandoff.connected||browserPhone.aiHandoff.cleanupPending} onClick={()=>void browserPhone.finish()}>Übernahme abbrechen</button>
       </section>:null}
       {phoneIdentity?.browserCallingAvailable||browserPhone.call?<PhoneTransferPanel phone={browserPhone}/>:null}
-      {layoutView === "dossier" && currentLead && <div className={styles.dossierStages}><LeadStages lead={currentLead}/></div>}
       <div className={styles.layout}>
         <aside className={styles.left} aria-label="Kundensuche und Team">
           <div className={styles.panelTabs} aria-label="Telefonbereich">
@@ -446,7 +438,7 @@ export function PhoneCentral(props: Props) {
               <button type="button" aria-pressed={contactTab==="leads"} onClick={()=>setContactTab("leads")}>Hot-Leads</button>
               <button type="button" aria-label="Telefonbuch öffnen" title="Kundenverzeichnis" aria-pressed={contactTab==="directory"} onClick={()=>setContactTab("directory")}><BookUser size={18}/></button>
             </div>
-            {contactTab!=="directory"?<HotLeads compact={layoutView === "dossier"} selectedRequestId={briefRequestId} key={contactTab} mode={contactTab==="inquiries"?"inquiries":"leads"} busy={busy} finishedCall={finishedLeadCall} revision={callHistoryRevision} onSelect={contact=>void select(contact)}/>:<>
+            {contactTab!=="directory"?<HotLeads key={contactTab} mode={contactTab==="inquiries"?"inquiries":"leads"} busy={busy} finishedCall={finishedLeadCall} revision={callHistoryRevision} onSelect={contact=>void select(contact)}/>:<>
             <h2 className={styles.leftTitle}>Kundenverzeichnis</h2>
             <label className={styles.search}>
               <Search size={18} />
@@ -550,8 +542,8 @@ export function PhoneCentral(props: Props) {
             )}
           </section>
         </aside>
-        <div className={styles.detailContainer}>
-          <div className={styles.detailgrid}>
+        <div>
+          <div className={styles.detailgrid} data-compact-panels={props.workspace === "prepare" && !!selected?.requestId}>
             <section className={styles.conversation} aria-label="Gespräch">
               {phoneIdentity?.aiHandoffAvailable&&phoneIdentity.profile&&!browserPhone.call?<PhoneAiCallsPanel phone={browserPhone} onTakeover={id=>{
                 ++selection.current;setActiveContact(null);props.onSelect(null);setContextError("");setContextLoading(false);props.onWorkspaceChange("prepare");
@@ -597,7 +589,7 @@ export function PhoneCentral(props: Props) {
 
                 </>
               ) : null}
-              {briefCustomerId && briefRequestId && <LeadPlanner compact={layoutView === "dossier"} key={briefCustomerId+":"+briefRequestId} customerId={briefCustomerId} requestId={briefRequestId} revision={callHistoryRevision} callStartedAt={leadCallStart?.customerId===briefCustomerId&&leadCallStart.requestId===briefRequestId?leadCallStart.startedAt:null} onRecorded={()=>setLeadCallStart(null)} onSaved={refreshCallHistory} onLeadChange={setHeaderLead}/>}
+              {briefCustomerId && briefRequestId && <LeadPlanner compact={props.workspace === "prepare" && !!selected?.requestId} key={briefCustomerId+":"+briefRequestId} customerId={briefCustomerId} requestId={briefRequestId} revision={callHistoryRevision} callStartedAt={leadCallStart?.customerId===briefCustomerId&&leadCallStart.requestId===briefRequestId?leadCallStart.startedAt:null} onRecorded={()=>setLeadCallStart(null)} onSaved={refreshCallHistory} onLeadChange={setHeaderLead}/>}
               {props.workspace === "prepare" && selected?.requestId && <CallNotes key={selected.requestId} requestId={selected.requestId} target={selectedNoteCall} onSaved={refreshCallHistory}/>}
               {props.children}
             </section>
@@ -641,15 +633,12 @@ export function PhoneCentral(props: Props) {
           </div>
         </div>
       </div>
-      <div className={styles.workspaceFooter}>
       <CommissionPanel staffId={phoneIdentity?.profile?.id}/>
       <details ref={settingsRef} id="voice-settings" className={styles.admin} onToggle={event=>{if(event.target===event.currentTarget&&!event.currentTarget.open)setPhoneAdminOpen(false);}}>
         <summary>Einstellungen &amp; Wissen</summary>
         {phoneIdentity?.canManagePhone?<PhoneStaffAdmin identity={phoneIdentity} open={phoneAdminOpen} onToggle={()=>setPhoneAdminOpen(!phoneAdminOpen)}/>:null}
         <div className="mt-6">{props.settings}</div>
       </details>
-      </div>
-      </div>
     </main>
     </div>
   );
