@@ -27,3 +27,21 @@
 .planAmount{display:block;margin:14px 0;font-size:32px;line-height:1.15;letter-spacing:-.03em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .planHint{font-size:11px;line-height:1.6;color:#68776e;margin:12px 0 0}
 @media(max-width:600px){.plannerGrid{grid-template-columns:1fr;gap:16px}.planResult{padding:18px}}
+
+/* Planning examples are visually distinct from the confirmed monthly overview. */
+.plannerGrid{grid-template-columns:1.1fr 1fr;align-items:start}
+.planField{padding:18px;border:1px solid #dfe7e2;border-radius:14px}
+.planField label{font-size:15px;margin-bottom:12px}.planField label small{display:block;color:#68776e;font-size:11px;font-weight:400}
+.planSlider{display:block;width:100%;margin:20px 0 6px;accent-color:#315d4c;cursor:pointer}
+.rangeLabels{display:flex;justify-content:space-between;gap:8px;font-size:9px;color:#68776e}
+.planExplain{font-size:12px;line-height:1.6;border-top:1px solid #e4eae6;padding-top:14px;margin:16px 0 0;color:#68776e}.planExplain strong{color:#24332b}
+.planSegments{display:flex;height:8px;overflow:hidden;border-radius:10px;margin:12px 0;background:#dfe4e1}.planSegments span+span{background:#6e987d}
+.planLegend{display:flex;justify-content:space-between;gap:14px;font-size:10px;color:#68776e}.planLegend b{display:block;color:#24332b}
+.planResult{display:block;background:#edf4ef;color:#24332b;border:1px solid #dce8df;padding:22px;border-radius:18px}
+.planResult .cardLabel{color:#315d4c;text-transform:uppercase;letter-spacing:.07em;font-size:10px}.planAmount{font-size:36px;margin:12px 0 3px}.planAmount small{font-size:12px;font-weight:400;letter-spacing:0}.planSubtitle{font-size:12px;margin:0;color:#68776e}
+.planParts{margin-top:22px}.planParts>div{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid #d8e3db;font-size:12px}.planParts small{display:block;color:#68776e;font-size:10px;line-height:1.6;margin-top:3px}.planParts b{white-space:nowrap}
+.planGoal{margin-top:16px;padding:20px;border:1px solid #eadfcf;border-radius:16px;background:#fffdf8;color:#755323}.planGoal h4{margin:0;font-size:15px}.planGoal .goalAmount{font-size:22px;margin:8px 0}.planGoal p{font-size:12px;line-height:1.6;margin:10px 0 0}.planBonus{display:inline-block;background:#f3e8d5;border-radius:6px;padding:4px 8px;font-size:12px;font-weight:600}
+.planDetails{font-size:12px;color:#68776e}.planDetails summary{color:#315d4c;font-weight:600;cursor:pointer}.planSlider:focus-visible,.planDetails summary:focus-visible,.plannerInput button:focus-visible{outline:3px solid #9876bd;outline-offset:3px}
+@media(max-width:700px){.plannerGrid{grid-template-columns:1fr}.planAmount{font-size:34px}.planField,.planResult,.planGoal{padding:18px}}
+
+.plannerDisclosure{margin-top:24px;border-top:1px solid #e4eae6;padding-top:20px}.plannerDisclosure>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;border:1px solid #d4dfd8;border-radius:12px;color:#254c3c;background:#f5f8f6;cursor:pointer;font-size:13px;font-weight:600;list-style:none}.plannerDisclosure>summary::-webkit-details-marker{display:none}.plannerDisclosure>summary:focus-visible{outline:3px solid #9876bd;outline-offset:3px}.plannerDisclosure[open]>summary svg{transform:rotate(180deg)}.plannerDisclosure .planner{border-top:0;margin-top:0;padding-top:20px}

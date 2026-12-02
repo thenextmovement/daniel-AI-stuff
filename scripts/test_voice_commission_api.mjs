@@ -20,7 +20,7 @@ state.rows=Array.from({length:201},(_,i)=>({...row,offer_id:"offer-"+i}));
 state.rows.push({...row,excluded:true},{...row,qualifying_call_id:null},{...row,review_reason:"amounts_need_review"});
 const response=await GET(req),data=await response.json();
 assert.equal(response.status,200);assert.equal(data.creditedOffers,201);assert.equal(data.reviewOffers,1);
-assert.equal(data.signNetCents,10050000);assert.equal(data.commission.totalCents,54010);assert.equal(data.nextGoal,110000);
+assert.equal(data.signNetCents,10050000);assert.equal(data.commission.totalCents,54510);assert.equal(data.nextGoal,110000);
 assert.deepEqual(state.queries.map(q=>q.offset),[0,200,204]);assert.match(response.headers.get("cache-control"),/no-store/);
 assert.equal((await GET({nextUrl:new URL(req.nextUrl.origin+"?month=2026-11")})).status,422);
 console.log("PASS commission authorization, pagination, exclusion, totals and month boundaries");

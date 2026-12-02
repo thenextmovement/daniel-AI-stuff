@@ -13,11 +13,17 @@ export const COMMISSION_TIERS = [
  [110000,620],[120000,720],[130000,820],[140000,920],[150000,1420],
  [160000,1520],[170000,1620],[180000,1720],[190000,1820],[200000,2350],
 ] as const;
-export function commissionTotal(signCents:number, extrasCents:number) {
+export function commissionBreakdown(signCents:number, extrasCents:number) {
  if (![signCents,extrasCents].every(n=>Number.isSafeInteger(n)&&n>=0)) throw new Error("invalid_commission_amount");
- const tier=[...COMMISSION_TIERS].reverse().find(([limit])=>signCents>=limit*100);
- const signCentsResult=(tier?.[1]||0)*100;
- const extraCents=tier?Math.round(extrasCents/100):0;
+ // Turnover and results are cents. Round the continuous component only once.
+ const baseCents=Math.round(Math.max(0,Math.min(signCents,10000000)-6000000)*0.0075+Math.max(0,signCents-10000000)*0.01);
+ const bonusCents=(signCents>=10000000?22000:0)+(signCents>=15000000?40000:0)+(signCents>=20000000?43000:0);
+ const extraCents=signCents>=6000000?Math.round(extrasCents/100):0;
+ return {baseCents,bonusCents,extraCents};
+}
+export function commissionTotal(signCents:number, extrasCents:number) {
+ const {baseCents,bonusCents,extraCents}=commissionBreakdown(signCents,extrasCents);
+ const signCentsResult=baseCents+bonusCents;
  return {signCents:signCentsResult,extraCents,totalCents:signCentsResult+extraCents};
 }
 export function liveTalkSeconds(call:{answeredAt:number|null;endedAt:number|null;state:string;talkSeconds:number}|null,now:number) {
