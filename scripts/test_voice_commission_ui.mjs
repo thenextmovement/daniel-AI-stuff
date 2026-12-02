@@ -8,7 +8,7 @@ const js=built.outputFiles.find(f=>f.path.endsWith(".js")).text,css=built.output
 const server=createServer((req,res)=>{res.setHeader("content-type",req.url==="/app.js"?"application/javascript":"text/html");res.end(req.url==="/app.js"?js:`<meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><div id="root"></div><script src="/app.js"></script>`)});await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const browser=await chromium.launch();
 try{for(const width of [390,1440]){
-const page=await browser.newPage({viewport:{width,height:768}});let fail=false;
+const page=await browser.newPage({viewport:{width,height:768}});let fail=false;const writes=[],errors=[];page.on("request",r=>{if(r.method()!=="GET")writes.push(r.method());});page.on("pageerror",e=>errors.push(e.message));
 await page.route("**/api/ops/voice-phone/commission",r=>r.fulfill(fail?{status:503,json:{error:"Unavailable"}}:{json:{month:"2026-12",signNetCents:10000000,extrasNetCents:200000,creditedOffers:42,reviewOffers:1,commission:{totalCents:54000,signCents:52000,extraCents:2000},callCoverage:{totalRequests:50,calledRequests:35,allCalledRequests:40,manuallyConfirmedRequests:17,percent:70},nextGoal:110000,tiers:[[60000,0],[70000,75],[80000,150],[90000,225],[100000,520],[110000,620],[120000,720],[130000,820],[140000,920],[150000,1420],[160000,1520],[170000,1620],[180000,1720],[190000,1820],[200000,2350]],updatedAt:"2026-12-02T12:00:00Z"}}));
 await page.goto(`http://127.0.0.1:${server.address().port}`);await page.getByRole("button",{name:"Meine Provision & Ziele"}).click();
 await page.getByText("540,00 €",{exact:true}).waitFor();assert.equal(await page.getByRole("dialog").isVisible(),true);
@@ -22,6 +22,23 @@ assert.equal(await page.locator('tr[aria-current="step"]').count(),1);
 assert.equal(await page.locator("details").getAttribute("open"),null);
 assert.ok(await page.getByRole("dialog").evaluate(el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight}),"dialog fits height");
 await page.screenshot({path:`/tmp/voice-commission-${width}.png`});
+const planner=page.getByRole("region",{name:"Deine Provision planen"}),result=planner.getByRole("status",{name:"Beispielprovision"});
+const sign=planner.getByRole("spinbutton",{name:"Schildumsatz netto",exact:true}),extras=planner.getByRole("spinbutton",{name:"Zusatzoptionen & Versand netto",exact:true});
+assert.equal(await result.getByText("50,00 €",{exact:true}).count(),2);
+await sign.fill("59999.99");assert.equal(await result.getByText("0,00 €",{exact:true}).count(),3);
+await sign.fill("60000");assert.equal(await result.getByText("50,00 €",{exact:true}).count(),2);
+await planner.getByRole("button",{name:"Schildumsatz netto um 5.000 Euro erhöhen",exact:true}).click();assert.equal(await sign.inputValue(),"65000");
+await planner.getByRole("button",{name:"Schildumsatz netto um 5.000 Euro erhöhen",exact:true}).click();assert.equal(await result.getByText("125,00 €",{exact:true}).count(),1);
+await sign.fill("100000");await extras.fill("10000");assert.equal(await result.getByText("620,00 €",{exact:true}).count(),1);
+await extras.fill("-1");assert.equal(await extras.getAttribute("aria-invalid"),"true");assert.equal(await result.getByText("–",{exact:true}).count(),1);
+await extras.fill("");assert.equal(await result.getByText("–",{exact:true}).count(),1);
+await extras.fill("1000");await planner.getByRole("button",{name:"Zusatzoptionen & Versand netto um 5.000 Euro senken",exact:true}).click();assert.equal(await extras.inputValue(),"0");
+await extras.fill("5000");await sign.fill("60000");await sign.focus();await page.keyboard.press("ArrowUp");assert.equal(await sign.inputValue(),"65000");
+await planner.scrollIntoViewIfNeeded();
+assert.ok(await page.getByRole("dialog").evaluate(el=>el.scrollWidth<=el.clientWidth+1),"planner has no horizontal overflow");
+await page.screenshot({path:`/tmp/voice-commission-planner-${width}.png`});
+assert.equal(await page.getByRole("region",{name:"Aktuelle Provision",exact:true}).getByText("540,00 €",{exact:true}).count(),1,"simulation never changes actual commission");
+
 await page.keyboard.press("Escape");assert.equal(await page.getByRole("dialog").isVisible(),false);
 fail=true;await page.getByRole("button",{name:"Meine Provision & Ziele"}).click();await page.getByRole("alert").waitFor();assert.equal(await page.getByText("540,00 €",{exact:true}).count(),1,"last confirmed value preserved");
 await page.goto(`http://127.0.0.1:${server.address().port}?staff=other`);assert.equal(await page.getByRole("button",{name:"Meine Provision & Ziele"}).count(),0);
@@ -34,5 +51,5 @@ for(const staff of ["c618927b-6b4e-425d-917a-be72e7b905bf","0f828912-0611-4c89-a
  await page.screenshot({path:`/tmp/fabienne-viewer-${width}.png`});
  await page.getByRole("button",{name:"Provisionsansicht schließen"}).click();
 }
-await page.close();console.log("PASS commission popup",width);
+assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);await page.close();console.log("PASS commission popup",width);
 }}finally{await browser.close();await new Promise(r=>server.close(r))}

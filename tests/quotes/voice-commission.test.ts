@@ -16,3 +16,11 @@ test("live timer excludes ringing, advances while connected and freezes when end
  assert.equal(liveTalkSeconds({...base,state:"ended",answeredAt:30000,endedAt:91000,talkSeconds:61},999000),61);
  assert.equal(liveTalkSeconds({...base,state:"connected",answeredAt:30000},20000),0);
 });
+
+test("planning examples use exact inclusive thresholds and fixed sign tiers",()=>{
+ assert.deepEqual(commissionTotal(5999999,500000),{signCents:0,extraCents:0,totalCents:0});
+ assert.deepEqual(commissionTotal(6000000,500000),{signCents:0,extraCents:5000,totalCents:5000});
+ assert.equal(commissionTotal(6500000,500000).totalCents,5000);
+ assert.equal(commissionTotal(7000000,500000).totalCents,12500);
+ assert.equal(commissionTotal(10000000,1000000).totalCents,62000);
+});

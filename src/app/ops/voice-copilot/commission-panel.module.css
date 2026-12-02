@@ -8,3 +8,22 @@
 .coverage .progress span { background: #337454; }
 .coverage .manualConfirmation { color: #745323; }
 @media (max-width: 600px) { .coverage { padding: 18px; } }
+
+.thresholdNote{margin:0 0 18px;padding:12px 14px;border:1px solid #dfe7e2;border-radius:10px;background:#f5f8f6;font-size:12px;color:#385c47}
+.planner{margin-top:24px;padding-top:24px;border-top:1px solid #e4eae6}
+.plannerGrid{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:stretch}
+.plannerInputs{display:grid;gap:16px;min-width:0}
+.plannerInputs label{display:block;margin-bottom:6px;font-size:12px;font-weight:600}
+.plannerInput{display:flex;align-items:center;gap:8px;padding:0 0 0 12px;border:1px solid #c9d8ce;border-radius:10px;overflow:hidden}
+.plannerInput input{width:100%;min-width:0;border:0;background:transparent;color:inherit;font:inherit;font-size:18px;font-variant-numeric:tabular-nums;appearance:textfield;outline:none}
+.plannerInput input::-webkit-inner-spin-button,.plannerInput input::-webkit-outer-spin-button{appearance:none;margin:0}
+.plannerInput:focus-within{outline:2px solid #9876bd;outline-offset:2px}
+.plannerInput input[aria-invalid="true"]{color:#a03939}
+.plannerInput>div{display:grid;border-left:1px solid #dfe7e2}
+.plannerInput button{width:40px;height:26px;border:0;background:#f3f7f4;color:#254c3c;font-size:16px;cursor:pointer}
+.plannerInput button+button{border-top:1px solid #dfe7e2}
+.plannerInput button:disabled{opacity:.4;cursor:default}
+.planResult{min-width:0;display:flex;flex-direction:column;justify-content:flex-end;padding:20px;border-radius:14px;background:#183c2d;color:white}
+.planAmount{display:block;margin:14px 0;font-size:32px;line-height:1.15;letter-spacing:-.03em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.planHint{font-size:11px;line-height:1.6;color:#68776e;margin:12px 0 0}
+@media(max-width:600px){.plannerGrid{grid-template-columns:1fr;gap:16px}.planResult{padding:18px}}
