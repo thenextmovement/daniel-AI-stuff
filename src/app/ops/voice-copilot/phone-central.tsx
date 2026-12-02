@@ -12,6 +12,8 @@ import {ContactCopyButton} from "./contact-copy-button";
 import {parsePhoneNumberFromString} from "libphonenumber-js";
 import {CustomerPhoneEditor} from "./customer-phone-editor";
 import { CallNotes } from "./call-notes";
+import {StoreVisit} from "./store-visit";
+import {canViewFabienneCommission} from "@/lib/ops/voice-commission";
 import { PlacetelCallButton, type PlacetelCallHandle } from "./placetel-call-button";
 import {CommissionPanel} from "./commission-panel";
 import {PilotPhone} from "./pilot-phone";
@@ -593,8 +595,9 @@ export function PhoneCentral(props: Props) {
                 </>
               ) : null}
               {briefCustomerId && briefRequestId && <LeadPlanner compact={props.workspace === "prepare" && !!selected?.requestId} key={briefCustomerId+":"+briefRequestId} customerId={briefCustomerId} requestId={briefRequestId} revision={callHistoryRevision} callStartedAt={leadCallStart?.customerId===briefCustomerId&&leadCallStart.requestId===briefRequestId?leadCallStart.startedAt:null} onRecorded={()=>setLeadCallStart(null)} onSaved={refreshCallHistory} onLeadChange={setHeaderLead}/>}
-              {props.workspace === "prepare" && selected?.requestId && <CallNotes customerId={briefCustomerId||undefined} staffId={phoneIdentity?.profile?.id} revision={callHistoryRevision} key={selected.requestId} requestId={selected.requestId} target={selectedNoteCall} onSaved={refreshCallHistory}/>}
+              {props.workspace === "prepare" && selected?.requestId && <CallNotes revision={callHistoryRevision} key={selected.requestId} requestId={selected.requestId} target={selectedNoteCall} onSaved={refreshCallHistory}/>}
               {props.children}
+              {props.workspace === "prepare" && selected?.requestId && briefCustomerId && canViewFabienneCommission(phoneIdentity?.profile?.id) && <div className={styles.storeVisitAction}><StoreVisit key={selected.requestId} requestId={selected.requestId} customerId={briefCustomerId} staffId={phoneIdentity?.profile?.id} onSaved={refreshCallHistory}/></div>}
             </section>
             <aside className={styles.context} aria-label="Kundenübersicht">
               {!briefCustomerId && <RecentCalls busy={busy} onSelect={select} onNumber={phone=>{changeNumber(phone);setPanel("dial");}}/>}

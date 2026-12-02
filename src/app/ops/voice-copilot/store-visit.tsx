@@ -40,7 +40,6 @@ export function StoreVisit({requestId,customerId,staffId,onSaved}:{requestId:str
      <label>Stunde<select aria-label="Stunde" value={time.hour} onChange={e=>field("hour",e.target.value)}>{Array.from({length:24},(_,i)=><option key={i}>{padded(i)}</option>)}</select></label>
      <label>Minute<select aria-label="Minute" value={time.minute} onChange={e=>field("minute",e.target.value)}>{Array.from({length:60},(_,i)=><option key={i}>{padded(i)}</option>)}</select></label>
     </div><small>Alle Zeiten in Berliner Zeit.</small></fieldset>
-    <p className={visitStyles.hint}>Zählt für Fabiennes Provision wie ein Telefonat: Unterschreibt der Kunde innerhalb von 30 Tagen nach der Beratung, wird der Abschluss berücksichtigt. Jeder Abschluss zählt nur einmal.</p>
     {error&&<p role="alert">{error}</p>}
     <div className={styles.actions}><button type="button" className={styles.button} disabled={saving} onClick={()=>dialog.current?.close()}>Abbrechen</button><button className={styles.button+" "+styles.primary} disabled={saving}>{saving?"Wird gespeichert …":"Beratung speichern"}</button></div>
    </form>

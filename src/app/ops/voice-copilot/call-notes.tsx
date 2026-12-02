@@ -2,10 +2,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { CustomerOpsNote } from "@/lib/ops/customer-records";
 import { fetchPhoneRead } from "./phone-central-data";
-import {StoreVisit} from "./store-visit";
 import styles from "./phone-central.module.css";
 
-export function CallNotes({ requestId, target, onSaved, revision=0, customerId, staffId }: { customerId?:string; staffId?:string; revision?:number; requestId: string; target:{callId:string; time:string} | null; onSaved:()=>void }) {
+export function CallNotes({ requestId, target, onSaved, revision=0 }: { revision?:number; requestId: string; target:{callId:string; time:string} | null; onSaved:()=>void }) {
   const [notes, setNotes] = useState<CustomerOpsNote[]>([]);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
@@ -45,7 +44,6 @@ export function CallNotes({ requestId, target, onSaved, revision=0, customerId, 
   }
   return <section className={styles.prep} aria-label="Notizen zum Vorgang">
     <h3>Notizen zum Vorgang</h3>
-    {customerId&&<StoreVisit requestId={requestId} customerId={customerId} staffId={staffId} onSaved={onSaved}/>}
     <form onSubmit={event => { event.preventDefault(); void save(); }}>
       <label htmlFor="voice-call-note">{target?.callId ? "Notiz zum Telefonat vom " + new Date(target.time).toLocaleString("de-DE") : "Notiz zum Vorgang"}</label>
       <textarea id="voice-call-note" aria-label="Gesprächsnotiz" placeholder="Was habt ihr besprochen?" rows={3}
