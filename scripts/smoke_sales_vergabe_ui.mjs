@@ -910,6 +910,22 @@ async function main() {
       await panel.screenshot({ path: process.env.SALES_VERGABE_UI_CLARITY_SCREENSHOT.replace(".png", `-${width}.png`) });
     }
   }
+  // Loading an old automatic text must save the new rendering with fresh confirmation,
+  // while all prior human choices remain intact (not mutate the stored comparison baseline).
+  await panel.getByText(/^Gespeichert /).first().waitFor();
+  await panel.getByRole("button", { name: "Produktionsvorschau schließen" }).click();
+  const oldChoices = JSON.stringify([reviewDraft.approval.decisions, reviewDraft.approval.attachments]);
+  reviewDraft.approval.description = "CHECK INFO\nLegacy automatic production text";
+  reviewDraft.approval.confirmed = true;
+  const oldRevision = reviewDraft.revision;
+  const regenerated = reviewPage.waitForResponse(response => response.request().method() === "POST"
+    && response.request().postDataJSON()?.action === "save_production_review_draft");
+  await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
+  await regenerated;
+  await panel.getByText(/^Gespeichert /).first().waitFor();
+  assert(reviewDraft.revision === oldRevision + 1 && !reviewDraft.approval.confirmed, "Neuer Automatiktext wird nicht gespeichert oder übernimmt eine alte Bestätigung");
+  assert(!reviewDraft.approval.description.includes("Legacy automatic"), "Alter Automatiktext bleibt erhalten");
+  assert(JSON.stringify([reviewDraft.approval.decisions, reviewDraft.approval.attachments]) === oldChoices, "Neues Textschema verändert menschliche Entscheidungen");
   const beforeExpanding = JSON.stringify(reviewDraft);
   await filesHistory.click();
   await panel.getByText(`Alle ${prepared.attachments.length} Dateien einzeln ansehen und entscheiden`, { exact: true }).click();

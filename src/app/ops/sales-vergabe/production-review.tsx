@@ -71,10 +71,14 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
   function install(state: ReviewState) {
     const stored = state.draft?.approval.reviewId === state.review.id ? state.draft : null;
     const context = stored || { assignmentNote, requestedDeliveryDate };
-    const next = state.approval ? { ...state.approval, confirmed: false } : stored?.approval || defaultReviewApproval(state.review);
+    const next = state.approval ? { ...state.approval, confirmed: false } : stored ? { ...stored.approval } : defaultReviewApproval(state.review);
     const nextEdited = stored?.edited ?? Boolean(state.approval);
-    if (!nextEdited) Object.assign(next, renderReviewWithAssignment(state.review, next.decisions, context.assignmentNote));
-    const input = reviewDraftContent({ approval: next, edited: nextEdited, ...context, manualTextNeedsReview: stored?.manualTextNeedsReview || false });
+    if (!nextEdited && !state.handoff) {
+      const text = renderReviewWithAssignment(state.review, next.decisions, context.assignmentNote);
+      if (text.title !== next.title || text.description !== next.description) next.confirmed = false;
+      Object.assign(next, text);
+    }
+    const input = reviewDraftContent({ ...context, approval: next, edited: nextEdited, manualTextNeedsReview: stored?.manualTextNeedsReview || false });
     inputRef.current = input;
     revisionRef.current = stored?.revision || 0;
     savedKey.current = stored ? JSON.stringify(reviewDraftContent(stored)) : "";
@@ -208,7 +212,7 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
     update({ decisions, ...(!edited ? rendered(review, decisions) : {}) });
     if (edited && note === undefined) setManualTextNeedsReview(true);
   }
-  const problems = review && approval ? reviewApprovalProblems(review, { ...approval, confirmed: true }) : [];
+  const problems = review && approval ? reviewApprovalProblems(review, { ...approval, confirmed: true }, assignmentNote) : [];
   if (manualTextNeedsReview) problems.push({ code: "manual_text_review", message: "Manuell bearbeiteten Kartentext mit den geänderten Angaben abgleichen und bestätigen.", field: "description", action: "edit" });
   if (assignmentNote.length > 1000) problems.push({ code: "text_too_long", message: `Zusatztext: ${assignmentNote.length} von 1000 Zeichen. Bitte den Zusatztext oben kürzen.`, action: "edit" });
   const issues = problems.map(p => p.message);

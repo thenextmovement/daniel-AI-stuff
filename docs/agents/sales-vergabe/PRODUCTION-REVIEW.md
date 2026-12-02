@@ -883,3 +883,60 @@ Lokal ergänzt am 18.11.2026; Veröffentlichung und produktiver Nachweis stehen 
 - **Zuordnung:** Die Suche berücksichtigt den tatsächlichen Archivstatus und bevorzugt die exakte Auftragsnummer vor Request-ID und Kundenname. Mehrere Treffer bleiben zur Auswahl offen. Eine archivierte alte Anfragekarte darf eine aktive Produktionskarte nicht verdrängen.
 - **Nachweis:** Fokussierte Regressionen in `tests/quotes/supplier-sales.test.ts` prüfen Übernahme, erhaltene Entwurfshistorie, Replay auch mit anderem Datum, konkurrierenden Row-Claim, unveränderte normale Vergabe und Ablehnung falscher/archivierter Karten vor Provider-Schreibzugriffen. Die UI wird zusätzlich mit einer isolierten Kopie des aktuellen realen Falls geprüft; dies gibt keinen echten Auftrag frei.
 - **Rollback:** Gezielter Code-Revert nach dem Release-Gate in `OPERATIONS.md`. Bereits protokollierte menschliche Übergaben und Shopify-Tags nicht löschen oder erneut ausführen.
+
+
+## Englischer Produktionstext: Reihenfolge und Erhalt (2026-12-02)
+
+Status: lokal implementiert, Veröffentlichung benötigt den geprüften vollständigen Commit.
+
+- Ziel: `Update:` zuerst, kurze Stichpunkte zu erkannten Abweichungen bzw. ergänzten
+  Produktionsangaben gegenüber der geprüften Kartenbeschreibung. Danach
+  `Additional Information:` mit sämtlichen übernommenen Sonderhinweisen und der
+  manuellen Vergabenotiz; danach vollständige Produktfelder, Mengen, Zubehör und Request-ID.
+- Strukturierte Kartenfelder werden mit den finalen, menschlich entschiedenen Werten
+  verglichen. Gleichwertige Schreibweisen von Maßen (`70x55cm`/`70 × 55 cm`) sind
+  keine Größenänderung. Mehrdeutige historische Werte werden nicht als eindeutiger
+  Vergleich ausgegeben. Mehrere Produkte brauchen explizite Product-N-Abschnitte;
+  aus unstrukturiertem Kartentext wird keine Produktzuordnung geraten.
+- Bestätigte Zeichnungs-Größenupdates behalten ihre exakten Maße, Dokumentreferenz,
+  Bindung an Dateihash und Entscheidung. Titelmarker `UPDATE NEW SIZE` bleibt bestehen;
+  der Beschreibungsabschnitt heißt nun `Update:`. Alte bereits bestätigte Textfassungen
+  bleiben zur Wiederaufnahme desselben Übergabeversuchs validierbar; kein Rewriting
+  eines laufenden/abgeschlossenen Handoffs.
+- Der bisherige reine Übersetzungshelfer liegt jetzt in `supplier-production-text.ts`
+  und wird von Import sowie Browser-/Servervorschau gemeinsam verwendet. Ergänzt sind
+  die beobachteten Grün-/Türkis-Schreibweisen, Outdoor IP67, seitliche Auslegermontage
+  und weiße rechteckige Rückplatten. Unbekannte Angaben bleiben vollständig erhalten;
+  dies ist kein allgemeiner Übersetzungsdienst. Wörtlicher Text/Schrift wird nicht übersetzt.
+- Inline-Kartenhinweise wie `UPDATE 3D DOUBLE Sided Lightbox` werden auch bei
+  ausgelassenem Modellhinweis als belegte offene Entscheidung erhalten. Nicht anhand
+  eines einzelnen Titels ungeprüft eine technische Ausführung bestätigen. Kein Kürzen
+  an Trennzeichen, keine Längenabschneidung von Sonderhinweisen. Modellanweisungen
+  verlangen knappe englische Stichpunkte unter Erhalt sämtlicher Einzelangaben.
+- Bestehende automatische Entwürfe erhalten beim Öffnen die aktuelle Textdarstellung
+  und verlieren bei tatsächlicher Textänderung ihre alte Vorschau-Bestätigung. Die
+  neue Fassung wird über die unveränderte revisionierte Entwurfsablage gespeichert;
+  die geladene Vergleichsbasis darf nicht in-place überschrieben werden. Manuelle Texte,
+  Entscheidungen, Dateiauswahl und vorherige Entscheidungen bleiben erhalten.
+- Nachbar/Wirkung: Keine neue Queue, Migration, KI-Aufrufart oder Workflowänderung.
+  Freigabe, Zahlung, Dateisicherung, bestätigte Größen, manuelle Texte und
+  Wiederaufnahme bleiben im bestehenden Ablauf. Nur die bestätigte Vorschau wird
+  nach ausdrücklicher Freigabe projiziert; geänderte Trello-Karte stoppt weiterhin
+  vor Upload/Kartenänderung/Listenbewegung. Keine echten Aufträge für Tests verändern.
+- Rückweg: Gezielter Revert des freigegebenen Codecommits nach normalem Release-Gate.
+  Keine automatische Rückänderung von Entwürfen oder bereits freigegebenen Karten.
+- Prüfungen: bestehende Quote- und UI-Suiten; Regressionen für gleichbleibende Maße,
+  explizite Doppelseitigkeit, Übersetzung/literalen Logotext, Zubehör/Mengen/Request-ID,
+  abgelehnte/offene Hinweise, manuelle Notiz, alte Größenfreigabe sowie geänderte Karte.
+  UI prüft Wechsel eines alten Automatiktexts mit neuer Speicherung, unveränderten
+  Entscheidungen und erneuter Bestätigung; vorhandene Tests decken manuelle Texte ab.
+
+Verifiziert am 02.12.2026: 222 gezielte Tests; vollständige Quote-Suite
+1.998 Tests / 1.996 bestanden / 2 bestehende Skips / 0 Fehler. Produktionsbuild
+und separate TypeScript-Prüfung bestanden. Bestehender UI-Smoke vollständig
+mit synthetischer Historie und komplexem Referenzfall bestanden, jeweils keine
+Browserfehler und kein horizontaler Überlauf bei 390 px. Alle UI-Provideraktionen
+waren gemockt; kein Live-Sync, keine echte Entwurfs-/Kartenänderung oder Freigabe.
+Die initiale UI-Prüfung gegen einen unkonfigurierten lokalen Produktionsserver
+war wegen fehlendem Zugang abgewiesen; erfolgreich geprüft wurde anschließend
+im vorgesehenen lokalen Entwicklungsmodus mit identischem Anwendungscode.

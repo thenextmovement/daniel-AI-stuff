@@ -1,3 +1,5 @@
+import { supplierProductionValue } from "./supplier-production-text";
+
 /** Serializable review contract shared by the existing Sales-Vergabe API and UI. */
 export const QUENTIN_REVIEW_BOARD = "62bae9b97705e7419ed64593";
 export const PRODUCTION_LISTS = {
@@ -285,7 +287,53 @@ function pieceCountWords(count: number): string {
   return String(count);
 }
 
+/** Translate known supplier values without dropping unknown specifications or literal logo text. */
+function productionFieldValue(field: ReviewField) {
+  if (/^(Text|Font)$/i.test(field.label)) return field.value;
+  return (supplierProductionValue(field.label, field.value) || field.value).replace(/[\u2757\uFE0F]/g, "").trim();
+}
+function comparableProductionText(value: string) {
+  return value.toLowerCase().replace(/[*_]/g, "").replace(/×/g, "x").replace(/\s+/g, "").replace(/[,](?=\d)/g, ".");
+}
+function productionTextUpdates(review: ProductionReview, products: ReviewProduct[], notes: string[]) {
+  if (!review.originalDescription.trim()) return [];
+  const lines = review.originalDescription.split("\n").map(line => line.replace(/^\s*[-•]\s*/, "").trim());
+  const updates: string[] = [];
+  // Multi-product comparisons require explicit Product N sections; never infer identity from order alone.
+  for (const [index, product] of products.entries()) {
+    const section = lines.findIndex(line => new RegExp(`^Product ${index + 1}(?:\\s*:|$)`, "i").test(line));
+    const next = section < 0 ? -1 : lines.findIndex((line, i) => i > section && /^Product \d+(?:\s*:|$)/i.test(line));
+    const scoped = section >= 0 ? lines.slice(section + 1, next < 0 ? undefined : next) : products.length === 1 ? lines : [];
+    if (!scoped.length) continue;
+    for (const field of product.fields) {
+      const previous = scoped.filter(line => line.includes(":") && line.split(":")[0].replace(/\*\*/g, "").trim().toLowerCase() === field.label.toLowerCase())
+        .map(line => productionFieldValue({ label: field.label, value: line.slice(line.indexOf(":") + 1).trim() }));
+      // Conflicting historical values cannot supply an unambiguous baseline.
+      const compare = /^(Text|Font)$/i.test(field.label) ? (value: string) => value.trim() : comparableProductionText;
+      if (new Set(previous.map(compare)).size > 1) continue;
+      if (previous.some(value => compare(value) === compare(field.value))) continue;
+      const prefix = products.length > 1 ? `Product ${index + 1}: ` : "";
+      updates.push(`${prefix}${previous.length ? "" : "Specify "}${field.label}: ${field.value}`);
+    }
+    const quantities = scoped.flatMap(line => /^Quantity:\s*(\d+)\s*(?:pieces?)?\s*$/i.exec(line)?.slice(1) || []);
+    if (new Set(quantities).size === 1 && Number(quantities[0]) !== product.quantity) {
+      updates.push(`${products.length > 1 ? `Product ${index + 1}: ` : ""}Quantity: ${product.quantity} Piece${product.quantity === 1 ? "" : "s"}`);
+    }
+  }
+  const original = review.originalDescription.replace(/\s+/g, " ").trim();
+  for (const note of notes) {
+    if (/Pieces Shipped Together$/.test(note)) continue;
+    if (!original.includes(note.replace(/^Product \d+: /, "").replace(/\s+/g, " ").trim())) updates.push(note);
+  }
+  return [...new Set(updates)];
+}
+
 export function renderProductionReview(review: ProductionReview, decisions: ReviewApproval["decisions"]) {
+  return renderProductionText(review, decisions);
+}
+
+/** Legacy rendering is used only to validate already approved size-update handoffs. */
+function renderProductionText(review: ProductionReview, decisions: ReviewApproval["decisions"], legacy = false, assignmentNote = "") {
   const products = review.products.map(p => ({ ...p, fields: p.fields.map(f => ({ ...f })) }));
   const pieceCount = products.reduce((sum, p) => sum + p.quantity, 0);
   const pieces = Number.isSafeInteger(pieceCount) && pieceCount > 1 ? `${pieceCountWords(pieceCount)} Pieces` : "";
@@ -302,9 +350,11 @@ export function renderProductionReview(review: ProductionReview, decisions: Revi
       product.fields = product.fields.filter(f => f.label.toLowerCase() !== change.field.toLowerCase());
       product.fields.push({ label: change.field, value: change.value });
     } else if (change.value) {
-      notes.push(product ? `Product ${products.indexOf(product) + 1}: ${change.value}` : change.value);
+      notes.push(product && (legacy || products.length > 1) ? `Product ${products.indexOf(product) + 1}: ${change.value}` : change.value);
     }
   }
+  if (assignmentNote.trim()) notes.push(assignmentNote.trim());
+  if (!legacy) for (const product of products) product.fields = product.fields.map(field => ({ ...field, value: productionFieldValue(field) }));
   const summary = products.map(p => {
     const fields = p.fields.filter(f => /^(Size|Backboard Size|Letter Size|Light Color|Color|Backboard)$/i.test(f.label));
     return [p.quantity > 1 ? `${p.quantity}x` : "", p.title, ...fields.map(f => f.value)].filter(Boolean).join(" / ");
@@ -318,9 +368,12 @@ export function renderProductionReview(review: ProductionReview, decisions: Revi
     ...p.fields.map(f => `${f.label}: ${f.value}`),
     `Quantity: ${p.quantity} Piece${p.quantity === 1 ? "" : "s"}`,
   ].join("\n"));
+  const updates = legacy ? [] : productionTextUpdates(review, products, notes);
+  const updateLines = [...(sizeUpdate ? sizeUpdate.split("\n").slice(1) : []),
+    ...updates.filter(line => !sizeUpdate || !/^(?:Product \d+: )?(?:Specify )?(?:Size|Backboard Size|Letter Size):/.test(line))];
   const description = [
-    sizeUpdate || null,
-    notes.length ? `CHECK INFO\n${notes.join("\n")}` : null,
+    legacy ? sizeUpdate || null : updateLines.length ? `Update:\n${[...new Set(updateLines)].map(line => `- ${line}`).join("\n")}` : null,
+    notes.length ? legacy ? `CHECK INFO\n${notes.join("\n")}` : `Additional Information:\n${notes.map(note => `- ${note}`).join("\n")}` : null,
     ...blocks,
     review.accessories.length ? `Ordered accessories (quantities as ordered):\n${review.accessories.join("\n")}` : null,
     review.requestId ? `Request-ID: ${review.requestId}` : null,
@@ -328,7 +381,7 @@ export function renderProductionReview(review: ProductionReview, decisions: Revi
   return { title, description };
 }
 
-export function reviewApprovalProblems(review: ProductionReview, approval: ReviewApproval): ReviewProblem[] {
+export function reviewApprovalProblems(review: ProductionReview, approval: ReviewApproval, assignmentNote = ""): ReviewProblem[] {
   const problems: ReviewProblem[] = review.blockers.map(message => ({ code: "source_blocked", message, action: "prepare" }));
   const add = (code: string, message: string, field?: string, action: ReviewRecoveryAction = "edit") => problems.push({ code, message, field, action });
   const record = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === "object" && !Array.isArray(v));
@@ -360,10 +413,15 @@ export function reviewApprovalProblems(review: ProductionReview, approval: Revie
   }
   const updateBlock = sizeUpdateBlock(review, approval.decisions);
   if (updateBlock) {
-    const expected = renderProductionReview(review, approval.decisions);
-    if (approval.title.replace("CHECK INFO | ", "") !== expected.title.replace("CHECK INFO | ", "")
-      || !approval.description.startsWith(updateBlock + "\n\n")
-      || !approval.description.endsWith(expected.description.slice(updateBlock.length + 2))) add("size_text_mismatch", "Größen-Update, Titel und Produktionsmaße müssen übereinstimmen. Automatische Vorschau wiederherstellen.", "description");
+    const candidates = [renderReviewWithAssignment(review, approval.decisions, assignmentNote), renderProductionText(review, approval.decisions, true)];
+    const matches = candidates.some(expected => {
+      const [header, ...body] = expected.description.split("\n\n");
+      const information = /^(Additional Information:|CHECK INFO)\n/.test(body[0] || "") ? body.shift() : "";
+      return approval.title.replace("CHECK INFO | ", "") === expected.title.replace("CHECK INFO | ", "")
+        && approval.description.startsWith(header + "\n\n") && (!information || approval.description.includes(information))
+        && approval.description.endsWith(body.join("\n\n"));
+    });
+    if (!matches) add("size_text_mismatch", "Größen-Update, Titel und Produktionsmaße müssen übereinstimmen. Automatische Vorschau wiederherstellen.", "description");
   }
   if (!approval.confirmed) add("confirmation_missing", "Bitte die vollständige Vorschau bestätigen.", "confirmed");
   if (approval.title.split(review.orderName).length !== 2) add("order_reference", "Die Bestellreferenz muss genau einmal im Titel stehen.", "title");
@@ -386,20 +444,12 @@ export function reviewApprovalProblems(review: ProductionReview, approval: Revie
   return problems.filter((p, i) => problems.findIndex(other => other.message === p.message && other.field === p.field) === i);
 }
 
-export function reviewApprovalIssues(review: ProductionReview, approval: ReviewApproval): string[] {
-  return [...new Set(reviewApprovalProblems(review, approval).map(p => p.message))];
+export function reviewApprovalIssues(review: ProductionReview, approval: ReviewApproval, assignmentNote = ""): string[] {
+  return [...new Set(reviewApprovalProblems(review, approval, assignmentNote).map(p => p.message))];
 }
 
 export function renderReviewWithAssignment(review: ProductionReview, decisions: ReviewApproval["decisions"], assignmentNote: string) {
-  const text = renderProductionReview(review, decisions);
-  const note = assignmentNote.trim();
-  if (note) {
-    const blocks = text.description.split("\n\n");
-    blocks.splice(blocks[0]?.startsWith("UPDATE NEW SIZE\n") ? 1 : 0, 0, `CHECK INFO\n${note}`);
-    text.description = blocks.join("\n\n");
-    if (!text.title.includes("CHECK INFO")) text.title = text.title.replace(review.orderName + " |", review.orderName + " | CHECK INFO |");
-  }
-  return text;
+  return renderProductionText(review, decisions, false, assignmentNote);
 }
 
 /** Exact evidence comparison only. Model-generated IDs and similar wording are not identity. */

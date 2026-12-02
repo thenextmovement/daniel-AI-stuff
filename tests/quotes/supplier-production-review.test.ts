@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { defaultReviewApproval, renderProductionReview, reviewApprovalIssues, productionPriorityFromDeliveryTitles, QUENTIN_REVIEW_BOARD, PRODUCTION_LISTS, designMappingQuestions, confirmPurchasedDesigns, openImageVariants, decideImageVariants, reviewAttachmentLabel, reviewOpenStepCount, type ProductionReview, type ReviewDraft, reviewApprovalProblems, reviewDraftInputIssues, migrateReviewDraft } from "@/lib/ops/supplier-sale-review";
+import { defaultReviewApproval, renderProductionReview, renderReviewWithAssignment, reviewApprovalIssues, productionPriorityFromDeliveryTitles, QUENTIN_REVIEW_BOARD, PRODUCTION_LISTS, designMappingQuestions, confirmPurchasedDesigns, openImageVariants, decideImageVariants, reviewAttachmentLabel, reviewOpenStepCount, type ProductionReview, type ReviewDraft, reviewApprovalProblems, reviewDraftInputIssues, migrateReviewDraft } from "@/lib/ops/supplier-sale-review";
 import { analyzeProductionReview, validateReviewAnalysis } from "@/lib/ops/supplier-sale-review-ai";
 import { executeProductionHandoff, approvedDesignAttachmentName, type HandoffDependencies, type ProductionHandoff } from "@/lib/ops/supplier-sale-handoff";
 import { readSupplierSaleMail, readSupplierSaleMailPdfs } from "@/lib/ops/supplier-sale-mail";
@@ -72,7 +72,7 @@ test("one reviewed preview preserves KEY KUNDE, exact quantities and old-thread 
   const r = review(), a = approved(r);
   assert.deepEqual(reviewApprovalIssues(r, a), []);
   assert.match(a.title, /^KEY KUNDE \| #NEONT-TEST \| CHECK INFO/);
-  assert.match(a.description, /^CHECK INFO\nProduct 1: Produce the logo without the dot/);
+  assert.match(a.description, /Additional Information:\n- Produce the logo without the dot/);
   assert.doesNotMatch(a.title, /PCS/);
   assert.doesNotMatch(a.description, /Pieces Shipped Together/);
   assert.match(a.description, /Cable Position: Bottom right/);
@@ -108,7 +108,7 @@ test("piece markers sum purchased sign quantities across designs and exclude acc
     r.analysis = { summary: "", threads: [], changes: [] };
     const original = structuredClone(r), a = defaultReviewApproval(r);
     assert.equal(a.title.split(" | ")[2], `${count} PCS - ${words} Pieces`);
-    assert.ok(a.description.startsWith(`CHECK INFO\n${words} Pieces Shipped Together\n\n`));
+    assert.ok(a.description.includes(`Additional Information:\n- ${words} Pieces Shipped Together\n\n`));
     assert.equal(a.confirmed, false);
     assert.equal((a.title.match(/ PCS - /g) || []).length, 1);
     assert.equal((a.description.match(/Pieces Shipped Together/g) || []).length, 1);
@@ -122,7 +122,7 @@ test("piece markers sum purchased sign quantities across designs and exclude acc
 test("multi-piece preview reaches the existing confirmed handoff without changing quantities or priority", async () => {
   const r = review(); r.products[0].quantity = 2;
   const a = approved(r), h = harness(r);
-  assert.match(a.description, /^CHECK INFO\nTwo Pieces Shipped Together\nProduct 1: Produce the logo without the dot/);
+  assert.match(a.description, /Additional Information:\n- Two Pieces Shipped Together\n- Produce the logo without the dot/);
   assert.deepEqual(reviewApprovalIssues(r, a), []);
   await executeProductionHandoff(r, a, h.state, h.deps);
   assert.equal(h.card.name, a.title);
@@ -597,7 +597,7 @@ test("old width alone and an already ordered white-backboard note do not create 
     assert.equal(result.changes.find(c => c.kind === "conflict")?.field, "Backboard");
     assert.ok(result.changes.some(c => c.kind === "addition" && c.value === "Use a white backboard."));
     r.analysis = result;
-    assert.match(defaultReviewApproval(r).description, /CHECK INFO\nUse a white backboard/);
+    assert.match(defaultReviewApproval(r).description, /Additional Information:\n- Use a white backboard/);
     assert.match(defaultReviewApproval(r).description, /Size: 125x43cm/);
   }
   for (const size of ["124cm", "43cm", "125 x 45cm", "125cm maximum"]) {
@@ -808,7 +808,7 @@ test('size confirmation prepares one coherent update without approving productio
   assert.equal(a.attachments.old, 'keep');
   assert.deepEqual(r, original);
   assert.match(a.title, /^KEY KUNDE \| #NEONT-TEST \| UPDATE NEW SIZE \| CHECK INFO/);
-  assert.match(a.description, /^UPDATE NEW SIZE\nProduct 1: 120 x 45 cm\nProduce at the sizes stated above/);
+  assert.match(a.description, /^Update:\n- Product 1: 120 x 45 cm\n- Produce at the sizes stated above/);
   assert.match(a.description, /Disregard conflicting dimensions in the attached drawing "Drawing.pdf"/);
   assert.match(a.description, /Size: 120 x 45 cm/);
   assert.match(a.description, /Cable Position: Bottom right/);
@@ -830,10 +830,10 @@ test('size update preserves product order even when PDF dimensions occur in anot
   guardDrawingDimensions(d, ['180 cm 42.53 cm 120 cm 45.09 cm Product-Typ: neon flex'], r.products);
   const a = confirmDrawingSizeUpdate(r, approved(r), d.id);
   assert.match(a.title, /^KEY KUNDE \| #NEONT-TEST \| 2 PCS - Two Pieces \| UPDATE NEW SIZE \| CHECK INFO/);
-  assert.match(a.description, /^UPDATE NEW SIZE\n/);
-  assert.match(a.description, /\n\nCHECK INFO\nTwo Pieces Shipped Together\nProduct 1: Produce the logo without the dot/);
+  assert.match(a.description, /^Update:\n/);
+  assert.match(a.description, /\n\nAdditional Information:\n- Two Pieces Shipped Together\n- Product 1: Produce the logo without the dot/);
   assert.deepEqual(reviewApprovalIssues(r, { ...a, confirmed: true }), []);
-  assert.match(a.description, /Product 1: 120 x 45 cm\nProduct 2: 180 x 42cm/);
+  assert.match(a.description, /Product 1: 120 x 45 cm\n- Product 2: 180 x 42cm/);
   assert.doesNotMatch(a.description, /45.09|42.53/);
   assert.deepEqual(drawingSizeUpdate(r, d, a.decisions)?.sizes.map(s => s.imageTitle), ['Final design', 'Second design']);
 });
@@ -860,7 +860,7 @@ test('accepted mail size creates update; changing a decision invalidates prior P
   a.decisions['mail-size'] = { action: 'accept', note: '' };
   Object.assign(a, renderProductionReview(r, a.decisions));
   assert.ok(reviewApprovalIssues(r, { ...a, confirmed: true }).some(s => /erneut bestätigen/.test(s)));
-  assert.match(a.description, /^UPDATE NEW SIZE\nProduct 1: 130 x 50 cm/);
+  assert.match(a.description, /^Update:\n- Product 1: 130 x 50 cm/);
   assert.match(a.description, /Size: 130 x 50 cm/);
   a = confirmDrawingSizeUpdate(r, a, d.id);
   assert.deepEqual(reviewApprovalIssues(r, { ...a, confirmed: true }), []);
@@ -876,7 +876,7 @@ test('server rejects mismatched update text, changed PDF and removing its refere
   const a = { ...confirmDrawingSizeUpdate(r, approved(r), d.id), confirmed: true };
   for (const patch of [{ title: a.title.replace('UPDATE NEW SIZE | ', '') },
     { description: a.description.replace('Size: 120 x 45 cm', 'Size: 999 x 999 cm') },
-    { description: a.description.replace('UPDATE NEW SIZE', 'CHECK INFO') }]) {
+    { description: a.description.replace('Update:', 'CHECK INFO') }]) {
     assert.ok(reviewApprovalIssues(r, { ...a, ...patch }).some(s => /müssen übereinstimmen/.test(s)));
   }
   assert.ok(reviewApprovalIssues(r, { ...a, attachments: { old: 'remove' } }).some(s => /Zeichnung behalten/.test(s)));
@@ -1179,4 +1179,88 @@ test("linked human mail decision is valid even when the analysis already classif
   r.analysis.changes[1].requiresThreadId = "old-offer";
   a.decisions["thread:old-offer"] = { action: "accept", note: "" };
   assert.deepEqual(reviewApprovalIssues(r, a), []);
+});
+
+
+test("supplier text uses Update then Additional Information, retains sidedness and translates purchased fields", () => {
+  const r = review();
+  r.originalTitle = "UPDATE 3D DOUBLE Sided Lightbox | Test";
+  r.originalDescription = "UPDATE 3D DOUBLE Sided Lightbox\n\nSize: 70x55cm\nColor: As logo\nOutdoor";
+  r.products[0] = { ...r.products[0], title: "Lightbox", fields: [
+    { label: "Size", value: "70 × 55 cm" }, { label: "Backboard", value: "Cut to shape" },
+    { label: "Mounting", value: "Seitliche Wandmontage als Ausleger" },
+    { label: "Color", value: "Red + Grün" }, { label: "Use", value: "Außenbereich IP67" },
+    { label: "Text", value: "Grüne Grüße" }, { label: "Cable Length", value: "3 m" },
+  ] };
+  r.sources = [{ ...r.sources[0], text: r.originalTitle + "\n" + r.originalDescription }];
+  r.analysis = validateReviewAnalysis({ summary: "Kartenhinweise prüfen", changes: [], threads: [] }, r.sources, r.products);
+  const a = defaultReviewApproval(r);
+  const side = r.analysis.changes.find(c => /DOUBLE Sided/.test(c.value))!;
+  assert.ok(side, "inline UPDATE construction must survive even if the model omits it");
+  assert.equal(side.kind, "conflict");
+  assert.equal(a.decisions[side.id], undefined, "a card-only instruction still needs the human decision");
+  a.decisions[side.id] = { action: "accept", note: "" };
+  const text = renderProductionReview(r, a.decisions);
+  const [updates, info] = text.description.split("\n\n");
+  assert.match(updates, /^Update:\n-/);
+  assert.doesNotMatch(updates, /70|Size:/, "same dimensions must not be called a size update");
+  assert.match(info, /^Additional Information:\n- 3D DOUBLE Sided Lightbox/);
+  assert.match(text.description, /Color: Red \+ Green/);
+  assert.match(text.description, /Use: Outdoor IP67/);
+  assert.match(text.description, /Mounting: Side-wall projecting mount/);
+  assert.match(text.description, /Text: Grüne Grüße/);
+  assert.match(text.description, /Cable Length: 3 m/);
+  assert.match(text.description, /Quantity: 1 Piece/);
+  assert.match(text.description, /4x Adhesive mounting set/);
+  assert.match(text.description, /Request-ID: request-test/);
+  assert.doesNotMatch(text.description, /Außenbereich|Seitliche|Red \+ Grün/);
+});
+
+test("unchanged card has no Update; rejected changes and unresolved questions never become instructions", () => {
+  const r = review();
+  r.originalDescription = "Size: 120 × 45 cm\nCable Position: Top right\nAdditional Information:\nProduce the logo without the dot.";
+  const a = defaultReviewApproval(r);
+  a.decisions.cable = { action: "reject", note: "" };
+  r.analysis.changes.push({ id: "question", kind: "conflict", productId: null, field: "Additional Information", value: "Do not manufacture this invented value", reason: "Question", questionOnly: true, evidence: [] });
+  a.decisions.question = { action: "accept", note: "" };
+  const text = renderProductionReview(r, a.decisions);
+  assert.match(text.description, /^Additional Information:\n- Produce the logo without the dot/);
+  assert.doesNotMatch(text.description, /Update:|Bottom right|invented value/);
+});
+
+test("size update and assignment note share the new sections without weakening size validation", () => {
+  const { r, d } = sizeUpdateFixture();
+  const a = { ...confirmDrawingSizeUpdate(r, approved(r), d.id), confirmed: true };
+  Object.assign(a, renderReviewWithAssignment(r, a.decisions, "Pack the mounting template separately."));
+  assert.equal((a.description.match(/Additional Information:/g) || []).length, 1);
+  assert.match(a.description, /Additional Information:[\s\S]*Pack the mounting template separately/);
+  assert.deepEqual(reviewApprovalIssues(r, a, "Pack the mounting template separately."), []);
+  assert.ok(reviewApprovalProblems(r, { ...a, description: a.description.replaceAll("120 x 45 cm", "999 x 999 cm") }, "Pack the mounting template separately.").some(p => p.code === "size_text_mismatch"));
+});
+
+test("legacy approved size text remains valid for resuming the same handoff", () => {
+  const { r, d } = sizeUpdateFixture();
+  const a = { ...confirmDrawingSizeUpdate(r, approved(r), d.id), confirmed: true };
+  a.description = 'UPDATE NEW SIZE\nProduct 1: 120 x 45 cm\nProduce at the sizes stated above.\nDisregard conflicting dimensions in the attached drawing "Drawing.pdf". Other specifications remain unchanged.\n\nCHECK INFO\nProduct 1: Produce the logo without the dot.\n\nLED Neon Sign\nSize: 120 x 45 cm\nCable Position: Bottom right\nQuantity: 1 Piece\n\nOrdered accessories (quantities as ordered):\n4x Adhesive mounting set\n1x Additional 2 m cable length\n\nRequest-ID: request-test';
+  assert.deepEqual(reviewApprovalIssues(r, a), []);
+});
+
+test("card changes after preparation block all supplier effects", async () => {
+  const r = review(), a = approved(r), h = harness(r);
+  h.card.desc = "UPDATE 3D DOUBLE Sided Lightbox\nSize: 70x55cm";
+  await assert.rejects(executeProductionHandoff(r, a, h.state, h.deps), /zwischenzeitlich bearbeitet/);
+  assert.equal(h.state.status, "partial");
+  assert.match(h.state.error || "", /zwischenzeitlich bearbeitet/);
+  assert.ok(h.calls.every(call => call === "save:partial"));
+});
+
+
+test("manual additional information is an update only when absent from the source card", () => {
+  const r = review();
+  r.analysis.changes = [];
+  r.originalDescription = "Size: 120 x 45 cm\nCable Position: Top right";
+  const note = "Pack the mounting template separately.";
+  assert.match(renderReviewWithAssignment(r, {}, note).description, /^Update:\n- Pack the mounting template separately\./);
+  r.originalDescription += "\nAdditional Information:\n" + note;
+  assert.match(renderReviewWithAssignment(r, {}, note).description, /^Additional Information:\n- Pack the mounting template separately\./);
 });

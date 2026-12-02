@@ -297,7 +297,7 @@ function preserveCardInstructions(analysis: ReviewAnalysis, sources: ReviewSourc
   const notes: typeof lines = [];
   let inNotes = false;
   for (const line of lines) {
-    const heading = /^(CHECK INFO|UPDATE|Additional Information|Customer notes checked)(\s*:|\s*$)/i.exec(line.text);
+    const heading = /^(CHECK INFO|UPDATE|Additional Information|Customer notes checked)(?:\s*:|\s+|$)/i.exec(line.text);
     if (heading) {
       inNotes = true;
       const text = line.text.slice(heading[0].length).trim();
@@ -307,7 +307,8 @@ function preserveCardInstructions(analysis: ReviewAnalysis, sources: ReviewSourc
     if (/^(Product \d|LED Neon|3D Sign|Size:|Backboard|Light Color:|Color:|Quantity:|Request-ID:|Indoor\/Outdoor:|---|Original Nachricht|AI Message)/i.test(line.text)) inNotes = false;
     if (line.text && (inNotes || /^\*\*[^:]+\*\*$/.test(line.original)) && !/^(LED|3D) .*\|/.test(line.text)) notes.push(line);
   }
-  const remaining = notes.filter(line => {
+  const remaining = notes.filter((line, index) => {
+    if (notes.findIndex(other => normalize(other.text) === normalize(line.text)) !== index) return false;
     if (covered(line.text)) return false;
     if (!orderedWhiteBackboardNote(line.text, products)) return true;
     analysis.changes.push({ id: `ordered-card-note-${analysis.changes.length}`, kind: "addition", productId: null,
@@ -419,6 +420,7 @@ export async function analyzeProductionReview(input: {
         "CHECK INFO, UPDATE und Additional Information auch in Markdown vollständig erhalten. Gültige Sonderanweisungen als addition, überholte als obsolete. Spezifische Kabelposition, RAL-Farbe, Logo-Schreibweise und aktuelle EPS-/Montagehinweise beachten. Mehrere Hinweise zum selben Sachverhalt zusammenfassen.",
         "field/value Englisch, summary/reason Deutsch. Zusätzliche Anweisungen in Additional Information. productId nur aus products, null nur auftragsweit. Bestehende Feldnamen nutzen; Kabelausgang ist Cable Position. Produktmaße, Buchstaben-/Rückplattenmaße, Oberflächen-/Lichtfarbe nicht verwechseln.",
         "Bei Widerspruch kind=conflict und value nur der konkrete alternative Wert. Wenn nur eine offene Frage oder ein ungelesener Mailanhang vorliegt: questionOnly=true, value leer, field=Additional Information; Klärung im reason. Niemals eine Frage als Size oder Color eintragen. Bestätigte Ergänzungen questionOnly=false.",
+        "Produktionshinweise in value kurz und konkret formulieren: kurze Stichpunkte statt erklärender Absätze. Sämtliche technischen Angaben, Einschränkungen, exakten Logotexte und Sonderwünsche erhalten; keine unbelegte Zusammenfassung. Updates und Abschnittsüberschriften rendert die Anwendung, nicht in value wiederholen.",
         "Jeder value muss auf Englisch sein. Nur wörtliche Logotexte dürfen deutsch bleiben. Beschreibe ausschließlich die im zugehörigen Beleg enthaltene Anweisung; niemals weiteres Zubehör oder Leistungen hinzufügen. Keine Markdown-Überschriften in value.",
         "evidence enthält ausschließlich passende Snippet-IDs, keine selbst geschriebenen Zitate. Jeder Mailbeleg muss mindestens eine source in einem von dir als related eingeordneten Thread haben. Gleichlautende Lieferschein- oder Textwünsche aus unrelated/uncertain Threads anderer Bestellungen sind KEINE zusätzlichen Belege. Konflikte nach Möglichkeit mit beiden Seiten belegen. Zahlen in value müssen in diesen Belegen stehen. Keine Datei-/Listenentscheidung und keine Freigabe erfinden.",
       ].join("\n"),
