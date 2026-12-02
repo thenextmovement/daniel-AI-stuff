@@ -459,7 +459,7 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
                 <details className="mt-3"><summary className="cursor-pointer text-xs font-medium">Bestellvergleich und Empfehlung im Detail</summary>
                 <p className="mt-3 text-xs font-semibold">Bestellt – Zuordnung wie beim gekauften Design</p>
                 {recommendation.orderedProducts.map(product => <div key={product.id} className="mt-2 rounded border border-amber-200 bg-white p-2 text-xs"><p className="break-words font-medium">{product.label} · {product.imageTitle}</p>{product.fields.map((field, i) => <p key={i} className="mt-1"><span className="font-medium">{field.label}:</span> {field.value}</p>)}</div>)}
-                {sizeUpdate ? <div className="mt-3 rounded border border-amber-200 bg-white p-2 text-xs">
+                {sizeUpdate ? <div tabIndex={-1} data-review-field={`decisions.${sizeUpdate.id}`} className="mt-3 rounded border border-amber-200 bg-white p-2 text-xs">
                   <p className="font-semibold">Gültige Produktionsmaße bestätigen</p>
                   <p className="mt-1">Aus der Bestellung und den ausdrücklich übernommenen Änderungen. Die Reihenfolge der PDF-Maße ändert die Produktzuordnung nicht.</p>
                   {sizeUpdate.sizes.map(s => <p key={s.productId + s.label} className="mt-2"><strong>{s.productLabel} · {s.imageTitle}</strong><br />{s.label}: {s.value}</p>)}

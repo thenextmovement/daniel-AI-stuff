@@ -976,6 +976,34 @@ async function main() {
   assert(await panel.getByText("Mehrere Zeichnungen kommen infrage. Welche gehört zur gekauften Ausführung?", { exact: true }).isVisible(), "Mehrere Zeichnungen werden stillschweigend eindeutig zugeordnet");
   assert(JSON.stringify(reviewDraft) === beforeAmbiguous && reviewPosts.length === 0, "Zeichnungskandidaten verändern die gespeicherte Auswahl");
   prepared.documents = originalDocuments;
+  // A removed reference drawing must be reachable for explicit size reconfirmation.
+  prepared.id += "-drawing-navigation";
+  prepared.analysis = { summary: "Zeichnungsnavigation prüfen", threads: [], changes: [] };
+  prepared.attachments = [{ id: "drawing-probe", name: "drawing.pdf", url: "https://example.test/drawing.pdf", mimeType: "application/pdf", previewUrl: null, decision: "undecided", reason: "Zeichnung prüfen", removable: true }];
+  prepared.documents = [{ id: "drawing-probe-doc", name: "drawing.pdf", origin: "trello", href: "https://example.test/drawing.pdf", attachmentId: "drawing-probe", status: "read", sha256: "a".repeat(64), pages: 1, summary: "Größen abgleichen", role: "drawing", recommendation: "manual", findings: ["Maßangaben im PDF: 60 cm. Bestellt: 80 cm. Keine Rundung oder neue Produktzuordnung übernommen."], evidence: [{ page: 1, quote: "60 cm" }], recipient: [], addressMatch: false }];
+  reviewDraft = null; reviewHandoff = null; reviewPosts.length = 0;
+  await reviewPage.reload();
+  await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
+  await panel.getByText(/^Gespeichert /).waitFor();
+  await panel.getByText("Bestellvergleich und Empfehlung im Detail", { exact: true }).click();
+  await panel.getByRole("button", { name: "Maße bestätigen und Update vorbereiten", exact: true }).click();
+  await panel.getByText(/^Gespeichert /).waitFor();
+  await panel.getByText(/^Weitere Dateien und Verlauf/).click();
+  await panel.getByText("Alle 1 Dateien einzeln ansehen und entscheiden", { exact: true }).click();
+  await panel.locator('[data-review-field="attachments.drawing-probe"]').selectOption("remove");
+  await panel.getByText(/^Gespeichert /).waitFor();
+  await panel.getByText("Bestellvergleich und Empfehlung im Detail", { exact: true }).click();
+  const beforeProbe = JSON.stringify(reviewDraft);
+  await panel.getByRole("button", { name: "Nächsten offenen Punkt ansehen", exact: true }).click();
+  const reconfirmation = panel.locator('[data-review-field="decisions.drawing-size:drawing-probe-doc"]');
+  await reviewPage.waitForFunction(() => document.activeElement?.getAttribute("data-review-field") === "decisions.drawing-size:drawing-probe-doc");
+  assert(await reconfirmation.isVisible(), "Sprungziel zur erneuten Größenbestätigung bleibt verborgen");
+  assert(JSON.stringify(reviewDraft) === beforeProbe && reviewPosts.length === 0, "Navigation verändert den Entwurf oder startet Produktion");
+  assert(!await release.isEnabled(), "Entfernte Referenzzeichnung umgeht die Freigabesicherung");
+  await reconfirmation.getByRole("button", { name: "Produktionsmaße bestätigt", exact: true }).click();
+  await panel.getByText(/^Gespeichert /).waitFor();
+  assert(reviewDraft.approval.attachments["drawing-probe"] === "keep", "Erneute Größenbestätigung behält die Referenzzeichnung nicht");
+  assert(reviewDraft.approval.confirmed === false && reviewPosts.length === 0, "Größenbestätigung gibt Produktion frei");
   await reviewPage.close();
 
   console.log(JSON.stringify({ ok: true, baseUrl: target, posts: posts.map((entry) => entry.body?.action || entry.method), dialogs: dialogs.length, mobileLayout, consoleErrors }, null, 2));

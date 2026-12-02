@@ -110,3 +110,27 @@ Kopie und synthetisches Beispiel), einschließlich Sprung zum ausgeklappten offe
 Hinweis ohne Entwurfsänderung. Produktnummern, Originalbelege, 21 Dateizugriffe,
 Speichern/Neuladen und Konflikt-/Freigabesicherungen bleiben geprüft. Build und
 TypeScript bestanden; Desktop/Mobil angesehen. Noch nicht veröffentlicht.
+
+## Zeichnungsnavigation – minimale Korrektur vom 02.12.2026
+
+Die Abschlussprüfung zeigte einen konkreten Sonderfall: Nach bestätigten Maßen
+wurde die Referenzzeichnung einzeln abgewählt. Die bestehende Freigabeprüfung
+verlangte korrekt die erneute Bestätigung, aber deren Sprungziel fehlte im DOM.
+Der vorhandene Bestätigungsbereich trägt jetzt die bestehende Prüfpunkt-ID und
+ist programmatisch fokussierbar. Der gemeinsame Navigationspfad klappt damit
+auch diesen Bereich auf und setzt den Fokus. Entscheidungs- und Speicherlogik
+bleiben unverändert; die Bestätigung bleibt eine gesonderte bewusste Aktion.
+
+Der bestehende UI-Smoke deckt den Sonderfall ab: bestätigen, Referenz abwählen,
+Details schließen, zum offenen Punkt springen, Fokus und unveränderten Entwurf
+prüfen, danach ausdrücklich erneut bestätigen. Die Freigabesicherung muss vor
+der Bestätigung halten; Navigation und Bestätigung lösen keine Provideraktion aus.
+Der Rückweg ist ein gezieltes Zurücknehmen dieser UI-Korrektur ohne Datenmigration.
+
+Abschlussnachweis: beide vollständigen UI-Läufe (synthetisch und komplexe lokale
+Kopie) einschließlich der neuen Fokus-/Erhalt-/Bestätigungsprüfung bestanden,
+keine Browserfehler und kein horizontaler Überlauf bei 390 px. Vollständige
+Quote-Suite: 1.990 bestanden, zwei bestehende Skips, keine Fehler (1.992 gesamt;
+lokal TAP-Reporter). Produktions-Build, TypeScript und Diff-Prüfung bestanden.
+Keine echten Entwurfs-, Nachrichten- oder Produktionsaktionen. Veröffentlichung
+und anschließender Live-Nachweis stehen weiter aus.
