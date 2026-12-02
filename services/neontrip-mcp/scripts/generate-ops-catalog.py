@@ -16,6 +16,7 @@ excluded={
  'voice-copilot/realtime-session':'WebRTC/SDP audio transport requires a connected microphone client.',
  'voice-copilot/transcription-session':'WebRTC/SDP audio transport and ephemeral credentials; use transcript/session tools for records.',
  'voice-phone':'Physical phone enrollment and browser device cookies; no server-side device impersonation.',
+ 'voice-phone/store-visits':'Personal enrolled phone identity required to record an in-store consultation; use the authenticated Telefonzentrale UI. No MCP staff impersonation.',
  'voice-phone/token':'Short-lived browser phone credential, not a business record.',
  'voice-phone/calls':'Personal phone device session required; use customer-records/calls for call records.',
  'voice-phone/commission':'Personal Fabienne device required; no MCP access to another employees commission.',
