@@ -593,7 +593,7 @@ export function PhoneCentral(props: Props) {
                 </>
               ) : null}
               {briefCustomerId && briefRequestId && <LeadPlanner compact={props.workspace === "prepare" && !!selected?.requestId} key={briefCustomerId+":"+briefRequestId} customerId={briefCustomerId} requestId={briefRequestId} revision={callHistoryRevision} callStartedAt={leadCallStart?.customerId===briefCustomerId&&leadCallStart.requestId===briefRequestId?leadCallStart.startedAt:null} onRecorded={()=>setLeadCallStart(null)} onSaved={refreshCallHistory} onLeadChange={setHeaderLead}/>}
-              {props.workspace === "prepare" && selected?.requestId && <CallNotes revision={callHistoryRevision} key={selected.requestId} requestId={selected.requestId} target={selectedNoteCall} onSaved={refreshCallHistory}/>}
+              {props.workspace === "prepare" && selected?.requestId && <CallNotes customerId={briefCustomerId||undefined} staffId={phoneIdentity?.profile?.id} revision={callHistoryRevision} key={selected.requestId} requestId={selected.requestId} target={selectedNoteCall} onSaved={refreshCallHistory}/>}
               {props.children}
             </section>
             <aside className={styles.context} aria-label="Kundenübersicht">

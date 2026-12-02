@@ -124,6 +124,7 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
     <details className={styles.plannerDisclosure}><summary>Beispiel-Provision berechnen<ChevronDown size={17} aria-hidden="true"/></summary><CommissionPlanner/></details>
     <details className={styles.rules}><summary>So wird die Provision berechnet<ChevronDown size={17} aria-hidden="true"/></summary><div>
      <p>Dezember 2026 ist der Testmonat. Es zählen Fabiennes bestätigte ausgehende Gespräche ab 1. Dezember: mindestens 60 Sekunden und eine Unterschrift innerhalb von 30 Tagen danach.</p>
+     <p>Erfasste Ladenberatungen durch Fabienne zählen ebenfalls: Unterschrift innerhalb von 30 Tagen nach dem Besuch. Der Besuch wird mit Datum und Uhrzeit beim Vorgang gespeichert.</p>
      <p>Einmalige Ausnahme: Rahims manuell bestätigte Anrufnotizen vom 01.–02.12.2026 zählen ohne gemessene Mindestdauer. Die Anrufquote zählt auch Wählversuche; diese allein begründen keine Provision.</p>
      <p>Ab 60.000 € Schildumsatz kommen 1 % auf Zubehör und Versand hinzu. Ein Abschluss wird einmal gezählt. Spätere Anrufe anderer Mitarbeiter ändern Fabiennes Zuordnung nicht.</p>
     </div></details>
