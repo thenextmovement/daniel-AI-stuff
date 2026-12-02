@@ -16,7 +16,7 @@ assert.ok(await page.getByRole("dialog").evaluate(el=>el.scrollWidth<=el.clientW
 assert.equal(await page.locator("tbody tr").count(),0);
 assert.equal(await page.getByText("35 von 50 Anfragen angerufen",{exact:true}).count(),1);
 assert.equal(await page.getByRole("progressbar",{name:"Anrufquote",exact:true}).getAttribute("aria-valuenow"),"70");
-assert.equal(await page.getByText("17 davon manuell bestätigt · Ausnahme vom 01.12.2026",{exact:true}).count(),1);
+assert.equal(await page.getByText("17 davon manuell bestätigt · Ausnahme vom 01.–02.12.2026",{exact:true}).count(),1);
 assert.equal(await page.getByRole("region",{name:"Nächste Provisionsstufe",exact:true}).getByText("110.000,00 €",{exact:true}).count(),1);
 
 assert.equal(await page.getByText("Beispiel-Provision berechnen",{exact:true}).evaluate(el=>el.parentElement.open),false);

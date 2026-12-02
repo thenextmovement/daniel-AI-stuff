@@ -112,7 +112,7 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
      <div className={styles.progress} role="progressbar" aria-label="Anrufquote" aria-valuenow={data.callCoverage.percent} aria-valuemin={0} aria-valuemax={100}><span style={{width:data.callCoverage.percent+"%"}}/></div>
      <p>Neue Anfragen dieses Monats, von Fabienne angerufen. Jede Anfrage zählt einmal, auch bei mehreren Versuchen.</p>
      <p><b>{data.callCoverage.allCalledRequests} Anfragen insgesamt diesen Monat angerufen</b> · einschließlich älterer Vorgänge.</p>
-     {data.callCoverage.manuallyConfirmedRequests>0&&<p className={styles.manualConfirmation}>{data.callCoverage.manuallyConfirmedRequests} davon manuell bestätigt · Ausnahme vom 01.12.2026</p>}
+     {data.callCoverage.manuallyConfirmedRequests>0&&<p className={styles.manualConfirmation}>{data.callCoverage.manuallyConfirmedRequests} davon manuell bestätigt · Ausnahme vom 01.–02.12.2026</p>}
     </section>
     <dl className={styles.metrics}>
      <div><dt>Schildumsatz netto</dt><dd>{money(data.signNetCents)}</dd></div>
@@ -123,7 +123,7 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
     <details className={styles.plannerDisclosure}><summary>Beispiel-Provision berechnen<ChevronDown size={17} aria-hidden="true"/></summary><CommissionPlanner/></details>
     <details className={styles.rules}><summary>So wird die Provision berechnet<ChevronDown size={17} aria-hidden="true"/></summary><div>
      <p>Dezember 2026 ist der Testmonat. Es zählen Fabiennes bestätigte ausgehende Gespräche ab 1. Dezember: mindestens 60 Sekunden und eine Unterschrift innerhalb von 30 Tagen danach.</p>
-     <p>Einmalige Ausnahme: Rahims manuell bestätigte Anrufnotizen vom 01.12.2026 zählen ohne gemessene Mindestdauer. Die Anrufquote zählt auch Wählversuche; diese allein begründen keine Provision.</p>
+     <p>Einmalige Ausnahme: Rahims manuell bestätigte Anrufnotizen vom 01.–02.12.2026 zählen ohne gemessene Mindestdauer. Die Anrufquote zählt auch Wählversuche; diese allein begründen keine Provision.</p>
      <p>Ab 60.000 € Schildumsatz kommen 1 % auf Zubehör und Versand hinzu. Ein Abschluss wird einmal gezählt. Spätere Anrufe anderer Mitarbeiter ändern Fabiennes Zuordnung nicht.</p>
     </div></details>
    </>}
