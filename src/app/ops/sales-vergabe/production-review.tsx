@@ -349,9 +349,10 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
       {handoff?.status === "synced" ? <p role="status" className="mt-4 flex items-center gap-2 rounded-lg bg-emerald-50 p-3 text-emerald-900"><CheckCircle2 className="h-5 w-5" />Übergabe bestätigt: Karteninhalt, Dateien, Cover und Position wurden zurückgelesen.</p> : null}
       {handoff?.status === "pending" ? <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm">Freigabe läuft oder ihr Ergebnis ist noch unklar. Nicht erneut auslösen. Den Stand neu laden.</p> : null}
       {review && approval ? (<>
-        <fieldset disabled={locked} tabIndex={-1} data-review-field="coverProductId" className="mt-4 rounded-lg border border-stone-200 bg-white p-4">
+        <div className="mt-5 grid items-start gap-4 lg:grid-cols-2" data-testid="review-comparison">
+        <fieldset disabled={locked} tabIndex={-1} data-review-field="coverProductId" className="min-w-0 rounded-xl border border-stone-200 bg-white p-4">
           <legend className="px-1 text-sm font-semibold">Das wurde bestellt</legend>
-          <div className="grid gap-4 sm:grid-cols-2">{review.products.map((product, index) => <div key={product.id} className="flex min-w-0 items-start gap-4">
+          <div className="grid gap-5">{review.products.map((product, index) => <div key={product.id} className="flex min-w-0 items-start gap-4">
             <a href={safeLink(product.imageUrl)} target="_blank" rel="noreferrer" className="shrink-0" aria-label={`Gekauftes Design ${index + 1} öffnen: ${product.imageTitle}`}><img src={product.imageUrl} alt={product.imageTitle} className="h-28 w-28 rounded bg-stone-50 object-contain" /></a>
             <div className="min-w-0"><p className="mb-1 text-xs font-medium text-stone-600">Produkt {index + 1}</p><p className="text-sm font-semibold">{product.quantity} × {product.orderTitle || product.imageTitle || product.title}</p>
               <dl className="mt-2 space-y-1 text-sm">{product.fields.filter(f => /^(Size|Backboard Size|Letter Size|Light Color|Color|Backboard|Use|Indoor\/Outdoor)$/i.test(f.label)).map((field, i) => <div key={i}><dt className="inline text-stone-500">{({ Size: "Maße", Use: "Einsatz", Backboard: "Rückplatte", "Indoor/Outdoor": "Einsatz", "Light Color": "Lichtfarbe", Color: "Farbe", "Backboard Size": "Rückplattengröße", "Letter Size": "Buchstabengröße" } as Record<string, string>)[field.label] || field.label}: </dt><dd className="inline font-medium">{field.value}</dd></div>)}</dl>
@@ -360,118 +361,7 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
           </div>)}</div>
           <p className="mt-3 border-t border-stone-100 pt-3 text-xs text-stone-500">Grundlage: angenommene Bestellung und gekauftes Design. Abweichende Karten- oder Mailangaben werden separat geprüft.</p>
         </fieldset>
-        {openContentQuestions.length || drawingHints.length || approval.operatorNote.trim() ? <section aria-label="Prüfhinweise im Überblick" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
-          <h4 className="font-semibold">Prüfhinweise im Überblick</h4>
-          <p className="mt-1 text-xs text-stone-600">Vorhandene Hinweise und interne Notizen. Du prüfst die Belege und entscheidest; das Lesen bestätigt nichts.</p>
-          {openContentQuestions.length ? <ul className="mt-3 space-y-2">{openContentQuestions.map(change => <li key={change.id}>
-            <p className="whitespace-pre-wrap break-words">{change.reason}</p>
-            <button type="button" className="mt-1 underline" onClick={() => focusField(`decisions.${change.id}`)}>Rückfrage und Belege ansehen</button>
-          </li>)}</ul> : null}
-          {drawingHints.map(document => <div key={document.id} className="mt-3">
-            <p className="font-medium">Hinweise zur Zeichnung · {document.name}</p>
-            <ul className="mt-1 list-disc space-y-1 pl-5">{document.findings.map((finding, i) => <li key={i} className="whitespace-pre-wrap break-words">{finding}</li>)}</ul>
-            <button type="button" className="mt-2 underline" onClick={() => focusField(`drawing.${document.id}`)}>Zeichnung und Belege ansehen</button>
-          </div>)}
-          {approval.operatorNote.trim() ? <div className="mt-3 border-t border-amber-200 pt-3">
-            <p className="font-medium">Interne Prüfnote</p>
-            <p data-testid="review-note-readable" className="mt-1 whitespace-pre-wrap break-words">{approval.operatorNote}</p>
-            <button type="button" className="mt-2 underline" onClick={() => focusField("operatorNote")}>Prüfnote bearbeiten</button>
-          </div> : null}
-        </section> : null}
-        <div className="mt-4 grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)]">
-          <div className="min-w-0 space-y-4">
-            <div className="rounded-lg border border-stone-200 bg-white p-3 text-sm">
-              <p role="status" className="font-semibold">{statusTitle}</p>
-              {blockReason ? <p className="mt-2 text-sm text-amber-900">{blockReason}</p> : null}
-              {nextField && !locked && !preparationBlocked && !needsRefresh && !saveError ? <div className="mt-3 border-t border-stone-200 pt-3">
-                <p className="text-xs font-medium text-stone-500">Als Nächstes</p>
-                <p className="mt-1 font-medium text-stone-950">{nextPrompt}</p>
-                {nextFile ? <p className="mt-1 break-words text-xs text-stone-600">{reviewAttachmentLabel(review, nextFile)}</p> : null}
-                <button type="button" className="mt-3 rounded-lg bg-stone-950 px-3 py-2 text-sm font-medium text-white" onClick={() => focusField(nextDrawing ? `drawing.${nextDrawing.id}` : nextField)}>Nächsten offenen Punkt ansehen</button>
-                <p className="mt-2 text-xs text-stone-500">Öffnet die passende Stelle. Du entscheidest dort selbst.</p>
-              </div> : null}
-              <p className="mt-3 text-xs text-stone-600">Du entscheidest, was für die Produktion gilt. Eine Begründung ist optional.</p>
-              <p className="mt-2 text-xs text-stone-600" aria-live="polite">{frozenDraft ? "Freigegebener Entwurf gespeichert" : saveError ? "Nicht gespeichert – deine Auswahl bleibt geöffnet" : dirty || saveState === "saving" ? "Auswahl wird gespeichert …" : savedAt ? `Gespeichert ${new Date(savedAt).toLocaleTimeString("de-DE")}` : "Entwurf wird gesichert …"}</p>
-              {previousChoices.length ? <details className="mt-2 text-xs"><summary className="cursor-pointer font-medium">Bisherige Entscheidungen zum Abgleichen ({previousChoices.length})</summary>{previousChoices.map((choice, i) => <p key={i} className="mt-2"><strong>{choice.label}</strong><br />{choice.value}</p>)}</details> : null}
-              {frozenDraft && handoff?.status === "partial" ? <p className="mt-2 text-xs">Die gespeicherte Übergabe wird fortgesetzt. Für inhaltliche Änderungen zuerst neu vorbereiten.</p> : null}
-              <details className="mt-2 text-xs text-stone-600"><summary className="cursor-pointer">Zusammenfassung der automatischen Prüfung</summary><p className="mt-2">{review.analysis.summary}</p></details>
-              <p className="mt-2 text-xs text-stone-500">{review.mailCount} E-Mail-Volltexte · vorbereitet {new Date(review.preparedAt).toLocaleString("de-DE")}</p>
-              <a href={safeLink(review.cardUrl)} target="_blank" rel="noreferrer" className="mt-2 inline-block text-violet-800 underline">Produktionskarte bei Quentin öffnen</a>
-            </div>
-            {designQuestions.length ? <div className={`rounded-lg border p-3 text-sm ${designsConfirmed ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
-              <h4 className="font-semibold">Produkttexte mit den gekauften Designs abgleichen</h4>
-              <p className="mt-2">Produktnummer, Größe und gekauftes Bild stehen oben. Die Mail-Reihenfolge ändert diese Zuordnung nicht. Bestätige die Designs, wenn sie dem Kundenwunsch entsprechen.</p>
-              <details open={!designsConfirmed} className="mt-2 text-xs text-stone-600"><summary className="cursor-pointer">{designsConfirmed ? "Erledigte KI-Rückfrage ansehen" : "KI-Rückfrage"}</summary>{designQuestions.map(c => <p key={c.id} tabIndex={-1} data-review-field={`decisions.${c.id}`} className="mt-2">{c.reason}</p>)}</details>
-              <button type="button" disabled={locked} aria-pressed={designsConfirmed} className={`${buttonClass} mt-3`} onClick={() => update(confirmPurchasedDesigns(review, approval))}>{designsConfirmed ? designQuestions.every(c => approval.decisions[c.id]?.note.startsWith("Gekaufte Designs visuell geprüft:")) ? "Gekaufte Designs bestätigt" : "Zuordnung selbst geprüft" : "Nach gekauften Designs produzieren"}</button>
-              <button type="button" disabled={locked} className={`${buttonClass} mt-3 ml-2`} onClick={() => {
-                const decisions = { ...approval.decisions, ...Object.fromEntries(designQuestions.map(c => [c.id, { action: "reject" as const, note: "" }])) };
-                update({ decisions, ...(!edited ? rendered(review, decisions) : {}) });
-              }}>KI-Rückfrage selbst geprüft – erledigt</button>
-              <details className="mt-3"><summary className="cursor-pointer text-xs font-medium">Optional: Zuordnung erläutern oder Text anpassen</summary>
-                {designQuestions.map(c => <label key={c.id} className="mt-2 block text-xs">{c.reason}<input disabled={locked} aria-label={`Klärung: ${c.reason}`} data-review-field={`decisions.${c.id}.note`} placeholder="Geprüftes Ergebnis; nötige Textänderung in der Vorschau übernehmen" value={approval.decisions[c.id]?.note || ""} onChange={e => decide(c.id, "reject", e.target.value)} className={`${fieldClass} mt-1`} />{fieldFeedback(`decisions.${c.id}.note`, approval.decisions[c.id]?.note.length || 0, 2000)}</label>)}
-              </details>
-            </div> : null}
-            {previousCardNotes.length ? <section aria-label="Bisherige Kartenhinweise" className="rounded-lg border border-stone-200 bg-white p-4 text-sm">
-              <h4 className="font-semibold">Gibt es zusätzliche Absprachen für diesen Auftrag?</h4>
-              <p className="mt-2 text-stone-600">Hier stehen bisherige Angaben aus der Karte. Entscheide, was zusätzlich zur Bestellung für die Produktion gelten soll. Die Originalbelege bleiben erreichbar.</p>
-              <p className="mt-2 font-medium">{openPreviousCardNotes.length ? `${openPreviousCardNotes.length} Textabschnitte noch zu prüfen` : "Alle Kartenhinweise entschieden"}</p>
-              <details className="mt-3"><summary className="cursor-pointer text-sm font-medium underline">Hinweise lesen und einzeln entscheiden</summary>
-                {previousCardNotes.map((change, index) => <div key={change.id} tabIndex={-1} data-review-field={`decisions.${change.id}`} className="mt-3 border-t border-stone-200 pt-3">
-                  <p className="font-medium">Abschnitt {index + 1}{approval.decisions[change.id] ? ` · ${approval.decisions[change.id].action === "accept" ? "übernommen" : "nicht übernommen"}` : " · offen"}</p>
-                  <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed">{change.value}</p>
-                  <details className="mt-2"><summary className="cursor-pointer text-xs font-medium">Belege ansehen</summary>
-                    {change.evidence.map((e, i) => { const source = review.sources.find(s => s.id === e.sourceId); return <div key={i} className="mt-2 border-l-2 border-amber-300 pl-2 text-xs"><p className="font-semibold">{source?.label} {source?.at ? new Date(source.at).toLocaleDateString("de-DE") : ""}</p><p className="whitespace-pre-wrap">{e.quote}</p>{source?.href ? <a href={safeLink(source.href)} target="_blank" rel="noreferrer" className="underline">Quelle öffnen</a> : null}</div>; })}
-                  </details>
-                  <div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={locked} aria-pressed={approval.decisions[change.id]?.action === "accept"} className={buttonClass} onClick={() => decide(change.id, "accept")}>Diesen Abschnitt übernehmen</button><button type="button" disabled={locked} aria-pressed={approval.decisions[change.id]?.action === "reject"} className={buttonClass} onClick={() => decide(change.id, "reject")}>Diesen Abschnitt verwerfen</button></div>
-                </div>)}
-              </details>
-              <details className="mt-3"><summary className="cursor-pointer text-sm font-medium">Offene Hinweise gemeinsam entscheiden</summary>
-              {openPreviousCardNotes.length ? <><div className="mt-4 flex flex-wrap gap-2"><button type="button" disabled={locked} className={buttonClass} onClick={() => decideOpenCardNotes("accept")}>Offene Hinweise zusätzlich übernehmen</button><button type="button" disabled={locked} className={buttonClass} onClick={() => decideOpenCardNotes("reject")}>Offene Hinweise nicht übernehmen</button></div><p className="mt-2 text-xs text-stone-500">Entscheidet nur die offenen Textabschnitte. Bereits getroffene Entscheidungen bleiben erhalten. Die Originalkarte bleibt bis zur Freigabe unverändert.</p></> : null}
-              </details>
-            </section> : null}
-            {review.analysis.changes.filter(c => (c.kind !== "addition" || c.questionOnly) && !designQuestions.some(q => q.id === c.id) && !previousCardNoteIds.has(c.id)).map(change => {
-              const decision = approval.decisions[change.id];
-              const current = review.products.find(p => p.id === change.productId)?.fields.find(f => f.label.toLowerCase() === change.field.toLowerCase())?.value;
-              return <div key={change.id} tabIndex={-1} data-review-field={`decisions.${change.id}`} className={`rounded-lg border p-3 text-sm ${decision ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
-                <p className="flex gap-2 font-semibold">{decision ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertTriangle className="h-4 w-4 shrink-0" />}{change.reason}</p>
-                {decision ? <p className="mt-2 font-medium text-emerald-800">{decision.action === "accept" ? "Entschieden: Vorschlag übernommen" : change.questionOnly ? "Entschieden: selbst geprüft" : change.kind === "obsolete" ? "Entschieden: Hinweis beibehalten" : "Entschieden: Vorschlag nicht übernommen"}</p> : null}
-                {current ? <p className="mt-2"><span className="font-medium">Bestellt:</span> {current}</p> : null}
-                {change.value ? <p className="mt-2 whitespace-pre-wrap"><span className="font-medium">Vorschlag:</span> {change.kind === "obsolete" ? "Veralteten Hinweis entfernen" : change.value}</p> : null}
-                <details className="mt-2"><summary className="cursor-pointer text-xs font-medium">Belege ansehen</summary>
-                  {change.evidence.map((e, i) => { const source = review.sources.find(s => s.id === e.sourceId); return <div key={i} className="mt-2 border-l-2 border-amber-300 pl-2 text-xs"><p className="font-semibold">{source?.label} {source?.at ? new Date(source.at).toLocaleDateString("de-DE") : ""}</p><p className="whitespace-pre-wrap">{e.quote}</p>{source?.href ? <a href={safeLink(source.href)} target="_blank" rel="noreferrer" className="underline">Quelle öffnen</a> : null}</div>; })}
-                </details>
-                {change.id === "check-delivery-note" && deliveryNote ? <div className="mt-3">
-                  <p className="font-medium">{deliveryNote.name} · {deliveryNote.pages} Seiten gelesen</p>
-                  <p className="mt-1 text-xs">{deliveryNote.summary}</p>
-                  <p className="mt-2 whitespace-pre-line text-xs">{deliveryNote.recipient.join("\n")}</p>
-                  <p className="mt-2 text-xs">Empfänger und Lieferadresse stimmen mit der Bestellung überein. Der Lieferschein liegt im Mailanhang; er wurde nicht auf die Karte hochgeladen.</p>
-                  <div className="mt-3 flex flex-wrap gap-2"><a href={safeLink(deliveryNote.href)} target="_blank" rel="noreferrer" className={buttonClass}>Originalmail öffnen</a><button type="button" disabled={locked} aria-pressed={Boolean(decision)} className={buttonClass} onClick={() => update(confirmDeliveryNote(review, approval))}>{decision ? "Lieferscheinprüfung bestätigt" : "Lieferschein und Adresse bestätigen"}</button><button type="button" disabled={locked} className={buttonClass} onClick={() => decide(change.id, "reject", "")}>Selbst geprüft – so lassen</button></div>
-                  <details className="mt-2"><summary className="cursor-pointer text-xs">Optional: Abweichung erläutern</summary><input disabled={locked} aria-label="Abweichung beim Lieferschein" data-review-field={`decisions.${change.id}.note`} className={`${fieldClass} mt-2`} value={decision?.note || ""} onChange={e => decide(change.id, "reject", e.target.value)} />{fieldFeedback(`decisions.${change.id}.note`, decision?.note.length || 0, 2000)}</details>
-                </div> : change.questionOnly ? <div className="mt-3"><button type="button" disabled={locked} aria-pressed={Boolean(decision)} className={buttonClass} onClick={() => decide(change.id, "reject", "")}>{decision ? "Selbst geprüft – erledigt" : "Selbst geprüft – so lassen"}</button><p className="mt-2 text-xs text-stone-600">Die KI-Rückfrage trifft nicht zu oder ist von dir geklärt. Falls sich Produktionsangaben ändern, passe den Kartentext unten an.</p><details className="mt-2"><summary className="cursor-pointer text-xs">Optional: Entscheidung erläutern</summary><input disabled={locked} aria-label={`Klärung: ${change.reason}`} data-review-field={`decisions.${change.id}.note`} placeholder="Optionale Notiz" value={decision?.note || ""} onChange={e => decide(change.id, "reject", e.target.value)} className={`${fieldClass} mt-2`} />{fieldFeedback(`decisions.${change.id}.note`, decision?.note.length || 0, 2000)}</details></div> : <div className="mt-3 flex flex-wrap gap-2">
-                  <button type="button" disabled={locked} aria-pressed={decision?.action === "accept"} className={`${buttonClass} ${decision?.action === "accept" ? "border-violet-600 bg-violet-50" : ""}`} onClick={() => decide(change.id, "accept")}>{change.requiresThreadId ? "Korrektur gehört zum Auftrag" : change.kind === "obsolete" ? "Hinweis entfernen" : "Vorschlag übernehmen"}</button>
-                  <button type="button" disabled={locked} aria-pressed={decision?.action === "reject"} className={`${buttonClass} ${decision?.action === "reject" ? "border-violet-600 bg-violet-50" : ""}`} onClick={() => decide(change.id, "reject")}>{change.requiresThreadId ? "Andere Bestellung" : current ? "Bestellten Wert behalten" : "Vorschlag verwerfen"}</button>
-                </div>}
-              </div>;
-            })}
-            {review.analysis.changes.some(c => c.kind === "addition" && !c.questionOnly) ? <details className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm"><summary className="cursor-pointer font-medium">Bereits übernommen: {review.analysis.changes.filter(c => c.kind === "addition" && !c.questionOnly).length} belegte Hinweise</summary>{review.analysis.changes.filter(c => c.kind === "addition" && !c.questionOnly).map(change => <label key={change.id} tabIndex={-1} data-review-field={`decisions.${change.id}`} className="mt-3 flex items-start gap-2"><input type="checkbox" disabled={locked} checked={approval.decisions[change.id]?.action === "accept"} onChange={e => decide(change.id, e.target.checked ? "accept" : "reject")} className="mt-1" /><span>{change.value}<span className="mt-1 block text-xs text-stone-600">{change.reason}</span>{change.evidence.map((e, i) => <span key={i} className="mt-1 block text-xs text-stone-500">{review.sources.find(s => s.id === e.sourceId)?.label}: {e.quote}</span>)}</span></label>)}</details> : null}
-            {review.analysis.threads.filter(t => t.relevance === "uncertain" && !review.analysis.changes.some(c => c.requiresThreadId === t.id)).map(thread => {
-              const decision = approval.decisions[`thread:${thread.id}`];
-              return <div key={thread.id} tabIndex={-1} data-review-field={`decisions.thread:${thread.id}`} className={`rounded-lg border p-3 text-sm ${decision ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}><p className="font-semibold">{decision ? "Zuordnung entschieden: " : "Mailzuordnung prüfen: "}{thread.reason}</p><details className="mt-2"><summary className="cursor-pointer text-xs">Mailverlauf ansehen</summary>{review.sources.filter(source => source.threadId === thread.id).map(source => <div key={source.id} className="mt-2"><p className="font-medium">{source.label}</p><pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words font-sans text-xs">{source.text}</pre></div>)}</details><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={locked} aria-pressed={decision?.action === "reject"} className={buttonClass} onClick={() => decide(`thread:${thread.id}`, "reject")}>Andere Bestellung</button><button type="button" disabled={locked} aria-pressed={decision?.action === "accept"} className={buttonClass} onClick={() => decide(`thread:${thread.id}`, "accept")}>Gehört zu diesem Auftrag</button></div>{decision?.action === "accept" ? <div><input disabled={locked} className={`${fieldClass} mt-2`} data-review-field={`decisions.thread:${thread.id}.note`} aria-label={`Mailzuordnung: ${thread.reason}`} placeholder="Optionale Notiz zur Mailzuordnung" value={decision.note} onChange={e => decide(`thread:${thread.id}`, "accept", e.target.value)} />{fieldFeedback(`decisions.thread:${thread.id}.note`, decision.note.length, 2000)}</div> : null}</div>;
-            })}
-            <details className="rounded-lg border border-stone-200 bg-white p-3">
-              <summary className="cursor-pointer text-sm font-medium">Produktionskartentext ansehen und bearbeiten</summary>
-              <div className="mt-3 mb-3 flex items-center justify-between gap-2"><h4 className="text-sm font-semibold">So erhält die Produktion den Auftrag</h4><button type="button" className={buttonClass} disabled={locked} onClick={() => setEditText(!editText)}>{editText ? "Vorschau anzeigen" : "Text anpassen"}</button></div>
-              {editText ? <><label className="block text-sm font-medium">Kartentitel<input data-review-field="title" disabled={locked} className={`${fieldClass} mt-1`} value={approval.title} onChange={e => { setEdited(true); update({ title: e.target.value }); }} />{fieldFeedback("title", approval.title.length, 1000)}</label><label className="mt-3 block text-sm font-medium">Text für die Produktion (Englisch)<textarea data-review-field="description" disabled={locked} className={`${fieldClass} mt-1 min-h-80 font-mono text-xs`} value={approval.description} onChange={e => { setEdited(true); update({ description: e.target.value }); }} />{fieldFeedback("description", approval.description.length, 16000)}</label></> : <><p className="break-words text-sm font-semibold">{approval.title}</p><pre className="mt-3 whitespace-pre-wrap break-words font-sans text-sm text-stone-700">{approval.description}</pre></>}
-            </details>
-            {edited ? <div className="text-xs text-stone-600"><p>Der Text wurde manuell angepasst. Weitere Entscheidungen werden nicht automatisch in diesen Text eingetragen.</p><button type="button" disabled={locked} className={buttonClass} onClick={() => { update(rendered(review, approval.decisions)); setEdited(false); setEditText(false); setManualTextNeedsReview(false); }}>Automatische Vorschau wiederherstellen</button>{manualTextNeedsReview ? <button type="button" disabled={locked} className={`${buttonClass} ml-2`} onClick={() => setManualTextNeedsReview(false)}>Manuellen Kartentext abgeglichen</button> : null}</div> : null}
-            <details className="rounded-lg border border-stone-200 bg-white p-3 text-sm"><summary className="cursor-pointer font-medium">Bisheriger Titel und Beschreibung</summary><p className="mt-3 font-semibold">{review.originalTitle}</p><pre className="mt-2 whitespace-pre-wrap break-words font-sans text-xs">{review.originalDescription}</pre></details>
-            <details className="rounded-lg border border-stone-200 bg-white p-3 text-sm"><summary className="cursor-pointer font-medium">Geprüfte Korrespondenz und Zuordnung</summary>
-              {review.analysis.threads.map(t => <div key={t.id} className="mt-3 border-t pt-3"><p className="font-semibold">{t.relevance === "related" ? "Dieser Auftrag" : t.relevance === "unrelated" ? "Andere Bestellung" : "Zuordnung offen"}: {t.reason}</p>{review.sources.filter(s => s.threadId === t.id).map(s => <details key={s.id} className="mt-2"><summary className="cursor-pointer text-xs">{s.label} · {s.at ? new Date(s.at).toLocaleString("de-DE") : ""}</summary><pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs">{s.text}</pre></details>)}</div>)}
-            </details>
-          </div>
-          <div className="min-w-0 space-y-4">
-
-            <div><h4 className="text-sm font-semibold">Zeichnung mit der Bestellung vergleichen</h4>
+            <section aria-label="Aktuelle Zeichnungsprüfung" className="min-w-0 rounded-xl border border-stone-200 bg-white p-4"><h4 className="text-sm font-semibold">Diese Zeichnung wird geprüft</h4>
               {drawingCandidates.length !== 1 ? <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">{drawingCandidates.length ? "Mehrere Zeichnungen kommen infrage. Welche gehört zur gekauften Ausführung?" : "Eine passende Zeichnung ist noch nicht eindeutig ermittelt. Bitte die vorhandenen Dateien prüfen."}</p> : <p className="mt-1 text-xs text-stone-600">Diese Zeichnung ist zur Prüfung vorgesehen. Die Übereinstimmung mit dem gekauften Design muss noch bestätigt werden.</p>}
               {otherDrawingCandidates.map(document => <section key={document.id} tabIndex={-1} data-review-field={`drawing.${document.id}`} className="mt-3 rounded-lg border border-stone-200 bg-white p-3 text-sm">
                 <a href={safeLink(document.href)} target="_blank" rel="noreferrer" className="break-words font-medium underline">{document.name}</a>
@@ -507,9 +397,122 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
                 <button type="button" disabled={locked} aria-pressed={approval.attachments[document.attachmentId] === "keep"} className={`${buttonClass} mt-3`} onClick={() => update({ attachments: { ...approval.attachments, [document.attachmentId]: "keep" } })}>Zeichnung selbst geprüft – verwenden</button>
                 <details className="mt-2 text-xs"><summary className="cursor-pointer font-medium">Fundstellen in der Zeichnung ansehen</summary>{document.evidence.map((e, i) => <p key={i} className="mt-2 whitespace-pre-wrap">Seite {e.page}: {e.quote}</p>)}</details>
               </section>)}
+            </section>
+        </div>
+        {openContentQuestions.length || drawingHints.length || approval.operatorNote.trim() ? <section aria-label="Prüfhinweise im Überblick" className="mt-4 rounded-xl border border-stone-200 bg-white p-4 text-sm">
+          <h4 className="font-semibold">Offene Punkte und Hinweise</h4>
+          <p className="mt-1 text-xs text-stone-600">Belege ansehen und selbst entscheiden. Das Öffnen bestätigt nichts.</p>
+          {openContentQuestions.length ? <ul className="mt-3 grid gap-2 lg:grid-cols-2">{openContentQuestions.map(change => <li key={change.id} className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+            <p className="whitespace-pre-wrap break-words">{change.reason}</p>
+            <button type="button" className="mt-2 underline underline-offset-2" onClick={() => focusField(`decisions.${change.id}`)}>Rückfrage und Belege ansehen</button>
+          </li>)}</ul> : null}
+          {drawingHints.map(document => <div key={document.id} className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-3">
+            <p className="min-w-0 break-words text-stone-600">Zeichnung mit Prüfhinweisen · {document.name}</p>
+            <button type="button" className="underline underline-offset-2" onClick={() => focusField(`drawing.${document.id}`)}>Zeichnung und Belege ansehen</button>
+          </div>)}
+          {approval.operatorNote.trim() ? <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+            <div><p className="font-medium">Zusätzliche interne Prüfnote vorhanden</p><p className="mt-1 text-xs text-stone-600">Bitte mitprüfen. Der vollständige Originaltext steht unter „Prüfnote und Belege“.</p></div>
+            <button type="button" className={buttonClass} onClick={() => focusField("review-note")}>Vollständige Prüfnote lesen</button>
+          </div> : null}
+        </section> : null}
+        <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,0.85fr)]">
+          <div className="min-w-0 space-y-4">
+            <div className="rounded-lg border border-stone-200 bg-white p-3 text-sm">
+              <p role="status" className="font-semibold">{statusTitle}</p>
+              {blockReason ? <p className="mt-2 text-sm text-amber-900">{blockReason}</p> : null}
+              {nextField && !locked && !preparationBlocked && !needsRefresh && !saveError ? <div className="mt-3 border-t border-stone-200 pt-3">
+                <p className="text-xs font-medium text-stone-500">Als Nächstes</p>
+                <p className="mt-1 font-medium text-stone-950">{nextPrompt}</p>
+                {nextFile ? <p className="mt-1 break-words text-xs text-stone-600">{reviewAttachmentLabel(review, nextFile)}</p> : null}
+                <button type="button" className="mt-3 rounded-lg bg-stone-950 px-3 py-2 text-sm font-medium text-white" onClick={() => focusField(nextDrawing ? `drawing.${nextDrawing.id}` : nextField)}>Nächsten offenen Punkt ansehen</button>
+                <p className="mt-2 text-xs text-stone-500">Öffnet die passende Stelle. Du entscheidest dort selbst.</p>
+              </div> : null}
+              <p className="mt-3 text-xs text-stone-600">Du entscheidest, was für die Produktion gilt. Eine Begründung ist optional.</p>
+              <p className="mt-2 text-xs text-stone-600" aria-live="polite">{frozenDraft ? "Freigegebener Entwurf gespeichert" : saveError ? "Nicht gespeichert – deine Auswahl bleibt geöffnet" : dirty || saveState === "saving" ? "Auswahl wird gespeichert …" : savedAt ? `Gespeichert ${new Date(savedAt).toLocaleTimeString("de-DE")}` : "Entwurf wird gesichert …"}</p>
+              {frozenDraft && handoff?.status === "partial" ? <p className="mt-2 text-xs">Die gespeicherte Übergabe wird fortgesetzt. Für inhaltliche Änderungen zuerst neu vorbereiten.</p> : null}
+              <details className="mt-3 border-t border-stone-100 pt-3"><summary className="cursor-pointer text-xs font-medium">Prüfstand und Quellen</summary>
+              {previousChoices.length ? <details className="mt-2 text-xs"><summary className="cursor-pointer font-medium">Bisherige Entscheidungen zum Abgleichen ({previousChoices.length})</summary>{previousChoices.map((choice, i) => <p key={i} className="mt-2"><strong>{choice.label}</strong><br />{choice.value}</p>)}</details> : null}
+              <details className="mt-2 text-xs text-stone-600"><summary className="cursor-pointer">Zusammenfassung der automatischen Prüfung</summary><p className="mt-2">{review.analysis.summary}</p></details>
+              <p className="mt-2 text-xs text-stone-500">{review.mailCount} E-Mail-Volltexte · vorbereitet {new Date(review.preparedAt).toLocaleString("de-DE")}</p>
+              <a href={safeLink(review.cardUrl)} target="_blank" rel="noreferrer" className="mt-2 inline-block text-violet-800 underline">Produktionskarte bei Quentin öffnen</a>
+              </details>
+            </div>
+            {designQuestions.length ? <div className={`rounded-lg border p-3 text-sm ${designsConfirmed ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
+              <h4 className="font-semibold">Produkttexte mit den gekauften Designs abgleichen</h4>
+              <p className="mt-2">Produktnummer, Größe und gekauftes Bild stehen oben. Die Mail-Reihenfolge ändert diese Zuordnung nicht. Bestätige die Designs, wenn sie dem Kundenwunsch entsprechen.</p>
+              <details open={!designsConfirmed} className="mt-2 text-xs text-stone-600"><summary className="cursor-pointer">{designsConfirmed ? "Erledigte KI-Rückfrage ansehen" : "KI-Rückfrage"}</summary>{designQuestions.map(c => <p key={c.id} tabIndex={-1} data-review-field={`decisions.${c.id}`} className="mt-2">{c.reason}</p>)}</details>
+              <button type="button" disabled={locked} aria-pressed={designsConfirmed} className={`${buttonClass} mt-3`} onClick={() => update(confirmPurchasedDesigns(review, approval))}>{designsConfirmed ? designQuestions.every(c => approval.decisions[c.id]?.note.startsWith("Gekaufte Designs visuell geprüft:")) ? "Gekaufte Designs bestätigt" : "Zuordnung selbst geprüft" : "Nach gekauften Designs produzieren"}</button>
+              <button type="button" disabled={locked} className={`${buttonClass} mt-3 ml-2`} onClick={() => {
+                const decisions = { ...approval.decisions, ...Object.fromEntries(designQuestions.map(c => [c.id, { action: "reject" as const, note: "" }])) };
+                update({ decisions, ...(!edited ? rendered(review, decisions) : {}) });
+              }}>KI-Rückfrage selbst geprüft – erledigt</button>
+              <details className="mt-3"><summary className="cursor-pointer text-xs font-medium">Optional: Zuordnung erläutern oder Text anpassen</summary>
+                {designQuestions.map(c => <label key={c.id} className="mt-2 block text-xs">{c.reason}<input disabled={locked} aria-label={`Klärung: ${c.reason}`} data-review-field={`decisions.${c.id}.note`} placeholder="Geprüftes Ergebnis; nötige Textänderung in der Vorschau übernehmen" value={approval.decisions[c.id]?.note || ""} onChange={e => decide(c.id, "reject", e.target.value)} className={`${fieldClass} mt-1`} />{fieldFeedback(`decisions.${c.id}.note`, approval.decisions[c.id]?.note.length || 0, 2000)}</label>)}
+              </details>
+            </div> : null}
+            {previousCardNotes.length ? <details role="region" aria-label="Bisherige Kartenhinweise" open={openPreviousCardNotes.length > 0 || undefined} className="rounded-lg border border-stone-200 bg-white p-4 text-sm">
+              <summary className="cursor-pointer font-semibold"><span>Zusätzliche Absprachen</span><span className="mt-1 block text-xs font-normal text-stone-600">{openPreviousCardNotes.length ? `${openPreviousCardNotes.length} Textabschnitte noch zu prüfen` : "Alle Kartenhinweise entschieden"}</span></summary>
+              <p className="mt-2 text-stone-600">Hier stehen bisherige Angaben aus der Karte. Entscheide, was zusätzlich zur Bestellung für die Produktion gelten soll. Die Originalbelege bleiben erreichbar.</p>
+              <details className="mt-3"><summary className="cursor-pointer text-sm font-medium underline">Hinweise lesen und einzeln entscheiden</summary>
+                {previousCardNotes.map((change, index) => <div key={change.id} tabIndex={-1} data-review-field={`decisions.${change.id}`} className="mt-3 border-t border-stone-200 pt-3">
+                  <p className="font-medium">Abschnitt {index + 1}{approval.decisions[change.id] ? ` · ${approval.decisions[change.id].action === "accept" ? "übernommen" : "nicht übernommen"}` : " · offen"}</p>
+                  <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed">{change.value}</p>
+                  <details className="mt-2"><summary className="cursor-pointer text-xs font-medium">Belege ansehen</summary>
+                    {change.evidence.map((e, i) => { const source = review.sources.find(s => s.id === e.sourceId); return <div key={i} className="mt-2 border-l-2 border-amber-300 pl-2 text-xs"><p className="font-semibold">{source?.label} {source?.at ? new Date(source.at).toLocaleDateString("de-DE") : ""}</p><p className="whitespace-pre-wrap">{e.quote}</p>{source?.href ? <a href={safeLink(source.href)} target="_blank" rel="noreferrer" className="underline">Quelle öffnen</a> : null}</div>; })}
+                  </details>
+                  <div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={locked} aria-pressed={approval.decisions[change.id]?.action === "accept"} className={buttonClass} onClick={() => decide(change.id, "accept")}>Diesen Abschnitt übernehmen</button><button type="button" disabled={locked} aria-pressed={approval.decisions[change.id]?.action === "reject"} className={buttonClass} onClick={() => decide(change.id, "reject")}>Diesen Abschnitt verwerfen</button></div>
+                </div>)}
+              </details>
+              <details className="mt-3"><summary className="cursor-pointer text-sm font-medium">Offene Hinweise gemeinsam entscheiden</summary>
+              {openPreviousCardNotes.length ? <><div className="mt-4 flex flex-wrap gap-2"><button type="button" disabled={locked} className={buttonClass} onClick={() => decideOpenCardNotes("accept")}>Offene Hinweise zusätzlich übernehmen</button><button type="button" disabled={locked} className={buttonClass} onClick={() => decideOpenCardNotes("reject")}>Offene Hinweise nicht übernehmen</button></div><p className="mt-2 text-xs text-stone-500">Entscheidet nur die offenen Textabschnitte. Bereits getroffene Entscheidungen bleiben erhalten. Die Originalkarte bleibt bis zur Freigabe unverändert.</p></> : null}
+              </details>
+            </details> : null}
+            {review.analysis.changes.filter(c => (c.kind !== "addition" || c.questionOnly) && !designQuestions.some(q => q.id === c.id) && !previousCardNoteIds.has(c.id)).map(change => {
+              const decision = approval.decisions[change.id];
+              const current = review.products.find(p => p.id === change.productId)?.fields.find(f => f.label.toLowerCase() === change.field.toLowerCase())?.value;
+              return <div key={change.id} tabIndex={-1} data-review-field={`decisions.${change.id}`} className={`rounded-lg border p-3 text-sm ${decision ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
+                <p className="flex gap-2 font-semibold">{decision ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertTriangle className="h-4 w-4 shrink-0" />}{change.reason}</p>
+                {decision ? <p className="mt-2 font-medium text-emerald-800">{decision.action === "accept" ? "Entschieden: Vorschlag übernommen" : change.questionOnly ? "Entschieden: selbst geprüft" : change.kind === "obsolete" ? "Entschieden: Hinweis beibehalten" : "Entschieden: Vorschlag nicht übernommen"}</p> : null}
+                {current ? <p className="mt-2"><span className="font-medium">Bestellt:</span> {current}</p> : null}
+                {change.value ? <p className="mt-2 whitespace-pre-wrap"><span className="font-medium">Vorschlag:</span> {change.kind === "obsolete" ? "Veralteten Hinweis entfernen" : change.value}</p> : null}
+                <details className="mt-2"><summary className="cursor-pointer text-xs font-medium">Belege ansehen</summary>
+                  {change.evidence.map((e, i) => { const source = review.sources.find(s => s.id === e.sourceId); return <div key={i} className="mt-2 border-l-2 border-amber-300 pl-2 text-xs"><p className="font-semibold">{source?.label} {source?.at ? new Date(source.at).toLocaleDateString("de-DE") : ""}</p><p className="whitespace-pre-wrap">{e.quote}</p>{source?.href ? <a href={safeLink(source.href)} target="_blank" rel="noreferrer" className="underline">Quelle öffnen</a> : null}</div>; })}
+                </details>
+                {change.id === "check-delivery-note" && deliveryNote ? <div className="mt-3">
+                  <p className="font-medium">{deliveryNote.name} · {deliveryNote.pages} Seiten gelesen</p>
+                  <p className="mt-1 text-xs">{deliveryNote.summary}</p>
+                  <p className="mt-2 whitespace-pre-line text-xs">{deliveryNote.recipient.join("\n")}</p>
+                  <p className="mt-2 text-xs">Empfänger und Lieferadresse stimmen mit der Bestellung überein. Der Lieferschein liegt im Mailanhang; er wurde nicht auf die Karte hochgeladen.</p>
+                  <div className="mt-3 flex flex-wrap gap-2"><a href={safeLink(deliveryNote.href)} target="_blank" rel="noreferrer" className={buttonClass}>Originalmail öffnen</a><button type="button" disabled={locked} aria-pressed={Boolean(decision)} className={buttonClass} onClick={() => update(confirmDeliveryNote(review, approval))}>{decision ? "Lieferscheinprüfung bestätigt" : "Lieferschein und Adresse bestätigen"}</button><button type="button" disabled={locked} className={buttonClass} onClick={() => decide(change.id, "reject", "")}>Selbst geprüft – so lassen</button></div>
+                  <details className="mt-2"><summary className="cursor-pointer text-xs">Optional: Abweichung erläutern</summary><input disabled={locked} aria-label="Abweichung beim Lieferschein" data-review-field={`decisions.${change.id}.note`} className={`${fieldClass} mt-2`} value={decision?.note || ""} onChange={e => decide(change.id, "reject", e.target.value)} />{fieldFeedback(`decisions.${change.id}.note`, decision?.note.length || 0, 2000)}</details>
+                </div> : change.questionOnly ? <div className="mt-3"><button type="button" disabled={locked} aria-pressed={Boolean(decision)} className={buttonClass} onClick={() => decide(change.id, "reject", "")}>{decision ? "Selbst geprüft – erledigt" : "Selbst geprüft – so lassen"}</button><p className="mt-2 text-xs text-stone-600">Die KI-Rückfrage trifft nicht zu oder ist von dir geklärt. Falls sich Produktionsangaben ändern, passe den Kartentext unten an.</p><details className="mt-2"><summary className="cursor-pointer text-xs">Optional: Entscheidung erläutern</summary><input disabled={locked} aria-label={`Klärung: ${change.reason}`} data-review-field={`decisions.${change.id}.note`} placeholder="Optionale Notiz" value={decision?.note || ""} onChange={e => decide(change.id, "reject", e.target.value)} className={`${fieldClass} mt-2`} />{fieldFeedback(`decisions.${change.id}.note`, decision?.note.length || 0, 2000)}</details></div> : <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" disabled={locked} aria-pressed={decision?.action === "accept"} className={`${buttonClass} ${decision?.action === "accept" ? "border-violet-600 bg-violet-50" : ""}`} onClick={() => decide(change.id, "accept")}>{change.requiresThreadId ? "Korrektur gehört zum Auftrag" : change.kind === "obsolete" ? "Hinweis entfernen" : "Vorschlag übernehmen"}</button>
+                  <button type="button" disabled={locked} aria-pressed={decision?.action === "reject"} className={`${buttonClass} ${decision?.action === "reject" ? "border-violet-600 bg-violet-50" : ""}`} onClick={() => decide(change.id, "reject")}>{change.requiresThreadId ? "Andere Bestellung" : current ? "Bestellten Wert behalten" : "Vorschlag verwerfen"}</button>
+                </div>}
+              </div>;
+            })}
+            {review.analysis.changes.some(c => c.kind === "addition" && !c.questionOnly) ? <details className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm"><summary className="cursor-pointer font-medium">Bereits übernommen: {review.analysis.changes.filter(c => c.kind === "addition" && !c.questionOnly).length} belegte Hinweise</summary>{review.analysis.changes.filter(c => c.kind === "addition" && !c.questionOnly).map(change => <label key={change.id} tabIndex={-1} data-review-field={`decisions.${change.id}`} className="mt-3 flex items-start gap-2"><input type="checkbox" disabled={locked} checked={approval.decisions[change.id]?.action === "accept"} onChange={e => decide(change.id, e.target.checked ? "accept" : "reject")} className="mt-1" /><span>{change.value}<span className="mt-1 block text-xs text-stone-600">{change.reason}</span>{change.evidence.map((e, i) => <span key={i} className="mt-1 block text-xs text-stone-500">{review.sources.find(s => s.id === e.sourceId)?.label}: {e.quote}</span>)}</span></label>)}</details> : null}
+            {review.analysis.threads.filter(t => t.relevance === "uncertain" && !review.analysis.changes.some(c => c.requiresThreadId === t.id)).map(thread => {
+              const decision = approval.decisions[`thread:${thread.id}`];
+              return <div key={thread.id} tabIndex={-1} data-review-field={`decisions.thread:${thread.id}`} className={`rounded-lg border p-3 text-sm ${decision ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}><p className="font-semibold">{decision ? "Zuordnung entschieden: " : "Mailzuordnung prüfen: "}{thread.reason}</p><details className="mt-2"><summary className="cursor-pointer text-xs">Mailverlauf ansehen</summary>{review.sources.filter(source => source.threadId === thread.id).map(source => <div key={source.id} className="mt-2"><p className="font-medium">{source.label}</p><pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words font-sans text-xs">{source.text}</pre></div>)}</details><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={locked} aria-pressed={decision?.action === "reject"} className={buttonClass} onClick={() => decide(`thread:${thread.id}`, "reject")}>Andere Bestellung</button><button type="button" disabled={locked} aria-pressed={decision?.action === "accept"} className={buttonClass} onClick={() => decide(`thread:${thread.id}`, "accept")}>Gehört zu diesem Auftrag</button></div>{decision?.action === "accept" ? <div><input disabled={locked} className={`${fieldClass} mt-2`} data-review-field={`decisions.thread:${thread.id}.note`} aria-label={`Mailzuordnung: ${thread.reason}`} placeholder="Optionale Notiz zur Mailzuordnung" value={decision.note} onChange={e => decide(`thread:${thread.id}`, "accept", e.target.value)} />{fieldFeedback(`decisions.thread:${thread.id}.note`, decision.note.length, 2000)}</div> : null}</div>;
+            })}
+          </div>
+          <div className="min-w-0 space-y-4">
+            <details open={manualTextNeedsReview || undefined} className="rounded-xl border border-stone-200 bg-white p-4" data-testid="review-production-details">
+              <summary className="cursor-pointer text-sm font-medium">Produktionsangaben ansehen und bearbeiten</summary>
+              <div className="mt-3 mb-3 flex items-center justify-between gap-2"><h4 className="text-sm font-semibold">So erhält die Produktion den Auftrag</h4><button type="button" className={buttonClass} disabled={locked} onClick={() => setEditText(!editText)}>{editText ? "Vorschau anzeigen" : "Text anpassen"}</button></div>
+              {editText ? <><label className="block text-sm font-medium">Kartentitel<input data-review-field="title" disabled={locked} className={`${fieldClass} mt-1`} value={approval.title} onChange={e => { setEdited(true); update({ title: e.target.value }); }} />{fieldFeedback("title", approval.title.length, 1000)}</label><label className="mt-3 block text-sm font-medium">Text für die Produktion (Englisch)<textarea data-review-field="description" disabled={locked} className={`${fieldClass} mt-1 min-h-80 font-mono text-xs`} value={approval.description} onChange={e => { setEdited(true); update({ description: e.target.value }); }} />{fieldFeedback("description", approval.description.length, 16000)}</label></> : <><p className="break-words text-sm font-semibold">{approval.title}</p><pre className="mt-3 whitespace-pre-wrap break-words font-sans text-sm text-stone-700">{approval.description}</pre></>}
+              <div className="mt-4 space-y-3 border-t border-stone-200 pt-4">
+            {edited ? <div className="text-xs text-stone-600"><p>Der Text wurde manuell angepasst. Weitere Entscheidungen werden nicht automatisch in diesen Text eingetragen.</p><button type="button" disabled={locked} className={buttonClass} onClick={() => { update(rendered(review, approval.decisions)); setEdited(false); setEditText(false); setManualTextNeedsReview(false); }}>Automatische Vorschau wiederherstellen</button>{manualTextNeedsReview ? <button type="button" disabled={locked} className={`${buttonClass} ml-2`} onClick={() => setManualTextNeedsReview(false)}>Manuellen Kartentext abgeglichen</button> : null}</div> : null}
+            <label className="block text-sm font-medium">Produktionsliste<select aria-label="Produktionsliste" data-review-field="priority" disabled={locked} className={`${fieldClass} mt-1`} value={approval.priority} onChange={e => update({ priority: e.target.value as ProductionPriority })}>{Object.entries(PRODUCTION_LISTS).map(([key, list]) => <option key={key} value={key}>{list.name} · ganz oben</option>)}</select></label>
+            {approval.priority !== review.priority || approval.priorityReason ? <div><input disabled={locked} className={fieldClass} data-review-field="priorityReason" aria-label="Optionale Notiz zur Produktionsliste" placeholder="Optionale Notiz zur abweichenden Produktionsliste" value={approval.priorityReason} onChange={e => update({ priorityReason: e.target.value })} />{fieldFeedback("priorityReason", approval.priorityReason.length, 2000)}</div> : null}
+              </div>
+            </details>
+
+            <div>
               {review.documents?.filter(d => d.origin === "mail" && d !== deliveryNote && !drawingCandidates.some(candidate => candidate.id === d.id)).map(d => <details key={d.id} open={d.status !== "read" || d.findings.length > 0} className="mt-3 rounded-lg border border-stone-200 bg-white p-3 text-xs"><summary className="cursor-pointer font-medium">{d.status !== "read" || d.findings.length ? "Offene Dokumentprüfung: " : "Geprüfter Mailanhang: "}{d.name}</summary><p className="mt-2">{d.summary}</p>{d.findings.map((finding, i) => <p key={i} className="mt-2 text-amber-900">{finding}</p>)}{d.href ? <a href={safeLink(d.href)} target="_blank" rel="noreferrer" className="mt-2 inline-block underline">Originalmail öffnen</a> : null}</details>)}
               <details className="mt-4 rounded-lg border border-stone-200 bg-white p-3" data-review-field="file-history">
-                <summary className="cursor-pointer text-sm font-medium">Weitere Dateien und Verlauf{undecidedFiles ? " · Dateiauswahl noch offen" : " · Dateiauswahl entschieden"}</summary>
+                <summary className="cursor-pointer text-sm font-medium">Weitere Dateien und Verlauf · {review.attachments.length} Dateien{undecidedFiles ? ` · ${undecidedFiles} noch zu entscheiden` : " · Dateiauswahl entschieden"}</summary>
                 <p className="mt-2 text-xs text-stone-600">Alle Originaldateien und bisherigen Entscheidungen bleiben erreichbar. Einklappen ändert keine Auswahl. Entfernen erfolgt nur nach deiner Auswahl und Produktionsfreigabe, mit vorheriger privater Sicherung.</p>
               {openDocuments.length ? <div className="mt-3 rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm">
                 <p className="font-semibold">KI-Vorschlag für {openDocuments.length} PDF{openDocuments.length === 1 ? "" : "s"}</p>
@@ -537,9 +540,22 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
               </details>
               </details>
             </div>
-            <label className="block text-sm font-medium">Produktionsliste<select data-review-field="priority" disabled={locked} className={`${fieldClass} mt-1`} value={approval.priority} onChange={e => update({ priority: e.target.value as ProductionPriority })}>{Object.entries(PRODUCTION_LISTS).map(([key, list]) => <option key={key} value={key}>{list.name} · ganz oben</option>)}</select></label>
-            {approval.priority !== review.priority || approval.priorityReason ? <div><input disabled={locked} className={fieldClass} data-review-field="priorityReason" aria-label="Optionale Notiz zur Produktionsliste" placeholder="Optionale Notiz zur abweichenden Produktionsliste" value={approval.priorityReason} onChange={e => update({ priorityReason: e.target.value })} />{fieldFeedback("priorityReason", approval.priorityReason.length, 2000)}</div> : null}
+
+            <details className="rounded-xl border border-stone-200 bg-white p-4 text-sm" data-testid="review-evidence-details">
+              <summary className="cursor-pointer font-semibold">Prüfnote und Belege{approval.operatorNote.trim() ? " · interne Notiz vorhanden" : " · Originaltexte und Korrespondenz"}</summary>
+              <div className="mt-4 space-y-4">
+                {approval.operatorNote.trim() ? <div tabIndex={-1} data-review-field="review-note" className="rounded-lg bg-stone-50 p-3">
+                  <p className="font-medium">Vollständige interne Prüfnote</p>
+                  <p data-testid="review-note-readable" className="mt-2 whitespace-pre-wrap break-words leading-relaxed">{approval.operatorNote}</p>
+                  <button type="button" className="mt-3 underline underline-offset-2" onClick={() => focusField("operatorNote")}>Prüfnote bearbeiten</button>
+                </div> : null}
             <details className="text-sm"><summary className="cursor-pointer font-medium">Interne Prüfnote ergänzen</summary><textarea disabled={locked} aria-label="Interne Prüfnote" data-review-field="operatorNote" className={`${fieldClass} mt-2`} value={approval.operatorNote} placeholder="Zum Beispiel eine telefonisch bestätigte Absprache" onChange={e => update({ operatorNote: e.target.value })} />{fieldFeedback("operatorNote", approval.operatorNote.length, 4000)}</details>
+            <details className="rounded-lg border border-stone-200 bg-white p-3 text-sm"><summary className="cursor-pointer font-medium">Bisheriger Titel und Beschreibung</summary><p className="mt-3 font-semibold">{review.originalTitle}</p><pre className="mt-2 whitespace-pre-wrap break-words font-sans text-xs">{review.originalDescription}</pre></details>
+            <details className="rounded-lg border border-stone-200 bg-white p-3 text-sm"><summary className="cursor-pointer font-medium">Geprüfte Korrespondenz und Zuordnung</summary>
+              {review.analysis.threads.map(t => <div key={t.id} className="mt-3 border-t pt-3"><p className="font-semibold">{t.relevance === "related" ? "Dieser Auftrag" : t.relevance === "unrelated" ? "Andere Bestellung" : "Zuordnung offen"}: {t.reason}</p>{review.sources.filter(s => s.threadId === t.id).map(s => <details key={s.id} className="mt-2"><summary className="cursor-pointer text-xs">{s.label} · {s.at ? new Date(s.at).toLocaleString("de-DE") : ""}</summary><pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs">{s.text}</pre></details>)}</div>)}
+            </details>
+              </div>
+            </details>
             {handoff?.backups.length ? <div className="rounded-lg border border-stone-200 bg-white p-3 text-sm"><h4 className="font-medium">Gesicherte Dateien</h4>{handoff.backups.map(b => <a key={b.attachmentId} className="mt-2 block underline" href={`/api/ops/supplier-sales?action=production_file_backup&saleId=${encodeURIComponent(saleId)}&attachmentId=${encodeURIComponent(b.attachmentId)}`}>{b.name}</a>)}</div> : null}
             <p className="text-sm font-semibold" role="status">{statusTitle}</p>
             {saveError ? <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm"><p>{saveError.message}</p><button type="button" className={`${buttonClass} mt-2`} disabled={busy || saveState === "saving"} onClick={() => void (saveError.action === "load" || saveError.action === "status" ? load() : retrySave())}>{saveError.action === "load" ? "Neueren Stand ansehen" : saveError.action === "status" ? "Stand laden" : "Speichern erneut versuchen"}</button></div> : null}

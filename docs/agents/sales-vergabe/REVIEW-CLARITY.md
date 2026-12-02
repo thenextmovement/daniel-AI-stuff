@@ -176,3 +176,52 @@ Beide vollständigen UI-Läufe (synthetisch und mit lokaler PIZZA-Kopie) bestand
 ohne Browserfehler; Ansichten bei 390/1440 px zusätzlich visuell kontrolliert.
 TypeScript, Produktions-Build, acht bestehende Deploy-Tests und Diff-Prüfung
 bestanden. Kein echter Entwurf oder Auftrag wurde für diese Prüfung verändert.
+
+## Gruppierte lokale Vorschau vom 02.12.2026
+
+Auf ausdrücklichen Wunsch nach einer ruhigeren Vorschau folgt auf den obigen
+Minimalfix eine reine Anordnungsänderung. Veröffentlichung ist nicht beauftragt.
+Bestellgrundlage und vorhandene aktuelle Zeichnungsprüfung stehen am Desktop
+nebeneinander, auf schmalen Bildschirmen untereinander. Die Zeichnungsbefunde und
+ihre bestehenden Bestätigungen bleiben dort sichtbar; im Überblick verweist ein
+Link auf dieselbe Sektion, statt die Befunde nochmals auszuschreiben.
+
+Produktionskartentext, manueller Textabgleich/Wiederherstellung und Produktionsliste
+stehen im gemeinsamen Bereich „Produktionsangaben“. Wenn ein manueller Textabgleich
+erforderlich ist, öffnet sich dieser Bereich. Die Dateigruppe zeigt Gesamtzahl und
+noch erforderliche Entscheidungen bereits im eingeklappten Zustand. Bisherige
+Kartenabsprachen sind offen, solange ihre Entscheidungen fehlen, und danach
+einklappbar. Die vorhandenen Einzel- und Sammelentscheidungen bleiben erhalten.
+
+Die zuvor stets ausgeschriebene interne Notiz liegt jetzt vollständig im Bereich
+„Prüfnote und Belege“, gemeinsam mit Originalkarte und Korrespondenz. Bei vorhandenem
+Notiztext steht im Überblick ausdrücklich „Zusätzliche interne Prüfnote vorhanden“
+mit direktem Öffnen. Keine Kürzung, Zusammenfassung, Interpretation oder neue
+Erledigt-Markierung; freie Notizen können weitere Sachfragen enthalten und müssen
+mitgelesen werden. Das Verfahren behauptet keine vollständige strukturierte Liste
+aller fachlichen Fragen. Das vorhandene Eingabefeld und seine Validierung bleiben.
+
+Ziel: Vergleich und Entscheidungen vor langen Hintergrundtexten, alle Funktionen
+erreichbar. Nachbar: Entwurfsdaten, Speicher-/Konfliktverhalten, manueller englischer
+Text, Dateiauswahl, Zahlungs-/Freigabeprüfung und Übergabe. Wirkung: nur Layout und
+Öffnen bestehender Details; kein externer Effekt. Umfang bleibt Prüfkomponente,
+vorhandener UI-Smoke und diese Bereichsdokumentation. Keine API-/Schemaänderung.
+Rückweg: gezielter Revert des Darstellungsdiffs ohne Datenrücksetzung.
+
+Kritische Gegenprüfung: Freie Notizen lassen sich nicht verlustfrei als vermeintlich
+vollständige Drei-Punkte-Liste darstellen. Deshalb zeigt die Vorschau ihren
+Vorhandensein-Hinweis und direkten Volltextzugang; automatische Kürzung unterbleibt.
+Pflichtentscheidungen behalten sichtbare Hinweise und bestehende Sprungziele.
+Ein zeitgemessener Mitarbeitertest bleibt erforderlich für das 60-Sekunden-Ziel.
+
+Verifikation dieser gruppierten Vorschau: vollständige Quote-Suite mit TAP-Reporter
+2.005 Tests, 2.003 bestanden, zwei bestehende Skips; beide vollständigen UI-Smokes
+(synthetisch und mit lokaler aktueller PIZZA-Kopie) bestanden. Zusätzlich geprüft:
+Bestellung/Zeichnung bei 390/1440 px, sichtbarer Notizhinweis, unveränderter Volltext,
+direkte Öffnung und Bearbeitung, alle Dateiauswahlen, unveränderter Zeichnungslink,
+Produktionsliste, manueller englischer Text/Wiederherstellung, Originalbeschreibung,
+Korrespondenz und Tastaturöffnung. Navigation und Neuladen verändern den Entwurf
+nicht. Keine JavaScript-Laufzeitfehler in den beiden Testseiten. Produktions-Build,
+TypeScript, acht bestehende Deploy-Tests und Diff-Prüfung bestanden. Die fachliche
+Logik vor dem Rendern und sämtliche bisherigen Ereignisbehandler blieben erhalten;
+hinzu kam nur der Sprung zum vollständigen Notiztext. Keine produktiven Aktionen.

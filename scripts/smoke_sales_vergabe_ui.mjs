@@ -664,6 +664,7 @@ async function main() {
 
   // The reviewed Quentin path: source choice, file decision and explicit unpaid consent.
   const reviewPage = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  reviewPage.on("pageerror", error => pageErrors.push(error.message));
   const reviewedSale = sale({ id: "sale-review-ui", shopifyPaymentStatus: "pending", paymentDecisionStatus: "pending", recommendedSupplier: "quentin" });
   const reviewBoard = { ...board, items: [reviewedSale] };
   const prepared = {
@@ -761,7 +762,7 @@ async function main() {
   assert(!await release.isEnabled() && reviewPosts.length === 0, "Prüfentscheidungen lösen bereits Übergabe aus oder umgehen Dokumentprüfung");
   await panel.getByText("Alle 3 Dateien einzeln ansehen und entscheiden", { exact: true }).click();
   await panel.getByLabel("Datei: Delivery-note.pdf").selectOption("keep");
-  await panel.getByText("Produktionskartentext ansehen und bearbeiten", { exact: true }).click();
+  await panel.getByText("Produktionsangaben ansehen und bearbeiten", { exact: true }).click();
   assert((await panel.innerText()).includes("Cable Position: Bottom left"), "Auswahl aktualisiert die Produktionsvorschau nicht");
   assert(!await release.isEnabled(), "Unbezahlte Freigabe fehlt als ausdrückliche Inline-Bestätigung");
   const paymentConsent = panel.getByRole("checkbox", { name: /Ich gebe diesen Auftrag bewusst vor Zahlung frei/ });
@@ -770,7 +771,7 @@ async function main() {
   await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
   await panel.getByText(/^Gespeichert /).waitFor();
   assert(await panel.getByLabel("Datei: Delivery-note.pdf").inputValue() === "keep", "Schließen und Wiederöffnen verliert die Dateiauswahl");
-  await panel.getByText("Produktionskartentext ansehen und bearbeiten", { exact: true }).click();
+  await panel.getByText("Produktionsangaben ansehen und bearbeiten", { exact: true }).click();
   await reviewPage.getByLabel("Additional Information (English)").fill("Keep the purchased design.");
   await panel.getByText(/^Gespeichert /).waitFor();
   assert(await panel.isVisible() && (await panel.innerText()).includes("Keep the purchased design."), "Zusatztext schließt den Prüfbereich oder fehlt in der Vorschau");
@@ -779,6 +780,7 @@ async function main() {
   await panel.getByText(/^Gespeichert /).waitFor();
   assert(await reviewPage.getByLabel("Additional Information (English)").inputValue() === "Keep the purchased design.", "Neuladen verliert den Zusatztext");
   assert(await panel.getByLabel("Datei: Variant.png").inputValue() === "remove", "Neuladen verliert eine bestätigte Datei");
+  await panel.getByTestId("review-evidence-details").locator("summary").first().click();
   await panel.getByText("Interne Prüfnote ergänzen", { exact: true }).click();
   const note = panel.getByLabel("Interne Prüfnote", { exact: true });
   await note.fill("x".repeat(4001));
@@ -957,7 +959,7 @@ async function main() {
   assert(JSON.stringify(reviewDraft) === beforeEvidence && reviewPosts.length === 0, "Belegansicht verändert Entscheidungen oder startet eine Aktion");
   await history.getByRole("button", { name: "Diesen Abschnitt übernehmen", exact: true }).first().click();
   await panel.getByText(/^Gespeichert /).waitFor();
-  await panel.getByText("Produktionskartentext ansehen und bearbeiten", { exact: true }).click();
+  await panel.getByText("Produktionsangaben ansehen und bearbeiten", { exact: true }).click();
   await panel.getByRole("button", { name: "Text anpassen", exact: true }).click();
   const manualDescription = panel.getByLabel("Text für die Produktion (Englisch)");
   const retainedDescription = (await manualDescription.inputValue()) + "\nManually checked note.";
@@ -1038,18 +1040,28 @@ async function main() {
   await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
   await panel.getByText(/^Gespeichert /).waitFor();
   const overview = panel.getByRole("region", { name: "Prüfhinweise im Überblick", exact: true });
-  const readableNote = overview.getByTestId("review-note-readable");
+  const readableNote = panel.getByTestId("review-note-readable");
+  const evidenceDetails = panel.getByTestId("review-evidence-details");
+  const comparison = panel.getByTestId("review-comparison");
+  const drawingSection = comparison.getByRole("region", { name: "Aktuelle Zeichnungsprüfung", exact: true });
   const snapshotBeforeNavigation = JSON.stringify(reviewDraft), savesBeforeNavigation = draftSaves.length;
   const expectedNote = reviewDraft.approval.operatorNote;
   assert(await readableNote.textContent() === expectedNote, "Lesbare Prüfnote verliert oder interpretiert Originaltext");
   const currentDrawing = prepared.documents.find(d => d.role === "drawing" && !d.supersededById && d.recommendation !== "remove");
-  for (const finding of currentDrawing.findings) assert(await overview.getByText(finding, { exact: true }).isVisible(), "Aktueller Zeichnungsbefund fehlt im Überblick");
-  for (const old of prepared.documents.filter(d => d.supersededById)) assert(!(await overview.innerText()).includes(`Hinweise zur Zeichnung · ${old.name}`), "Ersetzte Zeichnung erscheint als aktueller Befund");
+  for (const finding of currentDrawing.findings) assert(await drawingSection.getByText(finding, { exact: true }).isVisible(), "Aktueller Zeichnungsbefund fehlt neben der Bestellung");
+  assert(await overview.getByText("Zusätzliche interne Prüfnote vorhanden", { exact: true }).isVisible(), "Eingeklappte Prüfnote ist nicht angekündigt");
+  assert(!await readableNote.isVisible(), "Lange Prüfnote dominiert die erste Ansicht");
+  assert(await panel.getByLabel("Produktionsliste", { exact: true }).inputValue() === reviewDraft.approval.priority, "Verschobene Produktionsliste verliert ihre Auswahl");
+  assert(await panel.getByLabel(/^Datei: /).count() === prepared.attachments.length, "Dateigruppe verliert eine Dateiauswahl");
+  const originalDrawingLink = drawingSection.getByRole("link", { name: currentDrawing.name, exact: true });
+  assert(await originalDrawingLink.getAttribute("href") === currentDrawing.href, "Aktueller Zeichnungslink verändert");
+  for (const old of prepared.documents.filter(d => d.supersededById)) assert(!(await drawingSection.innerText()).includes(old.name), "Ersetzte Zeichnung erscheint als aktueller Befund");
   assert(!await release.isEnabled(), "Lesbare Prüfnote umgeht offene Dateientscheidungen");
   assert(await panel.getByText("Noch erforderliche Angaben und Dateiauswahl", { exact: true }).isVisible(), "Pflichtliste bleibt irreführend beschriftet");
   for (const width of [390, 1440]) {
     await reviewPage.setViewportSize({ width, height: 1000 });
-    assert(!await readableNote.evaluate(e => e.scrollHeight > e.clientHeight + 1), "Prüfnote verlangt inneres Scrollen");
+    const [boughtBox, drawingBox] = await Promise.all([comparison.locator("fieldset").boundingBox(), drawingSection.boundingBox()]);
+    assert(width < 1024 ? drawingBox.y >= boughtBox.y + boughtBox.height : drawingBox.x >= boughtBox.x + boughtBox.width, "Vergleich folgt nicht der Bildschirmbreite");
     assert(!await reviewPage.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), "Prüfhinweise laufen horizontal über");
     if (process.env.SALES_VERGABE_UI_OVERVIEW_SCREENSHOT) await panel.screenshot({ path: process.env.SALES_VERGABE_UI_OVERVIEW_SCREENSHOT.replace(".png", `-${width}.png`) });
   }
@@ -1057,8 +1069,30 @@ async function main() {
   await reviewPage.waitForFunction(id => document.activeElement?.getAttribute("data-review-field") === `drawing.${id}`, currentDrawing.id);
   await panel.getByRole("button", { name: "Nächsten offenen Punkt ansehen", exact: true }).click();
   await reviewPage.waitForFunction(id => document.activeElement?.getAttribute("data-review-field") === `drawing.${id}`, currentDrawing.id);
-  await overview.getByRole("button", { name: "Prüfnote bearbeiten", exact: true }).click();
+  await overview.getByRole("button", { name: "Vollständige Prüfnote lesen", exact: true }).click();
+  await readableNote.waitFor({ state: "visible" });
+  assert(await readableNote.textContent() === expectedNote, "Aufklappen kürzt die ursprüngliche Prüfnote");
+  for (const width of [390, 1440]) {
+    await reviewPage.setViewportSize({ width, height: 1000 });
+    assert(!await readableNote.evaluate(e => e.scrollHeight > e.clientHeight + 1), "Geöffnete Prüfnote verlangt inneres Scrollen");
+    assert(!await reviewPage.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), "Geöffnete Prüfnote läuft horizontal über");
+  }
+  await panel.getByRole("button", { name: "Prüfnote bearbeiten", exact: true }).click();
+  await reviewPage.waitForFunction(() => document.activeElement?.getAttribute("data-review-field") === "operatorNote");
   assert(await panel.getByLabel("Interne Prüfnote", { exact: true }).inputValue() === expectedNote, "Bearbeiten öffnet nicht die bestehende Prüfnote");
+  const productionDetails = panel.getByTestId("review-production-details");
+  await productionDetails.locator("summary").first().focus();
+  await productionDetails.locator("summary").first().press("Enter");
+  assert(await panel.getByRole("button", { name: "Text anpassen", exact: true }).isVisible(), "Produktionsangaben sind nicht per Tastatur erreichbar");
+  assert((await productionDetails.locator("pre").textContent()) === reviewDraft.approval.description, "Produktionsangaben verlieren den manuellen Text");
+  assert(await panel.getByLabel("Produktionsliste", { exact: true }).isVisible(), "Produktionsliste ist nicht erreichbar");
+  assert(await panel.getByRole("button", { name: "Automatische Vorschau wiederherstellen", exact: true }).isVisible(), "Wiederherstellung des automatischen Texts fehlt");
+  await evidenceDetails.getByText("Bisheriger Titel und Beschreibung", { exact: true }).click();
+  assert(await evidenceDetails.getByText(prepared.originalDescription, { exact: true }).isVisible(), "Originalbeschreibung geht im Belegbereich verloren");
+  await evidenceDetails.getByText("Geprüfte Korrespondenz und Zuordnung", { exact: true }).click();
+  for (const source of prepared.sources.filter(source => prepared.analysis.threads.some(t => t.id === source.threadId))) {
+    assert((await evidenceDetails.textContent()).includes(source.text), "Korrespondenz fehlt im Belegbereich");
+  }
   assert(JSON.stringify(reviewDraft) === snapshotBeforeNavigation && draftSaves.length === savesBeforeNavigation && reviewPosts.length === 0, "Hinweis-/Zeichnungsnavigation schreibt den Entwurf oder startet Produktion");
   await reviewPage.reload();
   await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
@@ -1075,9 +1109,16 @@ async function main() {
   assert(await overview.count() === 0, "Einfacher Fall zeigt leeren Warnbereich");
   assert(await release.isEnabled(), "Darstellungsfix fügt dem einfachen Fall eine Freigabesicherung hinzu");
   assert(reviewPosts.length === 0, "Oberflächentest löst eine Produktionsaktion aus");
+  assert(pageErrors.length === 0, `Browser runtime errors: ${pageErrors.join(" | ")}`);
   await reviewPage.close();
 
   console.log(JSON.stringify({ ok: true, baseUrl: target, posts: posts.map((entry) => entry.body?.action || entry.method), dialogs: dialogs.length, mobileLayout, consoleErrors }, null, 2));
+  } catch (error) {
+    if (process.env.SALES_VERGABE_UI_FAILURE_SCREENSHOT) {
+      const lastPage = browser.contexts().flatMap(context => context.pages()).at(-1);
+      if (lastPage) await lastPage.screenshot({ path: process.env.SALES_VERGABE_UI_FAILURE_SCREENSHOT, fullPage: true });
+    }
+    throw error;
   } finally {
     await browser.close();
   }
