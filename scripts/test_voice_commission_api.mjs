@@ -44,3 +44,7 @@ for(const [revenue,next] of [[6000000,70000],[7000000,80000],[9000000,100000],[2
  state.rows=[{...row,sign_net_cents:revenue}];assert.equal((await (await GET(req)).json()).nextGoal,next);
 }
 console.log("PASS manual qualification, no double credit, next tier boundaries and empty coverage");
+
+state.rows=[{...row,qualifying_call_id:null,store_visit_id:"visit"}];assert.equal((await (await GET(req)).json()).creditedOffers,1);
+state.rows=[{...row,manual_confirmation_id:"manual",store_visit_id:"visit"}];assert.equal((await (await GET(req)).json()).creditedOffers,1);
+console.log("PASS store consultation qualification and no duplicate commission");
