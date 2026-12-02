@@ -1,33 +1,63 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {COMMISSION_STAFF,canViewFabienneCommission,commissionTotal} from "@/lib/ops/voice-commission";
+import {COMMISSION_STAFF,canViewFabienneCommission,commissionBreakdown} from "@/lib/ops/voice-commission";
 import {ArrowUpRight, ChevronDown, CircleAlert, Target, Wallet, X} from "lucide-react";
 import styles from "./commission-panel.module.css";
 type Data={month:string;signNetCents:number;extrasNetCents:number;creditedOffers:number;reviewOffers:number;commission:{totalCents:number;signCents:number;extraCents:number};tiers:[number,number][];nextGoal:number|null;callCoverage:{totalRequests:number;calledRequests:number;allCalledRequests:number;manuallyConfirmedRequests:number;percent:number};updatedAt:string};
 const money=(cents:number)=>new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"}).format(cents/100);
 function CommissionPlanner() {
- const [sign,setSign]=useState("60000"),[extras,setExtras]=useState("5000");
+ const [sign,setSign]=useState("89000"),[extras,setExtras]=useState("5000");
  const cents=(value:string)=>{const amount=Number(value);return value.trim()!==""&&Number.isFinite(amount)&&amount>=0&&amount<=1000000000?Math.round(amount*100):null;};
  const signCents=cents(sign),extrasCents=cents(extras);
- const result=signCents!==null&&extrasCents!==null?commissionTotal(signCents,extrasCents):null;
+ const result=signCents!==null&&extrasCents!==null?commissionBreakdown(signCents,extrasCents):null;
+ const eligible=signCents===null?0:Math.max(0,signCents-6000000);
+ const next=signCents===null?null:signCents<6000000?[6000000,0]:signCents<10000000?[10000000,22000]:signCents<15000000?[15000000,40000]:signCents<20000000?[20000000,43000]:null;
  return <section className={styles.planner} aria-labelledby="commission-planner">
-  <div className={styles.sectionHeading}><h3 id="commission-planner">Deine Provision planen</h3><span>Beispielrechnung</span></div>
-  <p className={styles.tableHint}>Monatliche Netto-Umsätze frei eingeben oder mit den Pfeilen um 5.000 € ändern.</p>
+  <div className={styles.sectionHeading}><h3 id="commission-planner">Deine Provision planen</h3><span>Beispielrechnung · getrennt vom aktuellen Monat</span></div>
+  <p className={styles.tableHint}>Stell deinen möglichen Monatsumsatz ein. Hier siehst du, was für dich dazukommt.</p>
   <div className={styles.plannerGrid}>
-   <div className={styles.plannerInputs}>{[{id:"sign",label:"Schildumsatz netto",value:sign,set:setSign},{id:"extras",label:"Zusatzoptionen & Versand netto",value:extras,set:setExtras}].map(field=><div key={field.id}>
-    <label htmlFor={"commission-plan-"+field.id}>{field.label}</label>
-    <div className={styles.plannerInput}><input id={"commission-plan-"+field.id} type="number" inputMode="decimal" min="0" max="1000000000" step="5000" value={field.value} onChange={event=>field.set(event.target.value)} aria-invalid={cents(field.value)===null} aria-describedby="commission-plan-hint"/><span>€</span>
-     <div><button type="button" aria-label={field.label+" um 5.000 Euro erhöhen"} disabled={cents(field.value)===null||Number(field.value)>=1000000000} onClick={()=>field.set(String(Math.min(1000000000,Number(field.value)+5000)))}>↑</button><button type="button" aria-label={field.label+" um 5.000 Euro senken"} disabled={cents(field.value)===null||Number(field.value)<=0} onClick={()=>field.set(String(Math.max(0,Number(field.value)-5000)))}>↓</button></div>
+   <div className={styles.plannerInputs}>{[{id:"sign",title:"Schilder",label:"Schildumsatz netto",value:sign,set:setSign,max:200000},{id:"extras",title:"Extras & Versand",label:"Zusatzoptionen & Versand netto",value:extras,set:setExtras,max:50000}].map(field=>{
+    const value=cents(field.value),rangeMax=Math.max(field.max,Math.ceil((value??0)/100000)*1000);
+    const change=(delta:number)=>field.set(String(Math.min(1000000000,Math.max(0,(value??0)/100+delta))));
+    return <div key={field.id} className={styles.planField}>
+     <label htmlFor={"commission-plan-"+field.id}>{field.title}<small>Umsatz ohne Mehrwertsteuer</small></label>
+     <div className={styles.plannerInput}><input id={"commission-plan-"+field.id} aria-label={field.label} type="number" inputMode="decimal" min="0" max="1000000000" step="any" value={field.value} onChange={event=>field.set(event.target.value)} aria-invalid={value===null} aria-describedby="commission-plan-hint"/><span>€</span>
+      <div><button type="button" aria-label={field.label+" um 1.000 Euro erhöhen"} disabled={value===null||Number(field.value)>=1000000000} onClick={()=>change(1000)}>↑</button><button type="button" aria-label={field.label+" um 1.000 Euro senken"} disabled={value===null||Number(field.value)<=0} onClick={()=>change(-1000)}>↓</button></div>
+     </div>
+     <input className={styles.planSlider} type="range" aria-label={field.label+" planen"} min="0" max={rangeMax} step="1000" value={(value??0)/100} onChange={event=>field.set(event.target.value)}/>
+     <div className={styles.rangeLabels}><span>0 €</span><span>Schritte von 1.000 €</span><span>{money(rangeMax*100)}</span></div>
+     {field.id==="sign"?<>
+      <p className={styles.planExplain}>{signCents===null?"Bitte einen gültigen Schildumsatz eingeben.":signCents<6000000?<><strong>Noch {money(6000000-signCents)} bis zum Start.</strong><br/>Unter 60.000 € Schildumsatz gibt es noch keine Provision.</>:signCents===6000000?<><strong>Startschwelle erreicht.</strong><br/>Extras & Versand zählen jetzt. Jeder weitere Euro Schildumsatz bringt dir Schildprovision.</>:<><strong>{money(signCents)} verkauft. Davon zählen {money(eligible)} für deine Schildprovision.</strong><br/>Die ersten 60.000 € sind die Startschwelle.</>}</p>
+      <div className={styles.planSegments} aria-hidden="true"><span style={{width:signCents?Math.min(signCents,6000000)/signCents*100+"%":"100%"}}/><span style={{width:signCents?eligible/signCents*100+"%":"0%"}}/></div>
+      <div className={styles.planLegend}><span><b>Erste 60.000 €</b>Startschwelle · keine Schildprovision</span><span><b>{money(eligible)}</b>Umsatz über der Startschwelle</span></div>
+     </>:<p className={styles.planExplain}>{signCents!==null&&signCents>=6000000?<><strong>Je 1.000 € bekommst du 10 € Provision.</strong><br/>{result?<>Hier: {money(extrasCents!)} × 1 % = {money(result.extraCents)}.</>:"Bitte einen gültigen Betrag eingeben."}</>:<><strong>Ab 60.000 € Schildumsatz gibt es hier 1 %.</strong><br/>Vorher erhältst du auch für Extras & Versand keine Provision.</>}</p>}
+    </div>;
+   })}
+   <details className={styles.planDetails}><summary>Wie steigt die Schildprovision?</summary><p>Zwischen 60.000 € und 100.000 € bekommst du für je 1.000 € zusätzlichen Schildumsatz 7,50 € Provision. Oberhalb von 100.000 € sind es 10 € je 1.000 €. Auch kleinere Umsatzbeträge zählen anteilig.</p><p>Zusätzlich gibt es einmal pro Monat: 220 € bei 100.000 €, weitere 400 € bei 150.000 € und weitere 430 € bei 200.000 €. Erreichte Boni bleiben bei höherem Umsatz enthalten.</p></details>
+   </div>
+   <div>
+    <div className={styles.planResult} role="status" aria-live="polite" aria-label="Beispielprovision">
+     <span className={styles.cardLabel}>Das kommt für dich dazu</span>
+     <strong className={styles.planAmount}>{result?money(result.baseCents+result.bonusCents+result.extraCents):"–"} <small>brutto</small></strong>
+     <p className={styles.planSubtitle}>Zusätzlich zu deinem Grundgehalt</p>
+     {result?<div className={styles.planParts}>
+      <div><span>Schildprovision<small>{signCents!<=6000000?"Für Umsatz über 60.000 €":signCents!<=10000000?money(eligible)+" über der Startschwelle × 0,75 %":"300 € bis 100.000 € + "+money(signCents!-10000000)+" × 1 %"}</small></span><b>{money(result.baseCents)}</b></div>
+      <div><span>Erreichte Zielboni<small>{result.bonusCents?(signCents!>=20000000?"220 € + 400 € + 430 €":signCents!>=15000000?"220 € + 400 €":"Ziel 100.000 € erreicht"):"Noch keine Zielmarke erreicht"}</small></span><b>{money(result.bonusCents)}</b></div>
+      <div><span>Extras & Versand<small>{signCents!>=6000000?"1 % von "+money(extrasCents!):"Ab 60.000 € Schildumsatz freigeschaltet"}</small></span><b>{money(result.extraCents)}</b></div>
+     </div>:<p>Bitte zwei gültige, nicht negative Beträge eingeben.</p>}
     </div>
-   </div>)}</div>
-   <div className={styles.planResult} role="status" aria-live="polite" aria-label="Beispielprovision">
-    <span className={styles.cardLabel}>Voraussichtliche Provision · brutto</span>
-    <strong className={styles.planAmount}>{result?money(result.totalCents):"–"}</strong>
-    {result?<div className={styles.breakdown}><span>Schilder <b>{money(result.signCents)}</b></span><span>Zusatzoptionen & Versand <b>{money(result.extraCents)}</b></span></div>:<p>Bitte zwei gültige, nicht negative Beträge eingeben.</p>}
+    {signCents!==null&&<div className={styles.planGoal}>
+     <h4>{next?(next[1]?"Dein nächster Zielbonus":"Dein erstes Ziel"):"Alle drei Ziele erreicht"}</h4>
+     <strong className={styles.goalAmount}>{money(next?next[0]:20000000)} Schildumsatz</strong>
+     <span className={styles.planBonus}>{next?(next[1]?"+"+money(next[1])+" extra brutto":"Provision freischalten"):"1.050 € Zielboni enthalten"}</span>
+     <p>{next?(next[1]?"Sobald du diese Umsatzmarke im Monat erreichst, kommen "+money(next[1])+" zusätzlich dazu. Der Bonus wird einmal für diesen Monat eingerechnet.":"Ab dieser Marke bekommst du 1 % auf Extras & Versand. Für Schildumsatz oberhalb dieser Marke beginnt deine laufende Provision."):"Die Boni von 220 €, 400 € und 430 € sind oben bereits eingerechnet."}</p>
+     <div className={styles.progress} aria-hidden="true"><span style={{width:(next?Math.min(100,signCents/next[0]*100):100)+"%"}}/></div>
+     <p><b>{next?"Noch "+money(next[0]-signCents)+" Schildumsatz bis dahin.":"Alle erreichten Boni sind in deiner Summe enthalten."}</b></p>
+    </div>}
    </div>
   </div>
-  <p id="commission-plan-hint" className={styles.planHint}>{signCents!==null&&signCents>=6000000?"1 % auf Zusatzoptionen & Versand freigeschaltet.":"1 % auf Zusatzoptionen & Versand erst ab 60.000 € Schildumsatz netto."} Die Schildprovision richtet sich nach der erreichten Stufe; Zwischenbeträge erhöhen sie nicht anteilig.</p>
-  <p className={styles.planHint}>Es gelten die Bedingungen unten: nur zugeordnete, provisionsfähige Abschlüsse. Diese Beispielwerte verändern weder erfasste Umsätze noch die aktuelle Provision.</p>
+  <p id="commission-plan-hint" className={styles.planHint}>Eigene Beträge werden centgenau übernommen. Nur zum Ausprobieren: Dein tatsächlicher Umsatz bleibt unverändert. Alle Provisionen sind brutto – vor Abzug von Steuern und Sozialabgaben.</p>
+  <p className={styles.planHint}>Es gelten die Bedingungen unten: nur zugeordnete, provisionsfähige Abschlüsse.</p>
  </section>;
 }
 export function CommissionPanel({staffId}:{staffId?:string}) {
@@ -45,7 +75,6 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
   void read();const timer=setInterval(()=>void read(),30000);return()=>{live=false;controller.abort();clearInterval(timer);};
  },[open,allowed]);
  if(!allowed)return null;
- const currentTier=data?data.tiers.reduce((last,[revenue],i)=>data.signNetCents>=revenue*100?i:last,-1):-1;
  const month=data?new Intl.DateTimeFormat("de-DE",{month:"long",year:"numeric",timeZone:"Europe/Berlin"}).format(new Date(data.month+"-01T12:00:00Z")):"";
  const goalAmount=data?.tiers.find(([revenue])=>revenue===data.nextGoal)?.[1]??0;
  const progress=data?.nextGoal?Math.min(100,Math.max(0,data.signNetCents/(data.nextGoal*100)*100)):100;
@@ -91,22 +120,7 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
      <div><dt>Zugeordnete Abschlüsse</dt><dd>{data.creditedOffers}</dd></div>
     </dl>
     {data.reviewOffers>0&&<div className={styles.review} role="status"><CircleAlert size={18} aria-hidden="true"/><div><strong>{data.reviewOffers} {data.reviewOffers===1?"Abschluss noch in Prüfung":"Abschlüsse noch in Prüfung"}</strong><p>Zuordnung oder Betrag sind noch offen. Diese Abschlüsse sind nicht eingerechnet.</p></div></div>}
-    <section aria-labelledby="commission-tiers">
-     <div className={styles.sectionHeading}><h3 id="commission-tiers">Provisionsstufen</h3><span>{currentTier>=0?"Aktuelle Stufe markiert":"Erste Stufe ab "+money(data.tiers[0][0]*100)}</span></div>
-     <p className={styles.tableHint}>Monatlicher Schildumsatz netto → gesamte Provision auf Schilder, brutto</p>
-     <p className={styles.thresholdNote}><strong>Ab genau 60.000 € freigeschaltet:</strong> 1 % auf Zusatzoptionen und Versand. Die 0 € in der ersten Zeile betreffen nur Schilder; deren erste feste Provision beträgt 75 € ab 70.000 €.</p>
-     <table className={styles.tiers}><thead><tr><th>Schildumsatz ab</th><th><span className={styles.srOnly}>Fortschritt und Zielmarken</span></th><th>Provision auf Schilder</th></tr></thead>
-      <tbody>{data.tiers.map(([revenue,amount],i)=>{
-       const current=i===currentTier, reached=data.signNetCents>=revenue*100, goal=[100000,150000,200000].includes(revenue);
-       return <tr key={revenue} className={current?styles.current:reached?styles.reached:undefined} aria-current={current?"step":undefined}>
-        <th scope="row">{money(revenue*100)}{current&&<span className={styles.badge}>Aktuell</span>}</th>
-        <td><div className={styles.tierTrack}><span className={goal?styles.milestone:undefined} style={{width:(revenue/data.tiers[data.tiers.length-1][0]*100)+"%"}}/></div>{goal&&<span className={styles.goalTag}>Ziel</span>}</td>
-        <td>{money(amount*100)}</td>
-       </tr>;
-      })}</tbody>
-     </table>
-    </section>
-    <CommissionPlanner/>
+    <details className={styles.plannerDisclosure}><summary>Beispiel-Provision berechnen<ChevronDown size={17} aria-hidden="true"/></summary><CommissionPlanner/></details>
     <details className={styles.rules}><summary>So wird die Provision berechnet<ChevronDown size={17} aria-hidden="true"/></summary><div>
      <p>Dezember 2026 ist der Testmonat. Es zählen Fabiennes bestätigte ausgehende Gespräche ab 1. Dezember: mindestens 60 Sekunden und eine Unterschrift innerhalb von 30 Tagen danach.</p>
      <p>Einmalige Ausnahme: Rahims manuell bestätigte Anrufnotizen vom 01.12.2026 zählen ohne gemessene Mindestdauer. Die Anrufquote zählt auch Wählversuche; diese allein begründen keine Provision.</p>
