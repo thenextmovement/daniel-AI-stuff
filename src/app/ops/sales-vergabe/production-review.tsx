@@ -234,6 +234,9 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
     && c.evidence.length > 0 && c.evidence.every(e => review.sources.some(source => source.id === e.sourceId && source.kind === "card"))) || [];
   const previousCardNoteIds = new Set(previousCardNotes.map(c => c.id));
   const openPreviousCardNotes = previousCardNotes.filter(c => !approval?.decisions[c.id]);
+  const openContentQuestions = review?.analysis.changes.filter(c => !approval?.decisions[c.id]
+    && (c.kind !== "addition" || c.questionOnly) && !previousCardNoteIds.has(c.id)) || [];
+  const drawingHints = drawingCandidates.filter(document => document.findings.length > 0);
   const openCardNoteProblems = problems.filter(p => p.code === "decision_missing" && previousCardNotes.some(c => p.field === `decisions.${c.id}`)).length;
   const openSteps = review && approval ? reviewOpenStepCount(review, approval, issues) - Math.max(0, openCardNoteProblems - 1) : 0;
   function decideOpenCardNotes(action: "accept" | "reject") {
@@ -259,12 +262,16 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
     : problems.some(p => !["decision_missing", "thread_missing", "attachment_missing"].includes(p.code)) ? "Angaben korrigieren"
     : issues.length ? `${openSteps} ${openSteps === 1 ? "Entscheidung" : "Entscheidungen"} offen`
     : paymentNeeded ? "Freigabe vor Zahlung bestätigen" : "Alles geprüft – du kannst freigeben";
-  const nextProblem = problems.find(problem => problem.field);
+  // Change only navigation priority; the validation result and release gate stay intact.
+  const nextProblem = problems.find(p => p.field && !["decision_missing", "thread_missing", "attachment_missing"].includes(p.code))
+    || problems.find(p => p.field && p.code !== "attachment_missing")
+    || problems.find(p => drawingCandidates.some(d => p.field === `attachments.${d.attachmentId}`))
+    || problems.find(p => p.field);
   const nextField = nextProblem?.field;
   const nextChange = review?.analysis.changes.find(change => nextField === `decisions.${change.id}`);
   const nextCardNote = previousCardNotes.some(change => nextField === `decisions.${change.id}`);
   const nextFile = review?.attachments.find(file => nextField === `attachments.${file.id}`);
-  const nextDrawing = nextFile && drawingCandidates.some(document => document.attachmentId === nextFile.id);
+  const nextDrawing = nextFile && drawingCandidates.find(document => document.attachmentId === nextFile.id);
   const nextPrompt = nextCardNote ? "Welche bisherigen Absprachen gelten noch?"
     : nextDrawing ? "Passt diese Zeichnung zur Bestellung?"
     : nextFile ? "Wird diese Datei für die Produktion gebraucht?"
@@ -353,6 +360,24 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
           </div>)}</div>
           <p className="mt-3 border-t border-stone-100 pt-3 text-xs text-stone-500">Grundlage: angenommene Bestellung und gekauftes Design. Abweichende Karten- oder Mailangaben werden separat geprüft.</p>
         </fieldset>
+        {openContentQuestions.length || drawingHints.length || approval.operatorNote.trim() ? <section aria-label="Prüfhinweise im Überblick" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
+          <h4 className="font-semibold">Prüfhinweise im Überblick</h4>
+          <p className="mt-1 text-xs text-stone-600">Vorhandene Hinweise und interne Notizen. Du prüfst die Belege und entscheidest; das Lesen bestätigt nichts.</p>
+          {openContentQuestions.length ? <ul className="mt-3 space-y-2">{openContentQuestions.map(change => <li key={change.id}>
+            <p className="whitespace-pre-wrap break-words">{change.reason}</p>
+            <button type="button" className="mt-1 underline" onClick={() => focusField(`decisions.${change.id}`)}>Rückfrage und Belege ansehen</button>
+          </li>)}</ul> : null}
+          {drawingHints.map(document => <div key={document.id} className="mt-3">
+            <p className="font-medium">Hinweise zur Zeichnung · {document.name}</p>
+            <ul className="mt-1 list-disc space-y-1 pl-5">{document.findings.map((finding, i) => <li key={i} className="whitespace-pre-wrap break-words">{finding}</li>)}</ul>
+            <button type="button" className="mt-2 underline" onClick={() => focusField(`drawing.${document.id}`)}>Zeichnung und Belege ansehen</button>
+          </div>)}
+          {approval.operatorNote.trim() ? <div className="mt-3 border-t border-amber-200 pt-3">
+            <p className="font-medium">Interne Prüfnote</p>
+            <p data-testid="review-note-readable" className="mt-1 whitespace-pre-wrap break-words">{approval.operatorNote}</p>
+            <button type="button" className="mt-2 underline" onClick={() => focusField("operatorNote")}>Prüfnote bearbeiten</button>
+          </div> : null}
+        </section> : null}
         <div className="mt-4 grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)]">
           <div className="min-w-0 space-y-4">
             <div className="rounded-lg border border-stone-200 bg-white p-3 text-sm">
@@ -362,7 +387,7 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
                 <p className="text-xs font-medium text-stone-500">Als Nächstes</p>
                 <p className="mt-1 font-medium text-stone-950">{nextPrompt}</p>
                 {nextFile ? <p className="mt-1 break-words text-xs text-stone-600">{reviewAttachmentLabel(review, nextFile)}</p> : null}
-                <button type="button" className="mt-3 rounded-lg bg-stone-950 px-3 py-2 text-sm font-medium text-white" onClick={() => focusField(nextField)}>Nächsten offenen Punkt ansehen</button>
+                <button type="button" className="mt-3 rounded-lg bg-stone-950 px-3 py-2 text-sm font-medium text-white" onClick={() => focusField(nextDrawing ? `drawing.${nextDrawing.id}` : nextField)}>Nächsten offenen Punkt ansehen</button>
                 <p className="mt-2 text-xs text-stone-500">Öffnet die passende Stelle. Du entscheidest dort selbst.</p>
               </div> : null}
               <p className="mt-3 text-xs text-stone-600">Du entscheidest, was für die Produktion gilt. Eine Begründung ist optional.</p>
@@ -448,12 +473,12 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
 
             <div><h4 className="text-sm font-semibold">Zeichnung mit der Bestellung vergleichen</h4>
               {drawingCandidates.length !== 1 ? <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">{drawingCandidates.length ? "Mehrere Zeichnungen kommen infrage. Welche gehört zur gekauften Ausführung?" : "Eine passende Zeichnung ist noch nicht eindeutig ermittelt. Bitte die vorhandenen Dateien prüfen."}</p> : <p className="mt-1 text-xs text-stone-600">Diese Zeichnung ist zur Prüfung vorgesehen. Die Übereinstimmung mit dem gekauften Design muss noch bestätigt werden.</p>}
-              {otherDrawingCandidates.map(document => <section key={document.id} className="mt-3 rounded-lg border border-stone-200 bg-white p-3 text-sm">
+              {otherDrawingCandidates.map(document => <section key={document.id} tabIndex={-1} data-review-field={`drawing.${document.id}`} className="mt-3 rounded-lg border border-stone-200 bg-white p-3 text-sm">
                 <a href={safeLink(document.href)} target="_blank" rel="noreferrer" className="break-words font-medium underline">{document.name}</a>
                 <p className="mt-2">{document.summary}</p>{document.findings.map((finding, i) => <p key={i} className="mt-2 text-amber-900">{finding}</p>)}
                 {document.origin === "trello" ? <button type="button" disabled={locked} aria-pressed={approval.attachments[document.attachmentId] === "keep"} className={`${buttonClass} mt-3`} onClick={() => update({ attachments: { ...approval.attachments, [document.attachmentId]: "keep" } })}>Zeichnung selbst geprüft – verwenden</button> : null}
               </section>)}
-              {drawingRecommendations.map(({ document, recommendation, sizeUpdate }) => <section key={document.id} aria-label={`PDF-Empfehlung: ${document.name}`} className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
+              {drawingRecommendations.map(({ document, recommendation, sizeUpdate }) => <section key={document.id} tabIndex={-1} data-review-field={`drawing.${document.id}`} aria-label={`PDF-Empfehlung: ${document.name}`} className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
                 <p className="text-xs font-medium text-amber-900">Automatisch erkannte Abweichung – bitte prüfen</p>
                 {approval.attachments[document.attachmentId] ? <p className="mt-2 font-medium text-emerald-800">Dateiauswahl entschieden: {approval.attachments[document.attachmentId] === "keep" ? "behalten" : "sichern und entfernen"}</p> : null}
                 <h5 className="mt-1 font-semibold">{sizeUpdate?.confirmed ? "UPDATE NEW SIZE vorbereitet" : sizeUpdate ? "Produktionsmaße bestätigen und Größen-Update vorbereiten" : recommendation.title}</h5>
@@ -528,7 +553,7 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
             </div> : null}
             {retainedLocal ? <details className="rounded-lg border p-3 text-xs"><summary>Vorherige lokale Auswahl ansehen</summary>{draftSummary(retainedLocal.input, retainedLocal.review)}</details> : null}
             {error ? <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-950"><p className="font-semibold">{statusTitle}</p><p className="mt-1 whitespace-pre-line">{error}</p>{recoveryAction !== "edit" ? <button type="button" className={`${buttonClass} mt-2`} disabled={busy || saving || (recoveryAction === "prepare" && Boolean(handoff?.releaseAttempted))} onClick={() => void load(recoveryAction === "prepare")}>{recoveryAction === "prepare" ? "Neu vorbereiten – Entscheidungen abgleichen" : "Stand laden"}</button> : null}<p className="mt-2 text-xs">{statusUnclear || handoff?.status === "pending" ? "Solange der Übergabestand unklar ist, wird keine weitere Freigabe gestartet." : "Dein gespeicherter Entwurf bleibt erhalten."}</p></div> : null}
-            {issues.length || blockReason ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm"><p className="font-semibold">Was vor der Freigabe noch fehlt</p>{blockReason ? <p className="mt-2">{blockReason}</p> : null}<details className="mt-2"><summary className="cursor-pointer">Alle offenen Punkte ansehen</summary><ul className="mt-2 space-y-2">{problems.map((problem, i) => <li key={i}>{problem.message.replace(/^Entscheidung fehlt: /, "").replace(/^Datei prüfen: /, "Dateiauswahl: ")}{problem.field ? <button type="button" className="ml-2 underline" onClick={() => focusField(problem.field!)}>Zum Punkt</button> : null}</li>)}</ul></details></div> : null}
+            {issues.length || blockReason ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm"><p className="font-semibold">Was vor der Freigabe noch fehlt</p>{blockReason ? <p className="mt-2">{blockReason}</p> : null}<details className="mt-2"><summary className="cursor-pointer">Noch erforderliche Angaben und Dateiauswahl</summary><ul className="mt-2 space-y-2">{problems.map((problem, i) => <li key={i}>{problem.message.replace(/^Entscheidung fehlt: /, "").replace(/^Datei prüfen: /, "Dateiauswahl: ")}{problem.field ? <button type="button" className="ml-2 underline" onClick={() => focusField(problem.field!)}>Zum Punkt</button> : null}</li>)}</ul></details></div> : null}
             {paymentConfirmation ? <label className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><input type="checkbox" disabled={transferring} checked={paymentConfirmed} onChange={e => setPaymentConfirmed(e.target.checked)} className="mt-1" /><span>Ich gebe diesen Auftrag bewusst vor Zahlung frei.<span className="mt-1 block text-xs">Die Zahlung bleibt offen.</span></span></label> : null}
             <p className="text-xs text-stone-600">Erst mit diesem Button wird der Auftrag an die Produktion übergeben. Du bestätigst damit den Kartentext, die Dateiauswahl, das Titelbild und die Produktionsliste.</p>
             <button type="button" disabled={releaseBlocked} onClick={() => void release()} className="w-full rounded-lg bg-stone-950 px-4 py-3 text-sm font-semibold text-white disabled:bg-stone-300">{saving ? "Übergabe wird geprüft …" : handoff?.status === "partial" ? "Geprüfte Übergabe fortsetzen" : "Geprüft – an Produktion freigeben"}</button>

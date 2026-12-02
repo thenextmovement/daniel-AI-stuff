@@ -134,3 +134,45 @@ Quote-Suite: 1.990 bestanden, zwei bestehende Skips, keine Fehler (1.992 gesamt;
 lokal TAP-Reporter). Produktions-Build, TypeScript und Diff-Prüfung bestanden.
 Keine echten Entwurfs-, Nachrichten- oder Produktionsaktionen. Veröffentlichung
 und anschließender Live-Nachweis stehen weiter aus.
+
+## Prüfhinweise vor Dateiverwaltung – Minimalfix vom 02.12.2026
+
+Lokal umgesetzt; Veröffentlichung und zeitgemessener Mitarbeitertest offen.
+Direkt nach der Bestellgrundlage erscheinen offene inhaltliche Rückfragen,
+vorhandene Befunde aktueller Zeichnungen und die interne Prüfnote als vollständig
+lesbarer Text. Historische Kartenblöcke bleiben im bisherigen Sammelbereich;
+ersetzte Zeichnungen werden nicht als aktuelle Befunde wiederholt. Die Notiz
+bleibt wörtlich erhalten und ist ausdrücklich keine automatisch interpretierte
+Entscheidungsliste. Ihre Bearbeitung öffnet dasselbe bestehende Eingabefeld.
+
+Die nächste Aufgabe priorisiert notwendige Fehlerkorrekturen, danach offene
+inhaltliche Entscheidungen, danach aktuelle Zeichnungen vor sonstigen Dateien.
+Der Zeichnungssprung fokussiert die bestehende Prüfsektion einschließlich
+Originalverweis und Belegen. „Noch erforderliche Angaben und Dateiauswahl“
+bezeichnet jetzt präzise die vorhandene technische Validierungsliste.
+
+Ziel: vorhandene Erkenntnisse ohne versteckten Notizscrollbereich auffindbar
+machen. Nachbar: Speicherung, Konflikte, manueller Kartentext, alle vorhandenen
+Entscheidungen und Freigabeprüfungen bleiben unverändert. Wirkung: nur Darstellung
+und Fokusnavigation; Lesen/Navigation speichern und bestätigen nichts. Kein
+PDF-Viewer, keine neue KI-Analyse, keine API-/Schema-/Workflowänderung.
+
+Der vorhandene UI-Smoke prüft zusätzlich vollständigen Notizerhalt, aktuelle
+Zeichnungsbefunde, Zeichnungsnavigation vor älteren Bildern, unveränderte
+Entwurfsdaten/Schreibanzahl bei Navigation und Neuladen, 390/1440 px sowie einen
+einfachen Fall ohne leeren Warnbereich oder zusätzliche Freigabevoraussetzung.
+Eine optionale lokale Referenzdatei über SALES_VERGABE_UI_OVERVIEW_FIXTURE
+prüft den gemeldeten Entwurf; Kundendaten werden nicht eingecheckt. Vorhandene
+Speicher-, Konflikt-, manuelle-Text- und Freigabeszenarien bleiben im selben Test.
+Ein automatisierter Klicktest beweist keine menschliche Prüfung in 60 Sekunden.
+Rückweg: nur diesen UI-/Test-/Dokumentationsdiff zurücknehmen; keine Datenrücksetzung.
+
+Verifikation am 02.12.2026: 72 fokussierte Tests bestanden; vollständige Quote-Suite
+2.001 Tests, davon 1.999 bestanden und zwei bestehende Skips. Unter Node 24
+benötigt der vorhandene QC-Unterprozesstest den TAP-Reporter; der erste Lauf
+scheiterte nur an dessen erwarteter Reporter-Ausgabe, der erneute vollständige
+Lauf mit NODE_OPTIONS=--test-reporter=tap bestand. Keine Änderung dieses Tests.
+Beide vollständigen UI-Läufe (synthetisch und mit lokaler PIZZA-Kopie) bestanden,
+ohne Browserfehler; Ansichten bei 390/1440 px zusätzlich visuell kontrolliert.
+TypeScript, Produktions-Build, acht bestehende Deploy-Tests und Diff-Prüfung
+bestanden. Kein echter Entwurf oder Auftrag wurde für diese Prüfung verändert.

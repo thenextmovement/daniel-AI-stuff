@@ -11,6 +11,8 @@ Stand: 2026-07-21, verifiziert gegen Ops `origin/main` auf Commit `d3e14db4e1da4
 
 ## Aktueller Befund
 
+- `[lokal implementiert; Veröffentlichung offen, 2026-12-02]` Minimalfix: vorhandene Prüfhinweise und vollständige interne Notiz direkt unter der Bestellung; aktuelle Zeichnung vor sonstigen Dateientscheidungen; eindeutige Bezeichnung der Pflichtliste. Speicher-/Freigabevertrag unverändert. [Umfang, Prüfung und Rückweg](./REVIEW-CLARITY.md#prüfhinweise-vor-dateiverwaltung--minimalfix-vom-02122026).
+
 - `[lokal implementiert; Veröffentlichung offen, 2026-12-02]` Bestätigtes englisches Kartenschema: Update-Stichpunkte vor Additional Information und vollständigen Produktionsdaten. Inline-Sonderhinweise (z.B. doppelseitig), vorhandene Entscheidungen und manuelle Texte bleiben geschützt. [Vertrag und Rückweg](./PRODUCTION-REVIEW.md#englischer-produktionstext-reihenfolge-und-erhalt-2026-12-02).
 
 - `[lokale Vorschau, Veröffentlichung nicht freigegeben, 2026-12-01]` Nach Mitarbeiterfeedback zum komplexen Prüfstand: gekaufte Ausführung und zu prüfende Zeichnung vorn; weitere PDFs, Bildsammlung und Produktionskartentext zunächst eingeklappt. Offene Fragen und unklare Zeichnungszuordnung bleiben sichtbar. Historische Kartenhinweise bleiben gebündelt. Nur offene Kartenentscheidungen können gemeinsam gesetzt werden; frühere Entscheidungen und manueller Textabgleich bleiben erhalten. [Umfang, Prüfung und Grenzen](./REVIEW-CLARITY.md).

@@ -1020,6 +1020,61 @@ async function main() {
   await panel.getByText(/^Gespeichert /).waitFor();
   assert(reviewDraft.approval.attachments["drawing-probe"] === "keep", "Erneute Größenbestätigung behält die Referenzzeichnung nicht");
   assert(reviewDraft.approval.confirmed === false && reviewPosts.length === 0, "Größenbestätigung gibt Produktion frei");
+  // Readable notes and drawing-first navigation must not modify the stored draft.
+  // An optional local copy exercises the actual reported case without committing customer data.
+  const overviewFixture = process.env.SALES_VERGABE_UI_OVERVIEW_FIXTURE;
+  if (overviewFixture) {
+    const state = JSON.parse(readFileSync(overviewFixture, "utf8"));
+    Object.assign(prepared, state.review, { saleId: reviewedSale.id });
+    prepared.products = prepared.products.map(p => ({ ...p, imageUrl: process.env.SALES_VERGABE_UI_PURCHASED_IMAGE ? "/clarity-purchased-design.png" : "/neontrip-ops-logo.svg" }));
+    reviewDraft = structuredClone(state.draft);
+  } else {
+    prepared.attachments.unshift({ ...prepared.attachments[0], id: "older-image", name: "older-image.png", mimeType: "image/png" });
+    reviewDraft = { ...reviewDraft, approval: { ...reviewDraft.approval, attachments: {}, decisions: {}, confirmed: false,
+      operatorNote: "OFFEN:\n1. Maßbezug einschließlich Halterung klären.\n2. Pfeilkorpus statt Loose Letters.\n3. IP67 ausdrücklich bestätigen.\n\n" + "Interner Originalhinweis bleibt vollständig erhalten. ".repeat(12) }, edited: true };
+  }
+  reviewPosts.length = 0;
+  await reviewPage.reload();
+  await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
+  await panel.getByText(/^Gespeichert /).waitFor();
+  const overview = panel.getByRole("region", { name: "Prüfhinweise im Überblick", exact: true });
+  const readableNote = overview.getByTestId("review-note-readable");
+  const snapshotBeforeNavigation = JSON.stringify(reviewDraft), savesBeforeNavigation = draftSaves.length;
+  const expectedNote = reviewDraft.approval.operatorNote;
+  assert(await readableNote.textContent() === expectedNote, "Lesbare Prüfnote verliert oder interpretiert Originaltext");
+  const currentDrawing = prepared.documents.find(d => d.role === "drawing" && !d.supersededById && d.recommendation !== "remove");
+  for (const finding of currentDrawing.findings) assert(await overview.getByText(finding, { exact: true }).isVisible(), "Aktueller Zeichnungsbefund fehlt im Überblick");
+  for (const old of prepared.documents.filter(d => d.supersededById)) assert(!(await overview.innerText()).includes(`Hinweise zur Zeichnung · ${old.name}`), "Ersetzte Zeichnung erscheint als aktueller Befund");
+  assert(!await release.isEnabled(), "Lesbare Prüfnote umgeht offene Dateientscheidungen");
+  assert(await panel.getByText("Noch erforderliche Angaben und Dateiauswahl", { exact: true }).isVisible(), "Pflichtliste bleibt irreführend beschriftet");
+  for (const width of [390, 1440]) {
+    await reviewPage.setViewportSize({ width, height: 1000 });
+    assert(!await readableNote.evaluate(e => e.scrollHeight > e.clientHeight + 1), "Prüfnote verlangt inneres Scrollen");
+    assert(!await reviewPage.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), "Prüfhinweise laufen horizontal über");
+    if (process.env.SALES_VERGABE_UI_OVERVIEW_SCREENSHOT) await panel.screenshot({ path: process.env.SALES_VERGABE_UI_OVERVIEW_SCREENSHOT.replace(".png", `-${width}.png`) });
+  }
+  await overview.getByRole("button", { name: "Zeichnung und Belege ansehen", exact: true }).first().click();
+  await reviewPage.waitForFunction(id => document.activeElement?.getAttribute("data-review-field") === `drawing.${id}`, currentDrawing.id);
+  await panel.getByRole("button", { name: "Nächsten offenen Punkt ansehen", exact: true }).click();
+  await reviewPage.waitForFunction(id => document.activeElement?.getAttribute("data-review-field") === `drawing.${id}`, currentDrawing.id);
+  await overview.getByRole("button", { name: "Prüfnote bearbeiten", exact: true }).click();
+  assert(await panel.getByLabel("Interne Prüfnote", { exact: true }).inputValue() === expectedNote, "Bearbeiten öffnet nicht die bestehende Prüfnote");
+  assert(JSON.stringify(reviewDraft) === snapshotBeforeNavigation && draftSaves.length === savesBeforeNavigation && reviewPosts.length === 0, "Hinweis-/Zeichnungsnavigation schreibt den Entwurf oder startet Produktion");
+  await reviewPage.reload();
+  await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
+  await panel.getByText(/^Gespeichert /).waitFor();
+  assert(JSON.stringify(reviewDraft) === snapshotBeforeNavigation && await readableNote.textContent() === expectedNote, "Neuladen verändert manuellen Text, Entscheidungen oder Prüfnote");
+  // A quiet case must not acquire an empty warning or a new release prerequisite.
+  prepared.analysis = { summary: "Keine zusätzlichen Rückfragen", threads: [], changes: [] };
+  prepared.documents = [{ ...currentDrawing, recommendation: "keep", findings: [] }];
+  reviewDraft = { ...reviewDraft, requestedDeliveryDate: "2026-06-18", manualTextNeedsReview: false, approval: { ...reviewDraft.approval, decisions: {},
+    operatorNote: "", attachments: Object.fromEntries(prepared.attachments.map(a => [a.id, "keep"])) } };
+  await reviewPage.reload();
+  await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
+  await panel.getByText(/^Gespeichert /).waitFor();
+  assert(await overview.count() === 0, "Einfacher Fall zeigt leeren Warnbereich");
+  assert(await release.isEnabled(), "Darstellungsfix fügt dem einfachen Fall eine Freigabesicherung hinzu");
+  assert(reviewPosts.length === 0, "Oberflächentest löst eine Produktionsaktion aus");
   await reviewPage.close();
 
   console.log(JSON.stringify({ ok: true, baseUrl: target, posts: posts.map((entry) => entry.body?.action || entry.method), dialogs: dialogs.length, mobileLayout, consoleErrors }, null, 2));
@@ -1029,6 +1084,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(`Sales-Vergabe UI Smoke fehlgeschlagen: ${error.message}`);
+  console.error(`Sales-Vergabe UI Smoke fehlgeschlagen: ${error.stack || error.message}`);
   process.exit(1);
 });
