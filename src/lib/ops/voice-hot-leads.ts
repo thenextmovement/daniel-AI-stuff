@@ -128,5 +128,17 @@ export async function saveVoiceHotLead(input:Record<string,unknown>){
  if(Number(input.stage)===1&&offer?.sentAt&&Date.parse(offer.sentAt)<=captured)throw invalid("Anrufstufe veraltet. Bitte aktualisieren.");
  if(Number(input.stage)>1&&(!offer?.sentAt||Date.parse(offer.sentAt)>captured))throw invalid("Das Angebot war zu diesem Zeitpunkt noch nicht gesendet.");
  try{return await supabaseRpc(followup?"save_voice_hot_lead_followup":"save_voice_hot_lead_v2",{...(followup?{p_followup:followup}:{}),p_request_id:requestId,p_customer_id:customerId,p_status:input.status,p_source_at:input.sourceAt,p_due_date:dueDate,p_due_at:dueAt,p_revision:input.revision,p_stage:Number(input.stage),p_action_id:actionId,p_captured_at:input.capturedAt});}
- catch(error){if(error instanceof SupabaseRestError&&String(error.details).includes("revision_conflict"))throw new QuoteValidationError("Dieser Eintrag wurde inzwischen geändert. Bitte aktualisieren.",["revision_conflict"],409);throw error;}
+ catch(error){
+  if(error instanceof SupabaseRestError&&String(error.details).includes("revision_conflict")){
+   // Another operator may already have saved this exact outcome. Re-read, never replay a write.
+   if(input.status==='reached'){
+    const latest=(await candidates({id:"eq."+requestId,customer_id:"eq."+customerId}))[0];
+    if(latest?.list_status==='reached'&&latest.stage===Number(input.stage)&&latest.outcomes?.[Number(input.stage) as LeadStage]==='reached'&&latest.source_at&&Date.parse(latest.source_at)===Date.parse(input.sourceAt)){
+     return {status:'reached',revision:latest.revision};
+    }
+   }
+   throw new QuoteValidationError("Dieser Eintrag wurde inzwischen geändert. Bitte aktualisieren.",["revision_conflict"],409);
+  }
+  throw error;
+ }
 }

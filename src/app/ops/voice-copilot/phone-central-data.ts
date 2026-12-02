@@ -8,6 +8,7 @@ export async function readPhoneCentralResponse<T>(response: Response, fallback: 
   // Proxies can return HTML even while the Ops session is valid.
   if (response.status === 401) throw new Error("Deine Sitzung ist abgelaufen. Bitte öffne die Seite erneut.");
   const data = await response.json().catch(() => null);
+  if (response.status === 409 && data?.ok === false && Array.isArray(data.issues) && data.issues.includes("revision_conflict")) throw new Error("Dieser Eintrag wurde inzwischen geändert. Bitte aktualisieren und den aktuellen Stand vor einer weiteren Änderung prüfen.");
   if (!response.ok || !data || data.ok !== true) throw new Error(fallback);
   return data as T;
 }
