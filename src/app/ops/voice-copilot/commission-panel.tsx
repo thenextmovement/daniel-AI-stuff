@@ -107,11 +107,12 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
      </section>
     </div>
     <section className={styles.coverage} aria-label="Anrufquote im aktuellen Monat">
-     <div className={styles.sectionHeading}><h3>Anfragen · {month}</h3><span>{data.callCoverage.percent} % angerufen</span></div>
-     <strong className={styles.coverageCount}>{data.callCoverage.calledRequests} von {data.callCoverage.totalRequests} Anfragen angerufen</strong>
+     <div className={styles.sectionHeading}><h3>Deine Anrufe · {month}</h3><span>{loading?"Wird aktualisiert …":"Automatisch alle 30 Sekunden aktualisiert"}</span></div>
+     <strong className={styles.coverageCount}>{data.callCoverage.allCalledRequests} unterschiedliche Anfragen angerufen</strong>
+     <p>{data.callCoverage.calledRequests} neue Anfragen aus diesem Monat + {Math.max(0,data.callCoverage.allCalledRequests-data.callCoverage.calledRequests)} ältere Anfragen.</p>
+     <p><b>Von den {data.callCoverage.totalRequests} neu eingegangenen Anfragen dieses Monats hast du {data.callCoverage.calledRequests} angerufen.</b> Noch {Math.max(0,data.callCoverage.totalRequests-data.callCoverage.calledRequests)} ohne Anruf.</p>
      <div className={styles.progress} role="progressbar" aria-label="Anrufquote" aria-valuenow={data.callCoverage.percent} aria-valuemin={0} aria-valuemax={100}><span style={{width:data.callCoverage.percent+"%"}}/></div>
-     <p>Neue Anfragen dieses Monats, von Fabienne angerufen. Jede Anfrage zählt einmal, auch bei mehreren Versuchen.</p>
-     <p><b>{data.callCoverage.allCalledRequests} Anfragen insgesamt diesen Monat angerufen</b> · einschließlich älterer Vorgänge.</p>
+     <p>Jede Anfrage zählt einmal – auch wenn du mehrmals anrufst. Neue eingehende Anfragen erhöhen die Monatsgesamtzahl automatisch.</p>
      {data.callCoverage.manuallyConfirmedRequests>0&&<p className={styles.manualConfirmation}>{data.callCoverage.manuallyConfirmedRequests} davon manuell bestätigt · Ausnahme vom 01.–02.12.2026</p>}
     </section>
     <dl className={styles.metrics}>
@@ -128,6 +129,6 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
     </div></details>
    </>}
   </div>
-  <footer className={styles.footer}><span>Vorläufige Berechnung · keine Auszahlung</span>{data&&<span>Stand: {new Date(data.updatedAt).toLocaleString("de-DE",{timeZone:"Europe/Berlin",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}</span>}</footer>
+  <footer className={styles.footer}><span>Vorläufige Berechnung · keine Auszahlung</span>{loading?<span role="status">Wird aktualisiert …</span>:data&&<span>Stand: {new Date(data.updatedAt).toLocaleString("de-DE",{timeZone:"Europe/Berlin",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}</span>}</footer>
  </dialog></>;
 }
