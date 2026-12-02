@@ -183,3 +183,8 @@ test("additional numbers find a customer without a primary number", async () => 
     assert.match(requests[0].searchParams.get("or")!,/additional_phones.cs/);
   });
 });
+
+test('phone actions show known conflict guidance without leaking arbitrary backend errors',async()=>{
+ await assert.rejects(()=>readPhoneCentralResponse(Response.json({ok:false,error:'Dieser Eintrag wurde inzwischen geändert. Bitte aktualisieren.',issues:['revision_conflict']},{status:409}),'Fallback'),/inzwischen geändert/);
+ await assert.rejects(()=>readPhoneCentralResponse(Response.json({ok:false,error:'secret backend detail'},{status:502}),'Fallback'),/^Error: Fallback$/);
+});

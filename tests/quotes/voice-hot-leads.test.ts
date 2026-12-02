@@ -142,3 +142,21 @@ test('ignored filter retrieves old dismissed inquiries without reopening closed 
  assert.ok(!(await listVoiceHotLeads('today','newest',0,new Date('2026-12-01T12:00:00Z'))).results.some(x=>x.id==='ignored'));
  }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
 });
+
+test('concurrent identical reached result succeeds without a second write; schedules still conflict',async()=>{
+ const oldFetch=globalThis.fetch,env={...process.env};
+ const id='22222222-2222-4222-8222-222222222222',customerId='11111111-1111-4111-8111-111111111111',now=new Date().toISOString();
+ const input={id,customerId,status:'reached',revision:0,sourceAt:now,stage:1,capturedAt:now,actionId:'33333333-3333-4333-8333-333333333333'};
+ let writes=0,reads=0,latestStatus='reached';
+ try{
+ Object.assign(process.env,{SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic'});
+ globalThis.fetch=async(url,init)=>{
+  if(init?.method==='POST'){writes++;return Response.json({message:'hot_lead_revision_conflict'},{status:400});}
+  reads++;
+  return Response.json([{id,request_id:'req',customer_id:customerId,created_at:now,source_at:now,status:'new',blocked:false,list_status:reads%2===0?latestStatus:null,stage:1,outcomes:{1:'reached'},revision:reads%2===0?1:0,additional_phones:[],offer_ids:[]}]);
+ };
+ await assert.doesNotReject(()=>saveVoiceHotLead(input));assert.equal(writes,1);
+ latestStatus='scheduled';
+ await assert.rejects(()=>saveVoiceHotLead(input),/inzwischen geändert/);assert.equal(writes,2);
+ }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
+});

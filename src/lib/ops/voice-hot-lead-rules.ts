@@ -22,8 +22,9 @@ export function leadQueue(createdAt:string,sentAt:string|null,p:LeadProgress,cal
  const dueAt=scheduled?p.dueAt:null;
  const effectiveDate=activeCallback?berlinDate(new Date(activeCallback)):dueDate;
  const overdueDays=Math.max(0,Temporal.PlainDate.from(effectiveDate).until(Temporal.PlainDate.from(today)).days);
- const needsPlanning=!scheduled&&((stage===3&&p.status!=='no_followup')||(p.status==='not_reached'&&p.stage===stage));
- const visible=!['ignored','no_followup'].includes(p.status||'')&&!(stage===1&&['reached','called'].includes(p.status||'')&&p.stage===1)&&
+ const reachedOffer=p.status==='reached'&&p.stage!==null&&p.stage>=2;
+ const needsPlanning=!scheduled&&!reachedOffer&&((stage===3&&p.status!=='no_followup')||(p.status==='not_reached'&&p.stage===stage));
+ const visible=!['ignored','no_followup'].includes(p.status||'')&&!(reachedOffer&&!activeCallback)&&!(stage===1&&['reached','called'].includes(p.status||'')&&p.stage===1)&&
   (callback!==null?callback<=now.getTime():dueDate<=today&&(!dueAt||Date.parse(dueAt)<=now.getTime()));
  return {stage,indicators,dueDate:effectiveDate,dueAt:activeCallback||dueAt,overdueDays,needsPlanning,visible};
 }
