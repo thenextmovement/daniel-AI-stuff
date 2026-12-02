@@ -6,6 +6,7 @@ import type {VoiceDirectoryContact} from "@/lib/ops/voice-directory";
 import type {VoiceHotLead} from "@/lib/ops/voice-hot-leads";
 import {berlinDate,shiftLeadDate,stageAtCallStart} from "@/lib/ops/voice-hot-lead-rules";
 import {readPhoneCentralResponse} from "./phone-central-data";
+import type {UndoableLeadAction} from "./lead-undo";
 import styles from "./phone-central.module.css";
 export function leadAmount(lead:Pick<VoiceHotLead,"amount"|"currency">){return lead.amount===null?null:new Intl.NumberFormat("de-DE",{style:"currency",currency:lead.currency}).format(lead.amount);}
 export function LeadStages({lead}:{lead:VoiceHotLead}){
@@ -30,7 +31,7 @@ function LeadPreview({lead}:{lead:VoiceHotLead}){
  },[lead.customerId,lead.requestId,lead.offerNumber]);
  return lead.offerNumber?<span ref={ref} className={styles.leadThumbnail}>{url?<img src={url} alt="Angebotsvorschau" loading="lazy" onError={()=>setUrl(null)}/>:<span aria-label="Keine Angebotsvorschau">◇</span>}</span>:null;
 }
-export function HotLeads({onSelect,busy,revision,finishedCall,mode="leads",onChanged,overdue=false,onLoadingChange}:{onLoadingChange?:(loading:boolean)=>void;overdue?:boolean;onChanged?:()=>void;mode?:"leads"|"inquiries";finishedCall:{customerId:string;requestId:string;callId:string}|null;onSelect:(contact:VoiceDirectoryContact)=>void;busy:boolean;revision:number}){
+export function HotLeads({onSelect,busy,revision,finishedCall,mode="leads",onChanged,overdue=false,onLoadingChange,onActionSaved}:{onActionSaved?:(action:UndoableLeadAction)=>void;onLoadingChange?:(loading:boolean)=>void;overdue?:boolean;onChanged?:()=>void;mode?:"leads"|"inquiries";finishedCall:{customerId:string;requestId:string;callId:string}|null;onSelect:(contact:VoiceDirectoryContact)=>void;busy:boolean;revision:number}){
  const [status,setStatus]=useState("all"),[age,setAge]=useState("all"),[sort,setSort]=useState("priority"),[refresh,setRefresh]=useState(0),[offset,setOffset]=useState(0);
  const [data,setData]=useState<{results:VoiceHotLead[];nextOffset:number|null;total:number}|null>(null);
  const [loading,setLoading]=useState(false),[error,setError]=useState("");
@@ -57,7 +58,8 @@ export function HotLeads({onSelect,busy,revision,finishedCall,mode="leads",onCha
  const sortOptions={priority:"Score",overdue:"Fälligkeit",amount:"Betrag",sent:"Angebotsversand"};
  async function complete(lead:VoiceHotLead,status:'ignored'|'active'){
   if(savingId)return;setSavingId(lead.id);setError('');
-  try{await readPhoneCentralResponse(await fetch('/api/ops/voice-copilot/hot-leads',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:lead.id,customerId:lead.customerId,status,sourceAt:lead.sourceAt,revision:lead.revision,stage:lead.stage,capturedAt:new Date().toISOString(),actionId:crypto.randomUUID(),dueDate:null,dueAt:null})}),'Speichern fehlgeschlagen.');setOffset(0);if(onChanged)onChanged();else setRefresh(n=>n+1);ignoreDialog.current?.close();setPendingIgnore(null);}catch(e){setError(e instanceof Error?e.message:'Speichern fehlgeschlagen.');}finally{setSavingId(null);}
+  const actionId=crypto.randomUUID();
+  try{await readPhoneCentralResponse(await fetch('/api/ops/voice-copilot/hot-leads',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:lead.id,customerId:lead.customerId,status,sourceAt:lead.sourceAt,revision:lead.revision,stage:lead.stage,capturedAt:new Date().toISOString(),actionId,dueDate:null,dueAt:null})}),'Speichern fehlgeschlagen.');onActionSaved?.({actionId,customer:lead.company||lead.displayName||'Kontakt'});setOffset(0);if(onChanged)onChanged();else setRefresh(n=>n+1);ignoreDialog.current?.close();setPendingIgnore(null);}catch(e){setError(e instanceof Error?e.message:'Speichern fehlgeschlagen.');}finally{setSavingId(null);}
  }
  return <section aria-label={title} className={styles.hotLeads}>
   {mode==='leads'?<>
@@ -98,7 +100,7 @@ export function HotLeads({onSelect,busy,revision,finishedCall,mode="leads",onCha
  </section>;
 }
 
-export function LeadPlanner({customerId,requestId,revision,callStartedAt,onRecorded,onSaved,onLeadChange,compact=false}:{compact?:boolean;customerId:string;requestId:string;revision:number;callStartedAt:string|null;onRecorded:()=>void;onSaved:()=>void;onLeadChange?:(lead:VoiceHotLead|null)=>void}){
+export function LeadPlanner({customerId,requestId,revision,callStartedAt,onRecorded,onSaved,onLeadChange,compact=false,onActionSaved}:{onActionSaved?:(action:UndoableLeadAction)=>void;compact?:boolean;customerId:string;requestId:string;revision:number;callStartedAt:string|null;onRecorded:()=>void;onSaved:()=>void;onLeadChange?:(lead:VoiceHotLead|null)=>void}){
  const [lead,setLead]=useState<VoiceHotLead|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[saving,setSaving]=useState(false),[refresh,setRefresh]=useState(0);
  useEffect(()=>{onLeadChange?.(lead);},[lead,onLeadChange]);
  const [date,setDate]=useState(''),[time,setTime]=useState('');
@@ -117,11 +119,13 @@ export function LeadPlanner({customerId,requestId,revision,callStartedAt,onRecor
   return()=>controller.abort();
  },[customerId,requestId,revision,refresh]);
  async function save(status:'reached'|'not_reached'|'scheduled'|'ignored'|'no_followup'|'active',day:string|null=null,clock='',followup?:'scheduled'|'ignored'){
-  if(!lead)return;setSaving(true);setError('');setNotice('');
+  if(!lead||saving)return;setSaving(true);setError('');setNotice('');
+  const actionId=crypto.randomUUID();
   try{
    const captured=(status==='reached'||status==='not_reached')?frozen.current:null;
    const dueAt=day&&clock?Temporal.ZonedDateTime.from(`${day}T${clock}[Europe/Berlin]`,{disambiguation:'reject'}).toInstant().toString():null;
-   await readPhoneCentralResponse(await fetch('/api/ops/voice-copilot/hot-leads',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:lead.id,customerId:lead.customerId,status,sourceAt:lead.sourceAt,revision:lead.revision,stage:captured?.stage??lead.stage,capturedAt:captured?.capturedAt??new Date().toISOString(),actionId:crypto.randomUUID(),followup,dueDate:day,dueAt})}),'Speichern fehlgeschlagen. Bitte aktualisieren.');
+   const result=await readPhoneCentralResponse<{state?:{alreadySaved?:boolean}}>(await fetch('/api/ops/voice-copilot/hot-leads',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:lead.id,customerId:lead.customerId,status,sourceAt:lead.sourceAt,revision:lead.revision,stage:captured?.stage??lead.stage,capturedAt:captured?.capturedAt??new Date().toISOString(),actionId,followup,dueDate:day,dueAt})}),'Speichern fehlgeschlagen. Bitte aktualisieren.');
+   if(!result.state?.alreadySaved)onActionSaved?.({actionId,customer:lead.company||lead.displayName||'Kontakt'});
    if(['reached','not_reached','ignored','no_followup'].includes(status)){frozen.current=null;onRecorded();}
    missed.current?.close();confirm.current?.close();
    setNotice(followup==='scheduled'?`Nicht erreicht · Wiedervorlage: ${day}`:followup==='ignored'?'Nicht erreicht · Vorgang ignoriert.':status==='scheduled'?`Wiedervorlage: ${day}${clock?' um '+clock:''}`:status==='ignored'?'Aus Hot-Leads entfernt. Im Verzeichnis weiterhin vorhanden.':status==='not_reached'?'Nicht erreicht gespeichert. Bitte nächsten Versuch planen.':status==='reached'?'Erreicht gespeichert. Aus der aktuellen Anrufliste entfernt.':status==='active'?'Wieder aufgenommen.':'Kein weiterer Anruf geplant.');

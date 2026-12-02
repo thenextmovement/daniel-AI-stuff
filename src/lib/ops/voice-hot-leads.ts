@@ -134,11 +134,22 @@ export async function saveVoiceHotLead(input:Record<string,unknown>){
    if(input.status==='reached'){
     const latest=(await candidates({id:"eq."+requestId,customer_id:"eq."+customerId}))[0];
     if(latest?.list_status==='reached'&&latest.stage===Number(input.stage)&&latest.outcomes?.[Number(input.stage) as LeadStage]==='reached'&&latest.source_at&&Date.parse(latest.source_at)===Date.parse(input.sourceAt)){
-     return {status:'reached',revision:latest.revision};
+     return {status:'reached',revision:latest.revision,alreadySaved:true};
     }
    }
    throw new QuoteValidationError("Dieser Eintrag wurde inzwischen geändert. Bitte aktualisieren.",["revision_conflict"],409);
   }
+  throw error;
+ }
+}
+
+export async function undoVoiceHotLead(input:Record<string,unknown>,apply=false){
+ const actionId=requireVoiceUuid(input.actionId,"Aktion");
+ if(apply&&(!Number.isSafeInteger(input.revision)||Number(input.revision)<1))throw invalid("Ungültiger Stand.");
+ try{return await supabaseRpc("undo_voice_hot_lead",{p_action_id:actionId,p_apply:apply,p_revision:apply?input.revision:null});}
+ catch(error){
+  if(error instanceof SupabaseRestError&&String(error.details).includes("revision_conflict"))throw new QuoteValidationError("Dieser Eintrag wurde inzwischen geändert. Rückgängig ist nicht mehr möglich.",["revision_conflict"],409);
+  if(error instanceof SupabaseRestError&&String(error.details).includes("undo_unavailable"))throw invalid("Dieser Schritt kann nicht mehr rückgängig gemacht werden.");
   throw error;
  }
 }

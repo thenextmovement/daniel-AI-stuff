@@ -4,6 +4,7 @@ import { Search, Phone, Headphones, ChevronRight, Bot, Delete, Users, Grid2X2, B
 import type { VoiceCopilotSuggestion } from "@/lib/ops/voice-copilot";
 import type { VoiceCustomerContext } from "@/lib/ops/voice-knowledge";
 import {HotLeads,leadAmount,LeadPlanner,LeadStages,LeadScore} from "./hot-leads";
+import {LeadUndo,type UndoableLeadAction} from "./lead-undo";
 import {contactSegment} from "@/lib/ops/voice-hot-lead-rules";
 import type {VoiceHotLead} from "@/lib/ops/voice-hot-leads";
 import {CustomerEditor} from "./customer-editor";
@@ -62,6 +63,7 @@ function initials(value: string) {
 }
 export function PhoneCentral(props: Props) {
   const { selected } = props;
+  const [lastLeadAction,setLastLeadAction]=useState<UndoableLeadAction|null>(null);
   const [leadCallStart,setLeadCallStart]=useState<{customerId:string;requestId:string;startedAt:string}|null>(null);
   const leadCallStarted=useCallback((customerId:string,requestId:string,startedAt:string)=>setLeadCallStart({customerId,requestId,startedAt}),[]);
   const [finishedLeadCall,setFinishedLeadCall]=useState<{customerId:string;requestId:string;callId:string}|null>(null);
@@ -329,7 +331,7 @@ export function PhoneCentral(props: Props) {
             <div className={styles.operatorBlock}>        <PhoneAccount value={props.operatorName} onChange={props.onOperatorNameChange} busy={busy} onTeam={setPhoneTeam} onIdentity={setPhoneIdentity} onManage={()=>{setPhoneAdminOpen(true);if(settingsRef.current)settingsRef.current.open=true;window.setTimeout(()=>document.getElementById("voice-phone-team")?.scrollIntoView({block:"start"}),0);}}/>
         <span className={styles.connectionState}><span />{mobileAudio ? "Mein Handy" : browserPhone.registered ? "Browser verbunden" : props.busy ? "Begleitung aktiv" : "Telefon-App"}</span>
 </div>
-        <div className={styles.centralHeading}><h1>Telefonzentrale</h1><div className={styles.centralRefresh}>{refreshing?<span role="status">Wird aktualisiert …</span>:null}<button type="button" className={styles.button} disabled={refreshing} aria-busy={refreshing} aria-label="Telefonzentrale aktualisieren" title="Listen und Kundenübersicht aktualisieren" onClick={()=>{refreshCallHistory();setRetry(n=>n+1);setCustomerRevision(n=>n+1);}}><RefreshCw size={18} className={refreshing?styles.refreshSpin:undefined}/></button></div></div></div>
+        <div className={styles.centralHeading}><h1>Telefonzentrale</h1><div className={styles.centralRefresh}>{refreshing?<span role="status">Wird aktualisiert …</span>:null}<button type="button" className={styles.button} disabled={refreshing} aria-busy={refreshing} aria-label="Telefonzentrale aktualisieren" title="Listen und Kundenübersicht aktualisieren" onClick={()=>{refreshCallHistory();setRetry(n=>n+1);setCustomerRevision(n=>n+1);}}><RefreshCw size={18} className={refreshing?styles.refreshSpin:undefined}/></button></div></div><LeadUndo action={lastLeadAction} disabled={busy} onUndone={()=>{setLastLeadAction(null);refreshCallHistory();}}/></div>
           <section className={styles.callhead}>
             <div className={styles.customerOverview}>
             <div className={styles.calltitle}>
@@ -443,7 +445,7 @@ export function PhoneCentral(props: Props) {
               <button type="button" aria-pressed={contactTab==="leads"} onClick={()=>setContactTab("leads")}>Hot-Leads</button>
               <button type="button" aria-label="Telefonbuch öffnen" title="Kundenverzeichnis" aria-pressed={contactTab==="directory"} onClick={()=>setContactTab("directory")}><BookUser size={18}/></button>
             </div>
-            {(["inquiries","leads"] as const).map(mode=><div key={mode} hidden={contactTab!==mode}><HotLeads onLoadingChange={mode==="inquiries"?setInquiriesLoading:setLeadsLoading} overdue={mode==="inquiries"&&overdue} mode={mode} busy={busy} finishedCall={finishedLeadCall} revision={callHistoryRevision} onChanged={refreshCallHistory} onSelect={contact=>void select(contact)}/></div>)}{contactTab==="directory"?<>
+            {(["inquiries","leads"] as const).map(mode=><div key={mode} hidden={contactTab!==mode}><HotLeads onLoadingChange={mode==="inquiries"?setInquiriesLoading:setLeadsLoading} overdue={mode==="inquiries"&&overdue} mode={mode} busy={busy} finishedCall={finishedLeadCall} revision={callHistoryRevision} onChanged={refreshCallHistory} onActionSaved={setLastLeadAction} onSelect={contact=>void select(contact)}/></div>)}{contactTab==="directory"?<>
             <h2 className={styles.leftTitle}>Kundenverzeichnis</h2>
             <label className={styles.search}>
               <Search size={18} />
@@ -594,7 +596,7 @@ export function PhoneCentral(props: Props) {
 
                 </>
               ) : null}
-              {briefCustomerId && briefRequestId && <LeadPlanner compact={props.workspace === "prepare" && !!selected?.requestId} key={briefCustomerId+":"+briefRequestId} customerId={briefCustomerId} requestId={briefRequestId} revision={callHistoryRevision} callStartedAt={leadCallStart?.customerId===briefCustomerId&&leadCallStart.requestId===briefRequestId?leadCallStart.startedAt:null} onRecorded={()=>setLeadCallStart(null)} onSaved={refreshCallHistory} onLeadChange={setHeaderLead}/>}
+              {briefCustomerId && briefRequestId && <LeadPlanner compact={props.workspace === "prepare" && !!selected?.requestId} key={briefCustomerId+":"+briefRequestId} customerId={briefCustomerId} requestId={briefRequestId} revision={callHistoryRevision} callStartedAt={leadCallStart?.customerId===briefCustomerId&&leadCallStart.requestId===briefRequestId?leadCallStart.startedAt:null} onRecorded={()=>setLeadCallStart(null)} onSaved={refreshCallHistory} onActionSaved={setLastLeadAction} onLeadChange={setHeaderLead}/>}
               {props.workspace === "prepare" && selected?.requestId && <CallNotes revision={callHistoryRevision} key={selected.requestId} requestId={selected.requestId} target={selectedNoteCall} onSaved={refreshCallHistory}/>}
               {props.children}
               {props.workspace === "prepare" && selected?.requestId && briefCustomerId && canViewFabienneCommission(phoneIdentity?.profile?.id) && <div className={styles.storeVisitAction}><StoreVisit key={selected.requestId} requestId={selected.requestId} customerId={briefCustomerId} staffId={phoneIdentity?.profile?.id} onSaved={refreshCallHistory}/></div>}

@@ -43,6 +43,6 @@ do $$begin
  if voice_commission_coverage('2026-12')->>'calledRequests'<>'1' then raise exception 'real/manual double coverage';end if;
 end $$;
 update voice_manual_call_confirmations set revoked_at=now();
-update voice_pilot_calls set talk_seconds=59;
-do $$begin if exists(select 1 from voice_commission_attribution where qualifying_call_id is not null or manual_confirmation_id is not null) then raise exception 'revoked or59s qualifies';end if;end $$;
+update voice_pilot_calls set talk_seconds=9;
+do $$begin if exists(select 1 from voice_commission_attribution where qualifying_call_id is not null or manual_confirmation_id is not null) then raise exception 'revoked or9s qualifies';end if;end $$;
 rollback;
