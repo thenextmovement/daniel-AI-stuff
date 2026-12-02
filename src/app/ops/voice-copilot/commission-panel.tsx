@@ -1,10 +1,35 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {COMMISSION_STAFF,canViewFabienneCommission} from "@/lib/ops/voice-commission";
+import {COMMISSION_STAFF,canViewFabienneCommission,commissionTotal} from "@/lib/ops/voice-commission";
 import {ArrowUpRight, ChevronDown, CircleAlert, Target, Wallet, X} from "lucide-react";
 import styles from "./commission-panel.module.css";
 type Data={month:string;signNetCents:number;extrasNetCents:number;creditedOffers:number;reviewOffers:number;commission:{totalCents:number;signCents:number;extraCents:number};tiers:[number,number][];nextGoal:number|null;callCoverage:{totalRequests:number;calledRequests:number;allCalledRequests:number;manuallyConfirmedRequests:number;percent:number};updatedAt:string};
 const money=(cents:number)=>new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"}).format(cents/100);
+function CommissionPlanner() {
+ const [sign,setSign]=useState("60000"),[extras,setExtras]=useState("5000");
+ const cents=(value:string)=>{const amount=Number(value);return value.trim()!==""&&Number.isFinite(amount)&&amount>=0&&amount<=1000000000?Math.round(amount*100):null;};
+ const signCents=cents(sign),extrasCents=cents(extras);
+ const result=signCents!==null&&extrasCents!==null?commissionTotal(signCents,extrasCents):null;
+ return <section className={styles.planner} aria-labelledby="commission-planner">
+  <div className={styles.sectionHeading}><h3 id="commission-planner">Deine Provision planen</h3><span>Beispielrechnung</span></div>
+  <p className={styles.tableHint}>Monatliche Netto-Umsätze frei eingeben oder mit den Pfeilen um 5.000 € ändern.</p>
+  <div className={styles.plannerGrid}>
+   <div className={styles.plannerInputs}>{[{id:"sign",label:"Schildumsatz netto",value:sign,set:setSign},{id:"extras",label:"Zusatzoptionen & Versand netto",value:extras,set:setExtras}].map(field=><div key={field.id}>
+    <label htmlFor={"commission-plan-"+field.id}>{field.label}</label>
+    <div className={styles.plannerInput}><input id={"commission-plan-"+field.id} type="number" inputMode="decimal" min="0" max="1000000000" step="5000" value={field.value} onChange={event=>field.set(event.target.value)} aria-invalid={cents(field.value)===null} aria-describedby="commission-plan-hint"/><span>€</span>
+     <div><button type="button" aria-label={field.label+" um 5.000 Euro erhöhen"} disabled={cents(field.value)===null||Number(field.value)>=1000000000} onClick={()=>field.set(String(Math.min(1000000000,Number(field.value)+5000)))}>↑</button><button type="button" aria-label={field.label+" um 5.000 Euro senken"} disabled={cents(field.value)===null||Number(field.value)<=0} onClick={()=>field.set(String(Math.max(0,Number(field.value)-5000)))}>↓</button></div>
+    </div>
+   </div>)}</div>
+   <div className={styles.planResult} role="status" aria-live="polite" aria-label="Beispielprovision">
+    <span className={styles.cardLabel}>Voraussichtliche Provision · brutto</span>
+    <strong className={styles.planAmount}>{result?money(result.totalCents):"–"}</strong>
+    {result?<div className={styles.breakdown}><span>Schilder <b>{money(result.signCents)}</b></span><span>Zusatzoptionen & Versand <b>{money(result.extraCents)}</b></span></div>:<p>Bitte zwei gültige, nicht negative Beträge eingeben.</p>}
+   </div>
+  </div>
+  <p id="commission-plan-hint" className={styles.planHint}>{signCents!==null&&signCents>=6000000?"1 % auf Zusatzoptionen & Versand freigeschaltet.":"1 % auf Zusatzoptionen & Versand erst ab 60.000 € Schildumsatz netto."} Die Schildprovision richtet sich nach der erreichten Stufe; Zwischenbeträge erhöhen sie nicht anteilig.</p>
+  <p className={styles.planHint}>Es gelten die Bedingungen unten: nur zugeordnete, provisionsfähige Abschlüsse. Diese Beispielwerte verändern weder erfasste Umsätze noch die aktuelle Provision.</p>
+ </section>;
+}
 export function CommissionPanel({staffId}:{staffId?:string}) {
  const dialog=useRef<HTMLDialogElement>(null);const [open,setOpen]=useState(false);const [data,setData]=useState<Data|null>(null);const [error,setError]=useState("");const [loading,setLoading]=useState(false);
  const allowed=canViewFabienneCommission(staffId);const own=staffId===COMMISSION_STAFF;
@@ -69,7 +94,8 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
     <section aria-labelledby="commission-tiers">
      <div className={styles.sectionHeading}><h3 id="commission-tiers">Provisionsstufen</h3><span>{currentTier>=0?"Aktuelle Stufe markiert":"Erste Stufe ab "+money(data.tiers[0][0]*100)}</span></div>
      <p className={styles.tableHint}>Monatlicher Schildumsatz netto → gesamte Provision auf Schilder, brutto</p>
-     <table className={styles.tiers}><thead><tr><th>Schildumsatz ab</th><th><span className={styles.srOnly}>Fortschritt und Zielmarken</span></th><th>Provision</th></tr></thead>
+     <p className={styles.thresholdNote}><strong>Ab genau 60.000 € freigeschaltet:</strong> 1 % auf Zusatzoptionen und Versand. Die 0 € in der ersten Zeile betreffen nur Schilder; deren erste feste Provision beträgt 75 € ab 70.000 €.</p>
+     <table className={styles.tiers}><thead><tr><th>Schildumsatz ab</th><th><span className={styles.srOnly}>Fortschritt und Zielmarken</span></th><th>Provision auf Schilder</th></tr></thead>
       <tbody>{data.tiers.map(([revenue,amount],i)=>{
        const current=i===currentTier, reached=data.signNetCents>=revenue*100, goal=[100000,150000,200000].includes(revenue);
        return <tr key={revenue} className={current?styles.current:reached?styles.reached:undefined} aria-current={current?"step":undefined}>
@@ -80,6 +106,7 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
       })}</tbody>
      </table>
     </section>
+    <CommissionPlanner/>
     <details className={styles.rules}><summary>So wird die Provision berechnet<ChevronDown size={17} aria-hidden="true"/></summary><div>
      <p>Dezember 2026 ist der Testmonat. Es zählen Fabiennes bestätigte ausgehende Gespräche ab 1. Dezember: mindestens 60 Sekunden und eine Unterschrift innerhalb von 30 Tagen danach.</p>
      <p>Einmalige Ausnahme: Rahims manuell bestätigte Anrufnotizen vom 01.12.2026 zählen ohne gemessene Mindestdauer. Die Anrufquote zählt auch Wählversuche; diese allein begründen keine Provision.</p>
