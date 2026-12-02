@@ -160,3 +160,21 @@ test('concurrent identical reached result succeeds without a second write; sched
  await assert.rejects(()=>saveVoiceHotLead(input),/inzwischen geändert/);assert.equal(writes,2);
  }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
 });
+
+test("undo preview and apply validate identifiers/revisions and map stale state to conflict",async()=>{
+ const {undoVoiceHotLead}=await import("../../src/lib/ops/voice-hot-leads");
+ const oldFetch=globalThis.fetch,env={...process.env};const calls:Array<Record<string,unknown>>=[];
+ try{
+  process.env.SUPABASE_URL="https://db.invalid";process.env.SUPABASE_SERVICE_ROLE_KEY="synthetic";
+  globalThis.fetch=async(input,init)=>{assert.equal(new URL(String(input)).pathname,"/rest/v1/rpc/undo_voice_hot_lead");calls.push(JSON.parse(String(init?.body)));return Response.json({revision:4,previousStatus:"active"});};
+  await assert.rejects(()=>undoVoiceHotLead({actionId:"bad"}));
+  const actionId="11111111-1111-4111-8111-111111111111";
+  await assert.rejects(()=>undoVoiceHotLead({actionId},true));assert.equal(calls.length,0);
+  await undoVoiceHotLead({actionId});assert.deepEqual(calls[0],{p_action_id:actionId,p_apply:false,p_revision:null});
+  await undoVoiceHotLead({actionId,revision:4},true);assert.deepEqual(calls[1],{p_action_id:actionId,p_apply:true,p_revision:4});
+  globalThis.fetch=async()=>Response.json({message:"hot_lead_revision_conflict"},{status:400});
+  await assert.rejects(()=>undoVoiceHotLead({actionId,revision:4},true),/inzwischen geändert/);
+  globalThis.fetch=async()=>Response.json({message:"hot_lead_undo_unavailable"},{status:400});
+  await assert.rejects(()=>undoVoiceHotLead({actionId}),/nicht mehr rückgängig/);
+ }finally{globalThis.fetch=oldFetch;for(const key of Object.keys(process.env))if(!(key in env))delete process.env[key];Object.assign(process.env,env);}
+});
