@@ -30,7 +30,7 @@ test("live MCP catalog exposes booking only to app and preserves confirmation bo
  assert.deepEqual(capabilities.result.structuredContent.data.capabilities.map((x:any)=>x.name).sort(),[...names].sort());
  const render=catalog.result.tools.find((x:any)=>x.name==="dhl_show_preview");
  assert.equal(render._meta.ui.resourceUri,"ui://neontrip/dhl-preview.html");
- const prepared=await rpc("tools/call",{name:"dhl_prepare_preview",arguments:{draft:{...draft,shippingDates:[new Date(now+86400000).toISOString().replace(/\.\d{3}Z$/,"Z")]}}});
+ const prepared=await rpc("tools/call",{name:"dhl_prepare_preview",arguments:{draft:{...draft,bookingDetails:{reference:"HTTP-TEST",description:"LED sign"},shippingDates:[new Date(now+86400000).toISOString().replace(/\.\d{3}Z$/,"Z")]}}});
  const p=prepared.result.structuredContent;assert.equal(p.mode,"preview");assert.equal(p.offers.length,1);
  const shown=await rpc("tools/call",{name:"dhl_show_preview",arguments:{previewId:p.id,version:p.version}});
  assert.equal(shown.result.structuredContent.id,p.id);

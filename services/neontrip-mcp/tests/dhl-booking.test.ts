@@ -9,7 +9,7 @@ import {draft,offer} from './fixtures/dhl-preview.js';
 const details={reference:'ORDER-123',description:'LED sign'};
 function setup(){
  const directory=mkdtempSync(join(tmpdir(),'dhl-test-')); const previews=createPreviewStore();
- const p=previews.put('fabienne',{...draft,shippingDates:[new Date(Date.now()+86400000).toISOString()]});
+ const p=previews.put('fabienne',{...draft,bookingDetails:details,shippingDates:[new Date(Date.now()+86400000).toISOString()]});
  const o={...offer,shippingDate:p.draft.shippingDates[0]!};previews.setOffers('fabienne',p.id,1,[o],[]);
  let calls=0,fail=false,price=42.5;
  const deps={directory,previews,rates:async()=>({offers:[{...o,amount:price}],warnings:[]}),validate:async()=>{},create:async()=>{calls++;if(fail)throw Error('timeout');return {shipmentTrackingNumber:'1234567890',documents:[{typeCode:'label',imageFormat:'PDF',content:Buffer.from('%PDF-1.4 test').toString('base64')}]};},tracking:async()=>({shipments:[]}),alert:async()=>({status:'provider_accepted'})};
@@ -18,6 +18,7 @@ function setup(){
 test('booking requires current owner-bound review; persists success and prevents duplicate after restart',async()=>{
  const s=setup();try{
  await assert.rejects(()=>s.service.book('fabienne','invented'));assert.equal(s.calls(),0);
+ await assert.rejects(()=>s.service.review('fabienne',{...s.args,details:{...details,description:'Changed content'}}));
  const review=await s.service.review('fabienne',s.args);
  await assert.rejects(()=>s.service.book('other',review.confirmationToken));assert.equal(s.calls(),0);
  const results=await Promise.allSettled([s.service.book('fabienne',review.confirmationToken),s.service.book('fabienne',review.confirmationToken)]);

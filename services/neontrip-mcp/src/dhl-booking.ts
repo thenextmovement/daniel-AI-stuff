@@ -27,6 +27,7 @@ export function createBookingService(d:Dependencies){
  return {
   async review(owner:string,value:unknown){
    const args=bookingReviewSchema.parse(value);const {p,o}=current(owner,args);
+   if(!p.draft.bookingDetails||JSON.stringify(p.draft.bookingDetails)!==JSON.stringify(args.details))throw Error('Sendungsinhalt stimmt nicht mit der angezeigten Vorschau überein. Bitte im Chat neu vorbereiten.');
    if(existsSync(path(args.details.reference)))throw Error('Für diese Auftragsreferenz existiert bereits ein Buchungsversuch. Status prüfen; nicht mit anderer Referenz wiederholen.');
    if(Date.parse(o.shippingDate)<=Date.now())throw Error('Versandtermin liegt nicht mehr in der Zukunft.');
    const input:ShipmentInput={draft:p.draft,offer:o,details:args.details,...(args.pickup?{pickup:args.pickup}:{})};
