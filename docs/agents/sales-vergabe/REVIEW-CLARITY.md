@@ -22,6 +22,11 @@ bestätigte Abweichungen steht direkt bei der Aktion. Ihre Wirkung auf Dateiausw
 Korrekturbeauftragung und Produktionsfreigabe wird dort erklärt. Der doppelte
 Notiz-Bearbeitungseinstieg ist zum vorhandenen aufklappbaren Editor zusammengeführt.
 
+Beim Öffnen war der anfängliche Sprung durch den kurzen Ladeplatzhalter nach unten
+begrenzt; nach dem Laden stand die Aufgabe teilweise außerhalb des Bildschirms.
+Die bestehende Oberfläche positioniert sich nun einmal nach dem ersten Laden.
+Spätere Eingaben und Speichervorgänge führen zu keinem erneuten Sprung.
+
 Rückweg: nur diesen lokalen Darstellungsdiff zurücknehmen; keine Datenmigration.
 Ein technischer Test ersetzt keinen zeitgemessenen Mitarbeitertest. Komplexe
 fachliche Rückfragen können nicht allein durch Anordnung innerhalb von 60 Sekunden

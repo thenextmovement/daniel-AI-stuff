@@ -1040,6 +1040,10 @@ async function main() {
   const drawingSection = comparison.getByRole("region", { name: "Aktuelle Zeichnungsprüfung", exact: true });
   const snapshotBeforeNavigation = JSON.stringify(reviewDraft), savesBeforeNavigation = draftSaves.length;
   const expectedNote = reviewDraft.approval.operatorNote;
+  await panel.getByTestId("review-next-action").evaluate(el => {
+    const r = el.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > innerHeight) throw new Error("Nächste Aufgabe liegt beim Öffnen außerhalb des sichtbaren Bereichs");
+  });
   assert(await readableNote.textContent() === expectedNote, "Lesbare Prüfnote verliert oder interpretiert Originaltext");
   const currentDrawing = prepared.documents.find(d => d.role === "drawing" && !d.supersededById && d.recommendation !== "remove");
   for (const finding of currentDrawing.findings) assert(await drawingSection.getByText(finding, { exact: true }).isVisible(), "Aktueller Zeichnungsbefund fehlt neben der Bestellung");

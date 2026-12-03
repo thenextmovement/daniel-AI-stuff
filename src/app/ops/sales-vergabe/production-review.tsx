@@ -49,6 +49,7 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
   const [remoteState, setRemoteState] = useState<ReviewState | null>(null);
   const [retainedLocal, setRetainedLocal] = useState<{ input: ReviewDraftInput; review: ProductionReview } | null>(null);
   const panel = useRef<HTMLElement>(null);
+  const initialPositioned = useRef(false);
   const inputRef = useRef<ReviewDraftInput | null>(null);
   const revisionRef = useRef(0);
   const savedKey = useRef("");
@@ -162,9 +163,18 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
   }
   useEffect(() => {
     mounted.current = true;
+    initialPositioned.current = false;
     void load(); panel.current?.scrollIntoView({ block: "start" });
     return () => { mounted.current = false; };
   }, [saleId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    // The loading placeholder can be too short to scroll the panel into view.
+    // Position once after it expands; editing and saving must not pull the user back.
+    if (!busy && review && approval && !initialPositioned.current) {
+      initialPositioned.current = true;
+      panel.current?.scrollIntoView({ block: "start" });
+    }
+  }, [busy, review, approval]);
   useEffect(() => {
     if (!loaded.current || !review || !approval || frozenDraft) return;
     const old = observedAssignment.current;
