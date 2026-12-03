@@ -346,3 +346,15 @@ export async function sendOfferUpdateMail(offerId: string, input: OpsOfferSendIn
     opsSync: payload.opsSync || null,
   } satisfies OpsOfferSendResult;
 }
+
+export async function declineOfferById(offerId:string,input:{expectedUpdatedAt:string;idempotencyKey:string;reason:string;actor:string}){
+ const response=await fetch(getOffersBaseUrl()+"/api/internal/offers/"+encodeURIComponent(offerId)+"/decline",{
+  method:"POST",cache:"no-store",headers:{Authorization:"Bearer "+getOffersApiKey(),"Content-Type":"application/json"},
+  body:JSON.stringify(input),signal:AbortSignal.timeout(30000),
+ });
+ const payload=await response.json().catch(()=>null);
+ if(!response.ok)throw new OpsOfferApiError(normalizeOfferApiText(payload?.error)||"Absage nicht bestätigt.",response.status,normalizeOfferApiCode(payload?.code));
+ if(payload?.ok!==true||payload.offerId!==offerId||payload.status!=="LOST"||payload.followupsStopped!==true)
+  throw new OpsOfferApiError("Absage nicht bestätigt. Bitte den Angebotsstatus prüfen.",502,"decline_unconfirmed");
+ return {offerId,status:"LOST" as const,queueCleanupConfirmed:payload.queueCleanupConfirmed===true};
+}
