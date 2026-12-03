@@ -9946,6 +9946,15 @@
       "coverage": "Customer contact edits use the authenticated Telefonzentrale UI; no additional MCP operation is exposed."
     },
     {
+      "source": "src/app/api/ops/voice-copilot/decline/route.ts",
+      "sha256": "4cd4569669fe1acb47eec15d152ec1c8acfb25ee2c0942ec075feb6bba4b6a66",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "coverage": "Phone decline requires the authenticated Telefonzentrale UI and current staff device. No MCP operation is exposed; canonical Offers status remains available through offers_status."
+    },
+    {
       "source": "src/app/api/ops/voice-copilot/hot-leads/route.ts",
       "sha256": "bf9a346016620b2ee01070e1182f15d5cde3fa746a8d3b9269500726d3520e18",
       "methods": [
@@ -10287,7 +10296,7 @@
     },
     {
       "source": "src/lib/ops/offers.ts",
-      "sha256": "85753a4a3a5607e5917b90260f0b207b6777269e4eec4c0efda1007e66da8c94"
+      "sha256": "17c34558e1bfe2a4e7298b360871e4b53cb4ff111bef9c911fd353394aa1386a"
     },
     {
       "source": "src/lib/ops/company-brain.ts",
