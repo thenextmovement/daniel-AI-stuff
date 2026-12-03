@@ -1,3 +1,4 @@
+import {getOfferById} from "./offers";
 import {supabaseRequest,supabaseRpc,SupabaseRestError} from "@/lib/quotes/supabase-rest";
 import {QuoteValidationError} from "@/lib/quotes/validation";
 import {requireVoiceUuid} from "./voice-platform-contract";
@@ -157,4 +158,19 @@ export async function undoVoiceHotLead(input:Record<string,unknown>,apply=false)
   if(error instanceof SupabaseRestError&&String(error.details).includes("undo_unavailable"))throw invalid("Dieser Schritt kann nicht mehr rückgängig gemacht werden.");
   throw error;
  }
+}
+
+export async function getVoiceDeclineOffer(customerId:string,requestId:string,offerId:string,allowLost=false){
+ requireVoiceUuid(customerId,"Kunde");
+ if(!requestId||requestId.length>160||/[\u0000-\u001f]/.test(requestId)||!/^[a-zA-Z0-9_-]{1,100}$/.test(offerId))throw invalid("Wähle einen eindeutigen Kundenvorgang mit Angebot.");
+ const rows=await candidates({customer_id:"eq."+customerId,request_id:"eq."+requestId});
+ if(rows.length!==1||rows[0].customer_id!==customerId||rows[0].request_id!==requestId)throw invalid("Kunde und Vorgang sind nicht eindeutig zugeordnet.");
+ const row=rows[0],all=await offersForRows(rows);
+ const matching=all.filter(o=>row.offer_ids?.includes(o.id)||(row.trello_card_id&&o.trelloCardId===row.trello_card_id));
+ if(matching.length!==1||matching[0].id!==offerId)throw invalid("Das Angebot ist nicht eindeutig zugeordnet. Bitte im Angebotsystem prüfen.");
+ const offer=await getOfferById(offerId);
+ if(offer.offerId!==offerId || ((offer.requestId||offer.request_id)&&(offer.requestId||offer.request_id)!==requestId))throw invalid("Die Angebotszuordnung wurde geändert.");
+ if(offer.acceptance||offer.acceptedAt||!["DRAFT","SENT","VIEWED",...(allowLost?["LOST"]:[])].includes(offer.status))
+  throw new QuoteValidationError("Dieses Angebot ist bereits abgeschlossen oder angenommen.",["offer_closed"],409);
+ return offer;
 }

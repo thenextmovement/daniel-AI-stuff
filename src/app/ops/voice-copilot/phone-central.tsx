@@ -13,6 +13,7 @@ import {ContactCopyButton} from "./contact-copy-button";
 import {parsePhoneNumberFromString} from "libphonenumber-js";
 import {CustomerPhoneEditor} from "./customer-phone-editor";
 import { CallNotes } from "./call-notes";
+import {CustomerDeclined} from "./customer-declined";
 import {StoreVisit} from "./store-visit";
 import {canViewFabienneCommission} from "@/lib/ops/voice-commission";
 import { PlacetelCallButton, type PlacetelCallHandle } from "./placetel-call-button";
@@ -380,6 +381,7 @@ export function PhoneCentral(props: Props) {
                 <Bot size={13} />
                 KI-Sprachtest
               </button>
+              {briefCustomerId&&briefRequestId&&selected?.offer?.offerId&&<CustomerDeclined key={briefCustomerId+":"+briefRequestId+":"+selected.offer.offerId} customerId={briefCustomerId} requestId={briefRequestId} offerId={selected.offer.offerId} disabled={busy||contextLoading} onSaved={()=>{setLastLeadAction(null);refreshCallHistory();setCustomerRevision(n=>n+1);setRetry(n=>n+1);}}/>}
               </div>
 
             </div>
