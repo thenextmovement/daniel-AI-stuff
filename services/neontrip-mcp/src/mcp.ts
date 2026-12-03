@@ -274,7 +274,11 @@ export function createNeontripMcpServer(input: {
     scope: "system:read", schema: z.object({}).strict(), readOnly: true, destructive: false,
     run: async () => ({
       identity: { clientId: identity.clientId, actor: identity.actor, role: identity.role },
-      capabilities: [...capabilitiesForScopes(identity.scopes),...nativeCapabilities],
+      capabilities: [...capabilitiesForScopes(identity.scopes),...nativeCapabilities,
+        ...(input.dhlPreview && identity.role === "operator" && hasScope(identity,"shipping:preview")
+          ? ["dhl_prepare_preview","dhl_show_preview","dhl_confirm_preview"].map(name=>({name,access:"read",destructive:false,sideEffects:["Nur Vorschau; keine Sendung, Abholung oder Label-Erstellung."]}))
+          : []),
+      ],
       nativeOffers: { requested: hasScope(identity,"offers:full"), tools: nativeCapabilities.length, error: input.nativeOffersError },
       readiness: { ready: (!hasScope(identity,"offers:full") || (!input.nativeOffersError && nativeCapabilities.length > 0)) && missingRequiredServices(input.config).length === 0, missingServices: missingRequiredServices(input.config) },
     }),

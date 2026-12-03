@@ -21,6 +21,8 @@ test("scoped HTTP MCP preview, resource, state across calls and no booking tool"
  const catalog=await rpc("tools/list",{});const names=catalog.result.tools.map((x:any)=>x.name);
  assert.ok(names.includes("dhl_prepare_preview"));assert.ok(names.includes("dhl_show_preview"));
  assert.ok(!names.some((x:string)=>/book|shipment|pickup/.test(x)));
+ const capabilities=await rpc("tools/call",{name:"neontrip_capabilities",arguments:{}});
+ assert.deepEqual(capabilities.result.structuredContent.data.capabilities.map((x:any)=>x.name).sort(),[...names].sort());
  const render=catalog.result.tools.find((x:any)=>x.name==="dhl_show_preview");
  assert.equal(render._meta.ui.resourceUri,"ui://neontrip/dhl-preview.html");
  const prepared=await rpc("tools/call",{name:"dhl_prepare_preview",arguments:{draft:{...draft,shippingDates:[new Date(now+86400000).toISOString().replace(/\.\d{3}Z$/,"Z")]}}});
