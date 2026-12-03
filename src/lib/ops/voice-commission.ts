@@ -9,11 +9,11 @@ export function canViewFabienneCommission(staffId?:string|null) {
 }
 export const COMMISSION_START = "2026-11-30T23:00:00.000Z";
 // Each achieved monthly bonus is added once; amounts below are cents.
-export const COMMISSION_BONUSES = [[7000000,10000],[9000000,10000],[15000000,40000],[20000000,43000]] as const;
+export const COMMISSION_BONUSES = [[7000000,10000],[8000000,10000],[9000000,10000],[10000000,10000],[15000000,50000],[20000000,50000]] as const;
 export const COMMISSION_TIERS = [
- [60000,0],[70000,200],[80000,300],[90000,500],[100000,600],
- [110000,700],[120000,800],[130000,900],[140000,1000],[150000,1500],
- [160000,1600],[170000,1700],[180000,1800],[190000,1900],[200000,2430],
+ [60000,0],[70000,200],[80000,400],[90000,600],[100000,800],
+ [110000,900],[120000,1000],[130000,1100],[140000,1200],[150000,1800],
+ [160000,1900],[170000,2000],[180000,2100],[190000,2200],[200000,2800],
 ] as const;
 export function commissionBreakdown(signCents:number, extrasCents:number) {
  if (![signCents,extrasCents].every(n=>Number.isSafeInteger(n)&&n>=0)) throw new Error("invalid_commission_amount");
