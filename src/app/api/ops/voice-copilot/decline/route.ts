@@ -1,3 +1,4 @@
+import {pilotOperatorAlert} from "@/lib/ops/voice-pilot-alert";
 import {NextRequest,NextResponse} from "next/server";
 import {authorizeVoiceCopilotApi,readVoiceCopilotJson,voiceCopilotApiFailure} from "@/lib/ops/voice-copilot-api";
 import {currentPhoneDevice} from "@/lib/ops/voice-phone-identity";
@@ -34,5 +35,9 @@ export async function POST(request:NextRequest){
   const offer=await getVoiceDeclineOffer(input.customerId,input.requestId,input.offerId,true);
   const result=await declineOfferById(offer.offerId,{expectedUpdatedAt:input.expectedUpdatedAt,idempotencyKey:input.idempotencyKey,reason:input.reason.trim(),actor:current.staff.id});
   return NextResponse.json({ok:true,...result},{headers:{"cache-control":"no-store"}});
- }catch(e){return failure(e);}
+ }catch(e){
+  if(!(e instanceof QuoteValidationError)&&(!(e instanceof OpsOfferApiError)||e.status>=500))
+   await pilotOperatorAlert("decline_unconfirmed");
+  return failure(e);
+ }
 }

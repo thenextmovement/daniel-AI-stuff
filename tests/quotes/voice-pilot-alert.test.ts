@@ -3,7 +3,7 @@ import {test} from "node:test";
 import {pilotOperatorAlert} from "../../src/lib/ops/voice-pilot-alert";
 
 test("telephone and commission faults stay internal even when email is configured",async(t)=>{
- const codes=["commission_review","commission_unavailable","phone_unavailable","hangup_unconfirmed","tracking_unconfirmed"];
+ const codes=["decline_unconfirmed","commission_review","commission_unavailable","phone_unavailable","hangup_unconfirmed","tracking_unconfirmed"];
  let networkCalls=0;
  const logs:unknown[][]=[];
  t.mock.method(globalThis,"fetch",async()=>{networkCalls++;throw new Error("network forbidden");});

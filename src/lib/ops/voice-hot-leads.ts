@@ -169,7 +169,11 @@ export async function getVoiceDeclineOffer(customerId:string,requestId:string,of
  const matching=all.filter(o=>row.offer_ids?.includes(o.id)||(row.trello_card_id&&o.trelloCardId===row.trello_card_id));
  if(matching.length!==1||matching[0].id!==offerId)throw invalid("Das Angebot ist nicht eindeutig zugeordnet. Bitte im Angebotsystem prüfen.");
  const offer=await getOfferById(offerId);
- if(offer.offerId!==offerId || ((offer.requestId||offer.request_id)&&(offer.requestId||offer.request_id)!==requestId))throw invalid("Die Angebotszuordnung wurde geändert.");
+ const referenceRequest=offer.documentReference?.match(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/i)?.[0].toLowerCase();
+ const sameCard=Boolean(row.trello_card_id&&offer.trelloCardId===row.trello_card_id);
+ if(offer.offerId!==offerId || (referenceRequest&&referenceRequest!==requestId.toLowerCase())
+  || (row.trello_card_id&&offer.trelloCardId!==row.trello_card_id)
+  || (!referenceRequest&&!sameCard))throw invalid("Die Angebotszuordnung wurde geändert.");
  if(offer.acceptance||offer.acceptedAt||!["DRAFT","SENT","VIEWED",...(allowLost?["LOST"]:[])].includes(offer.status))
   throw new QuoteValidationError("Dieses Angebot ist bereits abgeschlossen oder angenommen.",["offer_closed"],409);
  return offer;
