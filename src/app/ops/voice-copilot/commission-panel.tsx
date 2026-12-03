@@ -33,7 +33,7 @@ function CommissionPlanner() {
      </>:<p className={styles.planExplain}>{signCents!==null&&signCents>=6000000?<><strong>Je 1.000 € bekommst du 10 € Provision.</strong><br/>{result?<>Hier: {money(extrasCents!)} × 1 % = {money(result.extraCents)}.</>:"Bitte einen gültigen Betrag eingeben."}</>:<><strong>Ab 60.000 € Schildumsatz gibt es hier 1 %.</strong><br/>Vorher erhältst du auch für Extras & Versand keine Provision.</>}</p>}
     </div>;
    })}
-   <details className={styles.planDetails}><summary>Wie steigt die Schildprovision?</summary><p>Du bekommst 1 % auf deinen Schildumsatz über 60.000 €: je weitere 1.000 € Umsatz bringen dir 10 € Provision. Auch kleinere Beträge zählen anteilig.</p><p>Zusätzlich gibt es einmal pro Monat: 100 € bei 70.000 €, weitere 100 € bei 90.000 €, weitere 400 € bei 150.000 € und weitere 430 € bei 200.000 €. Erreichte Boni bleiben bei höherem Umsatz enthalten.</p></details>
+   <details className={styles.planDetails}><summary>Wie steigt die Schildprovision?</summary><p>Du bekommst 1 % auf deinen Schildumsatz über 60.000 €: je weitere 1.000 € Umsatz bringen dir 10 € Provision. Auch kleinere Beträge zählen anteilig.</p><p>Zusätzlich gibt es einmal pro Monat: je 100 € bei 70.000 €, 80.000 €, 90.000 € und 100.000 €, weitere 500 € bei 150.000 € und weitere 500 € bei 200.000 €. Erreichte Boni bleiben bei höherem Umsatz enthalten.</p></details>
    </div>
    <div>
     <div className={styles.planResult} role="status" aria-live="polite" aria-label="Beispielprovision">
@@ -47,10 +47,10 @@ function CommissionPlanner() {
      </div>:<p>Bitte zwei gültige, nicht negative Beträge eingeben.</p>}
     </div>
     {signCents!==null&&<div className={styles.planGoal}>
-     <h4>{next?(next[1]?"Dein nächster Zielbonus":"Dein erstes Ziel"):"Alle vier Zielboni erreicht"}</h4>
+     <h4>{next?(next[1]?"Dein nächster Zielbonus":"Dein erstes Ziel"):"Alle sechs Zielboni erreicht"}</h4>
      <strong className={styles.goalAmount}>{money(next?next[0]:20000000)} Schildumsatz</strong>
-     <span className={styles.planBonus}>{next?(next[1]?"+"+money(next[1])+" extra brutto":"Provision freischalten"):"1.030 € Zielboni enthalten"}</span>
-     <p>{next?(next[1]?"Sobald du diese Umsatzmarke im Monat erreichst, kommen "+money(next[1])+" zusätzlich dazu. Der Bonus wird einmal für diesen Monat eingerechnet.":"Ab dieser Marke bekommst du 1 % auf Extras & Versand. Für Schildumsatz oberhalb dieser Marke beginnt deine laufende Provision."):"Die Boni von 100 €, 100 €, 400 € und 430 € sind oben bereits eingerechnet."}</p>
+     <span className={styles.planBonus}>{next?(next[1]?"+"+money(next[1])+" extra brutto":"Provision freischalten"):"1.400 € Zielboni enthalten"}</span>
+     <p>{next?(next[1]?"Sobald du diese Umsatzmarke im Monat erreichst, kommen "+money(next[1])+" zusätzlich dazu. Der Bonus wird einmal für diesen Monat eingerechnet.":"Ab dieser Marke bekommst du 1 % auf Extras & Versand. Für Schildumsatz oberhalb dieser Marke beginnt deine laufende Provision."):"Die vier Boni von je 100 € und die zwei Boni von je 500 € sind oben bereits eingerechnet."}</p>
      <div className={styles.progress} aria-hidden="true"><span style={{width:(next?Math.min(100,signCents/next[0]*100):100)+"%"}}/></div>
      <p><b>{next?"Noch "+money(next[0]-signCents)+" Schildumsatz bis dahin.":"Alle erreichten Boni sind in deiner Summe enthalten."}</b></p>
     </div>}
