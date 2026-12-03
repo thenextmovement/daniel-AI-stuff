@@ -1503,7 +1503,7 @@ function parseOfferCompletedPayload(payload: JsonRecord): SupplierSalePayloadPar
       offerPublicUrl: recordString(offer, ["publicUrl"], 1000),
       finalPdfUrl: recordString(offer, ["finalPdfUrl"], 1000),
       trelloCardId: recordString(offer, ["trelloCardId"], 160),
-      requestId: recordString(offer, ["requestId"], 160),
+      requestId: recordString(offer, ["requestId", "nerdyFormsId"], 160),
       customerName: customerNameFromParts([
         customer.firstName,
         customer.lastName,
