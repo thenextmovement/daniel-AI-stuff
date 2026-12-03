@@ -1,6 +1,7 @@
 import type {Draft,Preview} from "../dhl-preview.js";
 export type Confirmation={previewId:string;version:number;offerId:string;pickup?:{readyByTime:string;closeTime:string}};
-export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promise<unknown>,update?:(args:{draft:Draft;previous?:{previewId:string;version:number}})=>Promise<Preview>){
+export type BookingActions={review:(args:Record<string,unknown>)=>Promise<any>;book:(token:string)=>Promise<any>;label:(reference:string,index:number)=>Promise<void>;track:(reference:string)=>Promise<any>};
+export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promise<unknown>,update?:(args:{draft:Draft;previous?:{previewId:string;version:number}})=>Promise<Preview>,booking?:BookingActions){
  const doc=root.ownerDocument;let preview:Preview|undefined;let selected="";let busy=false;let editing=false;let expiredTimer:ReturnType<typeof setTimeout>|undefined;
  const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,cls?:string)=>{
   const n=doc.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;
@@ -66,9 +67,10 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
  }
  function render(p:Preview){
   if(expiredTimer)clearTimeout(expiredTimer);
-  preview=p;selected="";busy=false;editing=false;pickupEnabled.checked=true;ready.value="16:00";close.value="18:00";pickupDate.textContent="Zuerst einen Versandtarif auswählen.";updatePickup();status.textContent="";root.replaceChildren();
+  preview=p;selected="";busy=false;editing=false;pickupEnabled.checked=!p.bookingEnabled;ready.value="16:00";close.value="18:00";pickupDate.textContent="Zuerst einen Versandtarif auswählen.";updatePickup();status.textContent="";root.replaceChildren();
   const header=el("header");header.append(el("span","NEONTRIP / VERSAND","eyebrow"),el("h1","DHL Express"),el("p","Liefertermin und Preis auswählen","subtitle"));root.append(header);
-  root.append(el("p","TESTMODUS · Es wird nichts gebucht.","banner"));
+  root.append(el("p",p.bookingEnabled?"Buchung erst nach Prüfung und ausdrücklicher Bestätigung.":"TESTMODUS · Es wird nichts gebucht.","banner"));
+  button.textContent=p.bookingEnabled?"Versanddaten & Preis prüfen":"Auswahl testweise bestätigen – keine Buchung";
   const grid=el("div",undefined,"addresses");
   for(const [label,a] of [["Lieferadresse",p.draft.receiver],["Absender",p.draft.shipper]] as const){
    const card=el("section",undefined,"card");card.append(el("h2",label));
@@ -106,13 +108,39 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   pickup.append(toggle,pickupDate,times,pickupHint);root.append(pickup);
   for(const warning of p.warnings)root.append(el("p",warning,"warning"));
   if(p.offers.length)root.append(el("p",p.offers[0]!.taxNote,"hint"));
-  root.append(button,status,el("p","Vorschau "+p.version+" · Keine Abholung, keine Kundenmail, kein Versandlabel.","footer"));
+  if(p.draft.bookingDetails){const details=el("section",undefined,"card");details.append(el("h2","Sendungsinhalt"),el("p",p.draft.bookingDetails.reference+" · "+p.draft.bookingDetails.description));
+   const customs=p.draft.bookingDetails.customs;if(customs){details.append(el("p","Rechnung "+customs.invoiceNumber+" · "+customs.invoiceDate+" · "+customs.exportReason));for(const item of customs.items)details.append(el("p",item.quantity+" × "+item.description+" · je "+item.unitPrice+" "+p.draft.declaredValue?.currency+" · HS "+item.hsCode+" · Ursprung "+item.originCountry+" · Netto "+item.netWeightKg+" kg"));}root.append(details);}
+  root.append(button,status,el("p",p.bookingEnabled?"Keine automatische Kundenmail. Angaben vor der Buchung prüfen.":"Vorschau "+p.version+" · Keine Abholung, keine Kundenmail, kein Versandlabel.","footer"));
   updateButton();expiredTimer=setTimeout(()=>{selected="";updateButton();status.textContent="Angebote abgelaufen. Bitte im Chat neu abfragen.";},Math.max(0,p.expiresAt-Date.now()));
  }
  button.addEventListener("click",async()=>{
   if(button.disabled||!preview)return;
   const current=preview;busy=true;updateButton();status.textContent="Auswahl wird geprüft …";
   try{
+   if(current.bookingEnabled&&booking){
+    if(!current.draft.bookingDetails)throw Error("Bitte im Chat Auftragsreferenz und englische Inhaltsbeschreibung ergänzen; bei Zollsendungen auch Rechnungs- und Zolldaten.");
+    const review=await booking.review({previewId:current.id,version:current.version,offerId:selected,details:current.draft.bookingDetails,...(pickupEnabled.checked?{pickup:{readyByTime:ready.value,closeTime:close.value}}:{})});
+    if(preview!==current)return;
+    busy=false;editing=true;updateButton();
+    root.querySelectorAll<HTMLInputElement|HTMLButtonElement|HTMLSelectElement>('input,select,button').forEach(n=>n.disabled=true);
+    const panel=el("section",undefined,"card booking-review");panel.append(el("h2","Jetzt verbindlich bestätigen"),el("p",review.warning),el("p","Versand: "+dateText(review.offer.shippingDate)+" · "+review.offer.productName),el("p",review.pickup?"Zusätzliche Abholung: "+review.pickup.readyByTime+"–"+review.pickup.closeTime:"Keine zusätzliche Abholung"));
+    const amount=new Intl.NumberFormat("de-DE",{style:"currency",currency:review.offer.currency}).format(review.offer.amount);
+    const approve=el("button","Versanddaten bestätigen & für ca. "+amount+" kostenpflichtig buchen","confirm-preview");approve.type="button";
+    const cancel=el("button","Zurück / Ändern");cancel.type="button";cancel.addEventListener("click",()=>render(current));panel.append(approve,cancel);root.append(panel);status.textContent="Preis und Versanddaten sind geprüft. Bitte Angaben oben kontrollieren.";
+    approve.addEventListener("click",async()=>{
+     if(approve.disabled)return;approve.disabled=true;cancel.disabled=true;
+     if(Date.now()>=review.expiresAt){status.textContent="Bestätigung abgelaufen. Bitte erneut prüfen.";cancel.disabled=false;return;}
+     status.textContent="Buchung wird an DHL übermittelt …";
+     try{const booked=await booking.book(review.confirmationToken);if(!booked?.booked)throw Error("Keine bestätigte Buchung. Status im Chat prüfen, nicht erneut buchen.");
+      if(expiredTimer)clearTimeout(expiredTimer);status.textContent="Gebucht · Sendungsnummer "+booked.trackingNumber+(booked.pickupConfirmation?" · Abholung bestätigt: "+booked.pickupConfirmation:review.pickup?" · Abholung NICHT bestätigt – bitte prüfen.":" · Keine zusätzliche Abholung.");
+      panel.replaceChildren(el("h2","Versanddokumente"));
+      for(let index=0;index<booked.labelCount;index++){const download=el("button","PDF herunterladen "+(index+1));download.type="button";download.addEventListener("click",async()=>{try{await booking.label(booked.reference,index);}catch(e){status.textContent="PDF-Download fehlgeschlagen. Label im Chat für "+booked.reference+" erneut abrufen; nicht neu buchen.";}});panel.append(download);}
+      if(!booked.labelCount)panel.append(el("p","Label fehlt. Sendung ist gebucht – nicht erneut buchen. Bitte bei DHL prüfen."));
+      const track=el("button","Tracking aktualisieren");track.type="button";track.addEventListener("click",async()=>{track.disabled=true;try{const result=await booking.track(booked.reference);const output=el("pre",JSON.stringify(result,null,2));panel.querySelector("pre")?.remove();panel.append(output);}catch{status.textContent="Tracking derzeit nicht verfügbar. Später erneut prüfen.";}finally{track.disabled=false;}});panel.append(track);
+     }catch(e){status.textContent=e instanceof Error?e.message:"Ergebnis unklar. Nicht erneut buchen; Status im Chat prüfen.";}
+    });
+    return;
+   }
    const result=await confirm({previewId:current.id,version:current.version,offerId:selected,...(pickupEnabled.checked?{pickup:{readyByTime:ready.value,closeTime:close.value}}:{})});
    if(preview!==current)return;
    if(!result||typeof result!=="object"||!("booked" in result)||result.booked!==false||!("status" in result)||result.status!=="preview_confirmed")throw new Error("Testbestätigung nicht nachgewiesen.");

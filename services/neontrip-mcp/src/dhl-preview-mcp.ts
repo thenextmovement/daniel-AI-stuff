@@ -1,3 +1,4 @@
+import {registerDhlBookingTools} from "./dhl-booking-mcp.js";
 import {readFileSync} from "node:fs";
 import {randomUUID} from "node:crypto";
 import {fileURLToPath} from "node:url";
@@ -9,7 +10,7 @@ import {draftSchema,type Draft,type PreviewStore,type Offer,type Preview} from "
 import type {Identity} from "./types.js";
 import type {AuditSink} from "./audit.js";
 export const DHL_UI_URI="ui://neontrip/dhl-preview.html";
-export type DhlPreviewContext={onPreview?:(preview:Preview)=>void;store:PreviewStore;rates:(draft:Draft)=>Promise<{offers:Offer[];warnings:string[]}>};
+export type DhlPreviewContext={booking?:import("./dhl-booking.js").BookingService;onPreview?:(preview:Preview)=>void;store:PreviewStore;rates:(draft:Draft)=>Promise<{offers:Offer[];warnings:string[]}>};
 const reference=z.object({previewId:z.uuid(),version:z.number().int().positive()}).strict();
 const prepare=z.object({draft:draftSchema,previous:reference.optional()}).strict();
 const confirmation=reference.extend({offerId:z.string().min(1).max(200),pickup:z.object({readyByTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),closeTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)}).strict().refine(v=>v.readyByTime<v.closeTime).optional()}).strict();
@@ -31,7 +32,7 @@ export async function runDhlPreviewTool(context:DhlPreviewContext,owner:string,n
   }else if(name==="dhl_confirm_preview"){
    const p=confirmation.parse(args);result={...context.store.confirm(owner,p.previewId,p.version,p.offerId),pickup:p.pickup??null,pickupStatus:"not_requested"};
   }else throw new Error("Unbekannte Vorschau-Aktion.");
-  if (name!=="dhl_confirm_preview") context.onPreview?.(result as Preview);
+  if (name!=="dhl_confirm_preview") { if(context.booking)(result as Preview).bookingEnabled=true;context.onPreview?.(result as Preview); }
   return {content:[{type:"text" as const,text:JSON.stringify(result)}],structuredContent:result as Record<string,unknown>};
  }catch{
   return {isError:true,content:[{type:"text" as const,text:"Vorschau nicht bestätigt: Daten ungültig, geändert oder abgelaufen. Bitte neu vorbereiten."}]};
@@ -39,8 +40,8 @@ export async function runDhlPreviewTool(context:DhlPreviewContext,owner:string,n
 }
 export function registerDhlPreviewTools(server:McpServer,identity:Identity,context:DhlPreviewContext,audit:AuditSink){
  for(const [name,schema,description] of [
-  ["dhl_prepare_preview",prepare,"DHL-Vorschau mit vollständigen Adressen, Außenmaßen, Bruttogewicht und 1–3 Versandterminen vorbereiten. Fehlende Daten erfragen. Bei Änderungen previous mit ID/Version übergeben. Keine Sendung oder Abholung wird gebucht."],
-  ["dhl_show_preview",reference,"Aktuelle DHL-Vorschau als interaktives Formular öffnen. Adresse, Paket, Versandtag, Lieferprognose und Kundentarif prüfen. Nur Simulation."],
+  ["dhl_prepare_preview",prepare,"DHL-Vorschau mit vollständigen Adressen, Außenmaßen, Bruttogewicht und 1–3 Versandterminen vorbereiten. Fehlende Daten erfragen. Bei Änderungen previous mit ID/Version übergeben. Keine Sendung oder Abholung wird durch dieses Tool gebucht. Für Buchung bookingDetails mit eindeutiger Auftragsreferenz und englischer Inhaltsbeschreibung ergänzen; bei Zollsendungen vollständige Zolldaten. Buchung nur durch menschliche Bestätigung im Formular."],
+  ["dhl_show_preview",reference,"Aktuelle DHL-Vorschau als interaktives Formular öffnen. Adresse, Paket, Versandtag, Lieferprognose und Kundentarif prüfen. Buchung nur nach menschlicher Bestätigung im Formular, sofern freigeschaltet."],
   ["dhl_confirm_preview",confirmation,"Gewähltes Angebot ausschließlich testweise bestätigen. Es wird nichts gebucht und kein Label erzeugt."],
  ] as const){
   registerAppTool(server,name,{description,inputSchema:schema,annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:name!=="dhl_prepare_preview",openWorldHint:name==="dhl_prepare_preview"},_meta:{ui:{resourceUri:DHL_UI_URI}}},async(args:unknown)=>{
@@ -49,5 +50,6 @@ export function registerDhlPreviewTools(server:McpServer,identity:Identity,conte
    return result;
   });
  }
+ if(context.booking)registerDhlBookingTools(server,identity,context.booking,audit);
  registerAppResource(server,"DHL Versandvorschau",DHL_UI_URI,{},async()=>({contents:[{uri:DHL_UI_URI,mimeType:"text/html;profile=mcp-app",text:readDhlUi(),_meta:{"openai/ui":{availableDisplayModes:["inline"],preferredDisplayMode:"inline"},ui:{csp:{connectDomains:[],resourceDomains:[]}}}}]}));
 }

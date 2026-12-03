@@ -1,3 +1,4 @@
+import {DHL_BOOKING_TOOLS} from "./dhl-booking-mcp.js";
 import {registerDhlPreviewTools, type DhlPreviewContext} from "./dhl-preview-mcp.js";
 import { notifyWriteFailure } from "./write-alerts.js";
 import { OPS_OPERATIONS, OPS_COVERAGE, opsOperation } from "./ops-catalog.js";
@@ -276,7 +277,7 @@ export function createNeontripMcpServer(input: {
       identity: { clientId: identity.clientId, actor: identity.actor, role: identity.role },
       capabilities: [...capabilitiesForScopes(identity.scopes),...nativeCapabilities,
         ...(input.dhlPreview && identity.role === "operator" && hasScope(identity,"shipping:preview")
-          ? ["dhl_prepare_preview","dhl_show_preview","dhl_confirm_preview"].map(name=>({name,access:"read",destructive:false,sideEffects:["Nur Vorschau; keine Sendung, Abholung oder Label-Erstellung."]}))
+          ? [...["dhl_prepare_preview","dhl_show_preview","dhl_confirm_preview"].map(name=>({name,access:"read",destructive:false,sideEffects:["Nur Vorschau; keine Sendung, Abholung oder Label-Erstellung."]})),...(input.dhlPreview.booking?DHL_BOOKING_TOOLS.map(name=>({name,access:name==="dhl_book_shipment"?"write":"read",destructive:name==="dhl_book_shipment",sideEffects:["Buchung ausschließlich nach menschlicher Bestätigung im Formular."]})):[])]
           : []),
       ],
       nativeOffers: { requested: hasScope(identity,"offers:full"), tools: nativeCapabilities.length, error: input.nativeOffersError },

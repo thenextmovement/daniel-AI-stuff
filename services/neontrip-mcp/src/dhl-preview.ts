@@ -1,3 +1,4 @@
+import {bookingDetailsSchema} from "./dhl-booking.js";
 import {randomUUID} from "node:crypto";
 import {z} from "zod";
 const text=(max:number)=>z.string().trim().min(1).max(max).refine(v=>!/[\u0000-\u001f\u007f]/u.test(v),"Kontrollzeichen sind nicht erlaubt.");
@@ -7,6 +8,7 @@ const addressSchema=z.object({
  phone:text(40),email:z.email().max(254).optional(),
 }).strict();
 export const draftSchema=z.object({
+ bookingDetails:bookingDetailsSchema.optional(),
  shipper:addressSchema,receiver:addressSchema,
  parcels:z.array(z.object({lengthCm:z.number().finite().positive().max(3000),widthCm:z.number().finite().positive().max(3000),heightCm:z.number().finite().positive().max(3000),weightKg:z.number().finite().positive().max(3000)}).strict()).min(1).max(10),
  shippingDates:z.array(z.iso.datetime({offset:true})).min(1).max(3),
@@ -16,7 +18,7 @@ export const draftSchema=z.object({
 }).strict().refine(v=>!v.customsDeclarable||!!v.declaredValue,{message:"Warenwert und Währung für Zollsendungen erforderlich.",path:["declaredValue"]});
 export type Draft=z.infer<typeof draftSchema>;
 export type Offer={id:string;shippingDate:string;deliveryDate?:string;productCode:string;localProductCode?:string;productName:string;amount:number;currency:string;taxNote:string;source:"dhl-account-rate";environment:"test"|"production"};
-export type Preview={id:string;version:number;expiresAt:number;mode:"preview";draft:Draft;offers:Offer[];warnings:string[]};
+export type Preview={id:string;version:number;expiresAt:number;mode:"preview";bookingEnabled?:boolean;draft:Draft;offers:Offer[];warnings:string[]};
 export interface PreviewStore {
  put(owner:string,draft:Draft,prior?:{id:string;version:number}):Preview;
  get(owner:string,id:string,version:number):Preview;

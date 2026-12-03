@@ -16,6 +16,7 @@ RUN apk add --no-cache curl
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY --from=build /app/dist ./dist
+RUN mkdir -p /data/dhl && chown -R node:node /data
 USER node
 EXPOSE 8787
 CMD ["node", "dist/src/server.js"]

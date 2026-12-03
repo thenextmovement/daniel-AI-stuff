@@ -9,9 +9,13 @@ async function call(name:string,args:Record<string,unknown>){
   ? await fetch("/pilot/tool",{method:"POST",headers:{"content-type":"application/json","x-dhl-pilot":"1"},body:JSON.stringify({name,arguments:args})}).then(r=>r.json())
   : await app.callServerTool({name,arguments:args});
  if(result.isError)throw new Error(result.content?.find((c:any)=>c.type==="text")?.text??"Aktion fehlgeschlagen.");
- return result.structuredContent;
+ return result._meta?.dhlResult ?? result.structuredContent;
 }
-const view=mountPreview(root,args=>call("dhl_confirm_preview",args),async args=>{const p=await call("dhl_prepare_preview",args) as Preview;currentKey=p.id+":"+p.version+":"+p.offers.map(o=>o.id).join();return p;});
+const view=mountPreview(root,args=>call("dhl_confirm_preview",args),async args=>{const p=await call("dhl_prepare_preview",args) as Preview;currentKey=p.id+":"+p.version+":"+p.offers.map(o=>o.id).join();return p;},{review:args=>call("dhl_review_booking",args),book:confirmationToken=>call("dhl_book_shipment",{confirmationToken}),track:reference=>call("dhl_track_shipment",{reference}),label:async(reference,index)=>{
+ const doc=await call("dhl_get_label",{reference,index});
+ const result=await app.downloadFile({contents:[{type:"resource",resource:{uri:"file:///DHL-"+encodeURIComponent(reference)+"-"+(index+1)+".pdf",mimeType:"application/pdf",blob:doc.content}}]});
+ if(result.isError)throw Error("Download nicht bestätigt.");
+}});
 let currentKey="";
 function display(value:unknown){
  const p=value as Preview;

@@ -1,3 +1,6 @@
+import {readFileSync} from "node:fs";
+import {createBookingService} from "./dhl-booking.js";
+import {createDhlShippingApi} from "./dhl-shipping-api.js";
 import {createPreviewStore} from "./dhl-preview.js";
 import {fetchDhlRates} from "./dhl-rates.js";
 import type {DhlPreviewContext} from "./dhl-preview-mcp.js";
@@ -47,7 +50,7 @@ export function createGatewayApp(options: {
   dhlPreview?: DhlPreviewContext;
 }) {
   const { config } = options;
-  const dhlPreview = options.dhlPreview ?? {store:createPreviewStore(), rates: async (draft: import("./dhl-preview.js").Draft) => {
+  const dhlPreview: DhlPreviewContext = options.dhlPreview ?? {store:createPreviewStore(), rates: async (draft: import("./dhl-preview.js").Draft) => {
     if (!config.dhl) return {offers:[],warnings:["DHL-API-Zugang fehlt. Keine echten Tarife verfügbar."]};
     return fetchDhlRates(draft,config.dhl,options.fetchImpl);
   }};
@@ -67,7 +70,7 @@ export function createGatewayApp(options: {
     next();
   });
 
-  app.get("/health/live", (_request, response) => response.json({ ok: true, commit: config.releaseCommit || "unknown" }));
+  app.get("/health/live", (_request, response) => response.json({ ok: true, commit: config.releaseCommit || "unknown", ...(dhlPreview.booking?{dhlBookingEnabled:true}:{}) }));
   app.get("/health/ready", (_request, response) => {
     const missing = missingRequiredServices(config);
     response.status(missing.length ? 503 : 200).json({ ok: missing.length === 0 });
@@ -75,6 +78,11 @@ export function createGatewayApp(options: {
 
   const verifier = new HashedTokenVerifier(config.identities, config.publicUrl);
   const api = new NeontripApi(config, options.fetchImpl);
+  if(config.dhlBookingDirectory){
+    if(config.env==="production"&&!readFileSync("/proc/self/mountinfo","utf8").split("\n").some(line=>line.split(" ")[4]===config.dhlBookingDirectory))throw Error("Dauerhafter DHL-Speicher ist nicht gemountet; Buchung gesperrt.");
+    if(!config.dhl)throw Error("DHL-Zugang fehlt für Buchung.");
+    dhlPreview.booking=createBookingService({directory:config.dhlBookingDirectory,previews:dhlPreview.store,rates:dhlPreview.rates,...createDhlShippingApi(config.dhl,options.fetchImpl),alert:(actionId,code)=>api.notifyWriteFailure({tool:"ops_dhl_book_shipment",actionId,code:"MCP_"+code.toUpperCase()})});
+  }
   const handler = createMcpHandler(
     async ({ authInfo }) => {
       let nativeOffersCatalog: Record<string, unknown>[] = [];
