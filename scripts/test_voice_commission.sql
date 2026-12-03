@@ -27,4 +27,24 @@ do $$ begin if exists(select 1 from voice_commission_attribution where offer_id=
 insert into supplier_sales(source,offer_id,request_id,offer_snapshot) values ('neontrip-offers','offer-review','request','{"event":"offer.completed","offer":{"id":"offer-review","signedAt":"2026-12-02T12:00:00Z","currency":"EUR"},"totals":{"subtotalNet":1000},"lineItems":[{"section":"unknown","lineNet":1000}]}');
 do $$ begin if (select review_reason from voice_commission_offers where offer_id='offer-review') is null then raise exception 'unknown section silently credited';end if;end $$;
 do $$ begin if (select count(*) from voice_customer_events where kind='call')<>2 then raise exception 'history missing or duplicate';end if;end $$;
+
+-- Each signed offer counts independently across inquiries of the same customer.
+insert into master_requests(id,request_id,customer_id) values
+ ('00000000-0000-4000-8000-000000000088','second-request','00000000-0000-4000-8000-000000000002');
+insert into supplier_sales(source,offer_id,request_id,offer_snapshot)
+select source,'second-offer','second-request',
+ jsonb_set(jsonb_set(offer_snapshot,'{offer,id}','"second-offer"'),'{totals,subtotalNet}','1100')
+from supplier_sales where offer_id='offer-1';
+do $$ begin
+ if (select count(*) from voice_commission_attribution where offer_id in ('offer-1','second-offer') and qualifying_call_id='00000000-0000-4000-8000-000000000004' and review_reason is null)<>2
+ then raise exception 'separate signed offers of one customer must both count';end if;
+end $$;
+-- Replayed completion must preserve the original snapshot and count only once.
+insert into supplier_sales(source,offer_id,request_id,offer_snapshot)
+select source,offer_id,request_id,offer_snapshot from supplier_sales where offer_id='second-offer';
+do $$ begin
+ if (select count(*) from voice_commission_attribution where offer_id='second-offer')<>1
+ then raise exception 'completion replay counted twice';end if;
+end $$;
+
 rollback;

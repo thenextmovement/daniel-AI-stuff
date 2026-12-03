@@ -334,6 +334,23 @@ test("date normalization accepts Shopify note dates and German operator dates", 
   assert.equal(normalizeDateOnly("kein Datum"), null);
 });
 
+test("offer.completed preserves the Offers inquiry reference before commission capture", () => {
+  const payload = (offer: Record<string, unknown>) => ({
+    source: "neontrip-offers", event: "offer.completed", offer,
+    customer: { email: "same@example.test" },
+  });
+  for (const requestId of [undefined, null, "", "  "]) {
+    const parsed = buildSupplierSaleInputFromPayload(payload({ id: "first", requestId, nerdyFormsId: "request-from-offers" }));
+    assert.equal(parsed.sale.requestId, "request-from-offers");
+    assert.equal(parsed.sale.saleKey, "offer:first");
+  }
+  assert.equal(buildSupplierSaleInputFromPayload(payload({ id: "first", requestId: "explicit", nerdyFormsId: "legacy" })).sale.requestId, "explicit");
+  assert.equal(buildSupplierSaleInputFromPayload(payload({ id: "first" })).sale.requestId, null);
+  const second = buildSupplierSaleInputFromPayload(payload({ id: "second", nerdyFormsId: "another-request" }));
+  assert.equal(second.sale.requestId, "another-request");
+  assert.equal(second.sale.saleKey, "offer:second");
+});
+
 test("offer.completed payload becomes a supplier sale with snapshot links and due date", () => {
   const parsed = buildSupplierSaleInputFromPayload({
     schemaVersion: 1,
