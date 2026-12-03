@@ -19,7 +19,7 @@ do $$ declare c jsonb;begin
  c:=voice_commission_coverage('2026-12');
  if c<> '{"totalRequests":2,"calledRequests":1,"allCalledRequests":1,"manuallyConfirmedRequests":1}'::jsonb then raise exception 'coverage/dedup/boundary %',c;end if;
  if (select count(*) from voice_customer_events where subject='Anruf manuell bestätigt')<>2 then raise exception 'manual history';end if;
- begin update voice_manual_call_confirmations set called_at='2026-12-02T23:00:00Z';raise exception 'date accepted';exception when check_violation then null;end;
+ begin update voice_manual_call_confirmations set called_at='2026-12-03T23:00:00Z';raise exception 'date accepted';exception when check_violation then null;end;
  begin update voice_manual_call_confirmations set staff_id='c618927b-6b4e-425d-917a-be72e7b905bf';raise exception 'wrong staff accepted';exception when check_violation then null;end;
  if has_function_privilege('anon','voice_commission_coverage(text)','execute') or has_table_privilege('authenticated','voice_manual_call_confirmations','select') then raise exception 'public access';end if;
 end $$;
@@ -29,6 +29,11 @@ do $$begin
  if (select confirmation_source from voice_commission_attribution) is distinct from 'manually_confirmed' then raise exception 'Dec2 not qualified';end if;
  if exists(select 1 from voice_customer_events where detail like '%Ausnahme 01.12.2026%') then raise exception 'stale history date';end if;
  begin update voice_manual_call_confirmations set called_at='2026-11-30T22:59:59Z';raise exception 'pre-window accepted';exception when check_violation then null;end;
+end $$;
+update voice_manual_call_confirmations set called_at='2026-12-03T22:59:59Z';
+update voice_commission_offers set signed_at='2026-12-03T23:00:00Z';
+do $$begin
+ if (select confirmation_source from voice_commission_attribution) is distinct from 'manually_confirmed' then raise exception 'Dec3 not qualified';end if;
 end $$;
 update voice_manual_call_confirmations set called_at='2026-12-01T10:00:00Z';
 update voice_commission_offers set signed_at='2026-12-01T09:59:59Z';
