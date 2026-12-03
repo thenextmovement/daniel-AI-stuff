@@ -4,8 +4,8 @@ import {requireVoiceUuid} from "./voice-platform-contract";
 import {berlinDate,shiftLeadDate,leadQueue,contactSegment,type HotLeadState,type LeadStage,type LeadProgress} from "./voice-hot-lead-rules";
 import type {VoiceDirectoryContact} from "./voice-directory";
 type Offer={id:string;trelloCardId:string|null;offerNumber:string|null;status:string;totalGross:number;currency:string;createdAt:string;sentAt:string|null;latestSentAt?:string|null;viewedAt:string|null;closed:boolean;priority?:{score:number;level:string;label:string;detail:string}|null};
-type Candidate={stage?:LeadStage|null;due_at?:string|null;outcomes?:LeadProgress["outcomes"];offer_ids?:string[];id:string;request_id:string;customer_id:string;trello_card_id:string|null;title:string|null;created_at:string;status:string;deal_status:string|null;name:string|null;company:string|null;company_name:string|null;email:string|null;phone:string|null;additional_phones:string[];estimated_amount:number|null;list_status:LeadProgress["status"];source_at:string|null;handled_at:string|null;due_date:string|null;revision:number;last_confirmed_call:string|null;blocked:boolean;callback_at:string|null};
-export type VoiceHotLead=VoiceDirectoryContact & {firstSentAt:string|null;latestSentAt?:string|null;stage:LeadStage;indicators:ReturnType<typeof leadQueue>["indicators"];overdueDays:number;needsPlanning:boolean;dueAt:string|null;listStatus:LeadProgress["status"];score:Offer["priority"]|null;capturedAt:string;canSchedule:boolean;id:string;amount:number|null;currency:string;segment:"B2B"|"Privat"|null;sourceAt:string;offerNumber:string|null;reasons:string[];priority:number;revision:number;dueDate:string|null};
+type Candidate={can_receive_callback?:boolean;stage?:LeadStage|null;due_at?:string|null;outcomes?:LeadProgress["outcomes"];offer_ids?:string[];id:string;request_id:string;customer_id:string;trello_card_id:string|null;title:string|null;created_at:string;status:string;deal_status:string|null;name:string|null;company:string|null;company_name:string|null;email:string|null;phone:string|null;additional_phones:string[];estimated_amount:number|null;list_status:LeadProgress["status"];source_at:string|null;handled_at:string|null;due_date:string|null;revision:number;last_confirmed_call:string|null;blocked:boolean;callback_at:string|null};
+export type VoiceHotLead=VoiceDirectoryContact & {canReceiveCallback?:boolean;firstSentAt:string|null;latestSentAt?:string|null;stage:LeadStage;indicators:ReturnType<typeof leadQueue>["indicators"];overdueDays:number;needsPlanning:boolean;dueAt:string|null;listStatus:LeadProgress["status"];score:Offer["priority"]|null;capturedAt:string;canSchedule:boolean;id:string;amount:number|null;currency:string;segment:"B2B"|"Privat"|null;sourceAt:string;offerNumber:string|null;reasons:string[];priority:number;revision:number;dueDate:string|null};
 const invalid=(message:string)=>new QuoteValidationError(message,["invalid_hot_lead"],422);
 async function candidates(filter:Record<string,string>){
  const all:Candidate[]=[];
@@ -53,7 +53,7 @@ function toLead(row:Candidate,offer:Offer|undefined,now=new Date()):VoiceHotLead
  const sourceAt=[row.created_at,offer?.createdAt,offer?.sentAt].filter((x):x is string=>Boolean(x)).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
  const phones=[...new Set([row.phone,...(row.additional_phones||[])].filter((p):p is string=>Boolean(p)))];
  const reasons=[...(row.due_date?["Wiedervorlage"]:[]),...(offer?.viewedAt?["Angebot angesehen"]:offer?["Angebot erstellt"]:["Neue Anfrage"])];
- return {...queue,firstSentAt:offer?.sentAt??null,latestSentAt:offer?.latestSentAt??offer?.sentAt??null,score:offer?.priority??null,listStatus:row.list_status,capturedAt:now.toISOString(),canSchedule:!row.blocked&&!offer?.closed&&!["won","lost","closed","duplicate_closed","internal_test","legacy_ghost"].includes(row.status)&&!["won","lost","closed"].includes(row.deal_status||""),id:row.id,customerId:row.customer_id,requestId:row.request_id,displayName:row.name,company:row.company||row.company_name,email:row.email,phone:phones[0]||null,phoneNumbers:phones,requestTitle:row.title,requestCreatedAt:row.created_at,amount:offer?.totalGross??(row.estimated_amount==null?null:Number(row.estimated_amount)),currency:offer?.currency||"EUR",segment:contactSegment(row.email),sourceAt,offerNumber:offer?.offerNumber||null,reasons,priority:(row.due_date?100:0)+(offer?.viewedAt?40:offer?25:10),revision:row.revision,dueDate:queue.dueDate};
+ return {...queue,canReceiveCallback:row.can_receive_callback===true,firstSentAt:offer?.sentAt??null,latestSentAt:offer?.latestSentAt??offer?.sentAt??null,score:offer?.priority??null,listStatus:row.list_status,capturedAt:now.toISOString(),canSchedule:!row.blocked&&!offer?.closed&&!["won","lost","closed","duplicate_closed","internal_test","legacy_ghost"].includes(row.status)&&!["won","lost","closed"].includes(row.deal_status||""),id:row.id,customerId:row.customer_id,requestId:row.request_id,displayName:row.name,company:row.company||row.company_name,email:row.email,phone:phones[0]||null,phoneNumbers:phones,requestTitle:row.title,requestCreatedAt:row.created_at,amount:offer?.totalGross??(row.estimated_amount==null?null:Number(row.estimated_amount)),currency:offer?.currency||"EUR",segment:contactSegment(row.email),sourceAt,offerNumber:offer?.offerNumber||null,reasons,priority:(row.due_date?100:0)+(offer?.viewedAt?40:offer?25:10),revision:row.revision,dueDate:queue.dueDate};
 }
 function queueFor(row:Candidate,offer:Offer|undefined,now:Date){
  return leadQueue(row.created_at,offer?.sentAt??null,{status:row.list_status,stage:row.stage??null,dueDate:row.due_date,dueAt:row.due_at??null,outcomes:row.outcomes??{},handledAt:row.handled_at},row.callback_at,now);
@@ -106,6 +106,8 @@ export async function saveVoiceHotLead(input:Record<string,unknown>){
  if(!["ignored","reached","called","scheduled","not_reached","no_followup","active"].includes(String(input.status))||!Number.isSafeInteger(input.revision)||Number(input.revision)<0)throw invalid("Ungültiger Listenstatus.");
  if(typeof input.sourceAt!=="string"||!Number.isFinite(Date.parse(input.sourceAt))||Date.parse(input.sourceAt)>Date.now()+60000)throw invalid("Ungültiger Anfragestand.");
  let dueDate:null|string=null;
+ const callback=input.action==='received_callback';
+ if(callback&&input.status!=='reached')throw invalid("Ungültiger Rückrufstatus.");
  const followup=input.status==='not_reached'?input.followup:null;
  if(followup!=null&&!['scheduled','ignored'].includes(String(followup)))throw invalid("Ungültige Wiedervorlage.");
  if(input.status==="scheduled"||followup==='scheduled'){
@@ -127,11 +129,14 @@ export async function saveVoiceHotLead(input:Record<string,unknown>){
  const captured=Date.parse(input.capturedAt);
  if(Number(input.stage)===1&&offer?.sentAt&&Date.parse(offer.sentAt)<=captured)throw invalid("Anrufstufe veraltet. Bitte aktualisieren.");
  if(Number(input.stage)>1&&(!offer?.sentAt||Date.parse(offer.sentAt)>captured))throw invalid("Das Angebot war zu diesem Zeitpunkt noch nicht gesendet.");
- try{return await supabaseRpc(followup?"save_voice_hot_lead_followup":"save_voice_hot_lead_v2",{...(followup?{p_followup:followup}:{}),p_request_id:requestId,p_customer_id:customerId,p_status:input.status,p_source_at:input.sourceAt,p_due_date:dueDate,p_due_at:dueAt,p_revision:input.revision,p_stage:Number(input.stage),p_action_id:actionId,p_captured_at:input.capturedAt});}
+ try{
+  if(callback)return await supabaseRpc("receive_voice_hot_lead_callback",{p_request_id:requestId,p_customer_id:customerId,p_revision:input.revision,p_stage:Number(input.stage),p_action_id:actionId,p_captured_at:input.capturedAt});
+  return await supabaseRpc(followup?"save_voice_hot_lead_followup":"save_voice_hot_lead_v2",{...(followup?{p_followup:followup}:{}),p_request_id:requestId,p_customer_id:customerId,p_status:input.status,p_source_at:input.sourceAt,p_due_date:dueDate,p_due_at:dueAt,p_revision:input.revision,p_stage:Number(input.stage),p_action_id:actionId,p_captured_at:input.capturedAt});}
  catch(error){
+  if(error instanceof SupabaseRestError&&String(error.details).includes("callback_unavailable"))throw invalid("Dieser Rückruf wurde bereits erfasst oder es gibt keinen offenen Anrufversuch. Bitte aktualisieren.");
   if(error instanceof SupabaseRestError&&String(error.details).includes("revision_conflict")){
    // Another operator may already have saved this exact outcome. Re-read, never replay a write.
-   if(input.status==='reached'){
+   if(input.status==='reached'&&!callback){
     const latest=(await candidates({id:"eq."+requestId,customer_id:"eq."+customerId}))[0];
     if(latest?.list_status==='reached'&&latest.stage===Number(input.stage)&&latest.outcomes?.[Number(input.stage) as LeadStage]==='reached'&&latest.source_at&&Date.parse(latest.source_at)===Date.parse(input.sourceAt)){
      return {status:'reached',revision:latest.revision,alreadySaved:true};

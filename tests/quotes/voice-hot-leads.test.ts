@@ -178,3 +178,25 @@ test("undo preview and apply validate identifiers/revisions and map stale state 
   await assert.rejects(()=>undoVoiceHotLead({actionId}),/nicht mehr rückgängig/);
  }finally{globalThis.fetch=oldFetch;for(const key of Object.keys(process.env))if(!(key in env))delete process.env[key];Object.assign(process.env,env);}
 });
+
+test("received callback uses atomic RPC, rejects closed leads and does not hide revision conflicts",async()=>{
+ const oldFetch=globalThis.fetch,env={...process.env};
+ const id="22222222-2222-4222-8222-222222222222",customerId="11111111-1111-4111-8111-111111111111",now=new Date().toISOString();
+ const input={id,customerId,status:"reached",action:"received_callback",revision:2,sourceAt:now,stage:1,capturedAt:now,actionId:"33333333-3333-4333-8333-333333333333"};
+ let blocked=false,error="";const writes:Record<string,unknown>[]=[];
+ try{
+ Object.assign(process.env,{SUPABASE_URL:"https://db.invalid",SUPABASE_SERVICE_ROLE_KEY:"synthetic"});
+ globalThis.fetch=async(url,init)=>{
+  if(init?.method==="POST"){
+   assert.equal(new URL(String(url)).pathname,"/rest/v1/rpc/receive_voice_hot_lead_callback");writes.push(JSON.parse(String(init.body)));
+   return error?Response.json({message:error},{status:400}):Response.json({status:"reached",revision:3});
+  }
+  return Response.json([{id,request_id:"req",customer_id:customerId,created_at:now,status:"new",blocked,list_status:"scheduled",revision:2,additional_phones:[],offer_ids:[]}]);
+ };
+ await saveVoiceHotLead(input);assert.equal(writes.length,1);assert.equal(writes[0].p_revision,2);
+ await assert.rejects(()=>saveVoiceHotLead({...input,status:"ignored"}));assert.equal(writes.length,1);
+ blocked=true;await assert.rejects(()=>saveVoiceHotLead(input),/abgeschlossen oder gesperrt/);assert.equal(writes.length,1);blocked=false;
+ error="hot_lead_revision_conflict";await assert.rejects(()=>saveVoiceHotLead(input),/inzwischen geändert/);
+ error="hot_lead_callback_unavailable";await assert.rejects(()=>saveVoiceHotLead(input),/bereits erfasst/);
+ }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
+});
