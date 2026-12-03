@@ -740,6 +740,42 @@ test("shopify sale upsert prefixes all source Trello cards sharing the Nerdyform
   assert.ok(eventTypes.includes("source_trello_order_title_synced"));
 });
 
+test("selected prioritized delivery is Express with purchased days in details and counts", () => {
+  for (const title of ["Priorisierte Produktion 12 Tage", "Priorisierte Lieferung 12 Tage"]) {
+    const row = saleRow({ offer_snapshot: { lineItems: [{ title, section: "Versand", quantity: 1 }],
+      delivery: { source: "accepted_offer_delivery_line", requestedDays: 12, requestedDate: "2026-12-18" } },
+      customer_due_date: "2026-12-18" });
+    const before = structuredClone(row);
+    const board = buildSupplierSaleBoardFromRows([row], []);
+    assert.equal(board.items[0].rushOrder, true);
+    assert.equal(board.items[0].rushOrderDetails?.label, "Express");
+    assert.equal(board.items[0].rushOrderDetails?.serviceDays, 12);
+    assert.equal(board.items[0].rushOrderDetails?.deliveryDate, "2026-12-18");
+    assert.equal(board.counts.rushOrders, 1);
+    assert.deepEqual(row, before, "Classification must not rewrite the sale or stored draft");
+    const titleOnly = buildSupplierSaleBoardFromRows([{ ...row, offer_snapshot: { lineItems: row.offer_snapshot.lineItems } }], []);
+    assert.equal(titleOnly.items[0].rushOrderDetails?.serviceDays, 12);
+  }
+});
+
+test("prioritized delivery ignores unselected alternatives, zero quantity, standard dates and free text", () => {
+  const line = { title: "Priorisierte Produktion 12 Tage", section: "Versand", quantity: 1 };
+  for (const snapshot of [
+    { lineItems: [{ ...line, selected: false }] },
+    { lineItems: [{ ...line, selectedFinal: false }] },
+    { lineItems: [{ ...line, quantity: 0 }] },
+    { lineItems: [{ ...line, section: "Produkte" }] },
+    { lineItems: [{ ...line, title: "Keine priorisierte Produktion 12 Tage" }] },
+    { lineItems: [{ ...line, title: "Standardlieferung 12 Tage" }], delivery: { requestedDays: 12 } },
+    { notes: line.title, offer: { items: [line] } },
+  ]) {
+    const board = buildSupplierSaleBoardFromRows([saleRow({ offer_snapshot: snapshot })], []);
+    assert.equal(board.items[0].rushOrder, false);
+    assert.equal(board.items[0].rushOrderDetails, null);
+    assert.equal(board.counts.rushOrders, 0);
+  }
+});
+
 test("supplier sales board counts deadlines, payment, assignment and sync issues", () => {
   const board = buildSupplierSaleBoardFromRows(
     [
@@ -2987,6 +3023,9 @@ test("supplier sales board filters express and rush orders", async () => {
     product_summary: "Standard LED Neon Logo",
     raw_shopify: { tags: [] },
   });
+  const prioritizedRow = saleRow({ id: "sale-prioritized", sale_key: "offer:prioritized",
+    offer_snapshot: { lineItems: [{ title: "Priorisierte Produktion 12 Tage", section: "Versand", quantity: 1 }] } });
+  standardRow.offer_snapshot = { lineItems: [{ title: "Priorisierte Produktion 12 Tage", section: "Versand", quantity: 1, selected: false }] };
   const supplierSalesGetLimits: string[] = [];
   let itemSaleFilter: string | null = null;
 
@@ -2996,7 +3035,7 @@ test("supplier sales board filters express and rush orders", async () => {
     if (url.pathname.endsWith("/supplier_sales") && Number(url.searchParams.get("offset") || 0) > 0) return Response.json([]);
     if (url.pathname.endsWith("/supplier_sales") && method === "GET") {
       supplierSalesGetLimits.push(url.searchParams.get("limit") || "");
-      return Response.json([standardRow, rushRow]);
+      return Response.json([standardRow, rushRow, prioritizedRow]);
     }
     if (url.pathname.endsWith("/supplier_sale_items") && Number(url.searchParams.get("offset") || 0) > 0) return Response.json([]);
     if (url.pathname.endsWith("/supplier_sale_items") && method === "GET") {
@@ -3008,14 +3047,14 @@ test("supplier sales board filters express and rush orders", async () => {
     return Response.json([]);
   }, async () => {
     const board = await listSupplierSalesBoard({ scope: "active", urgency: "rush" });
-    assert.deepEqual(board.items.map((item) => item.id), ["sale-rush"]);
+    assert.deepEqual(board.items.map((item) => item.id).sort(), ["sale-prioritized", "sale-rush"]);
     assert.equal(board.items[0]?.rushOrder, true);
-    assert.equal(board.counts.rushOrders, 1);
-    assert.equal(board.counts.readyToAssign, 1);
+    assert.equal(board.counts.rushOrders, 2);
+    assert.equal(board.counts.readyToAssign, 2);
   });
 
   assert.deepEqual(supplierSalesGetLimits, ["500", "500"]);
-  assert.equal(itemSaleFilter, "in.(sale-rush)");
+  assert.deepEqual(String(itemSaleFilter).slice(4, -1).split(",").sort(), ["sale-prioritized", "sale-rush"]);
 });
 
 test("supplier Shopify tag retry resolves existing assigned offer sale", async () => {

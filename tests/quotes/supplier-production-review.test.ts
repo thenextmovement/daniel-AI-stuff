@@ -84,6 +84,18 @@ test("one reviewed preview preserves KEY KUNDE, exact quantities and old-thread 
   assert.ok(reviewApprovalIssues(r, null as never).length);
 });
 
+test("new reviews use Express for purchased prioritized delivery while standard remains standard", () => {
+  for (const title of ["Priorisierte Produktion 12 Tage", "Priorisierte Lieferung 12 Tage", "Priorisierte Produktion 11 Tage", "Priorisierte Produktion 14 Tage"]) {
+    const r = review();
+    r.priority = productionPriorityFromDeliveryTitles([title]);
+    assert.equal(r.priority, "express");
+    assert.equal(defaultReviewApproval(r).priority, "express");
+  }
+  for (const title of ["Standardlieferung 12 Tage", "Keine priorisierte Produktion", "Ohne priorisierte Lieferung", "Nicht priorisierte Produktion"]) {
+    assert.equal(productionPriorityFromDeliveryTitles([title]), "standard");
+  }
+});
+
 test("multiple products keep separate backboard/letter dimensions and surface/light colors", () => {
   const r = review();
   r.products.push({ ...r.products[0], id: "product-2", title: "3D Sign", quantity: 2, fields: [

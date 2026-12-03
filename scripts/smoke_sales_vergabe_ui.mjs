@@ -160,8 +160,9 @@ const rushSale = sale({
   id: "sale-rush",
   offerNumber: "NT-RUSH",
   customerName: "Express Kunde",
-  productSummary: "Eilauftrag LED Neon Sign",
+  productSummary: "Priorisierte Produktion 12 Tage",
   rushOrder: true,
+  rushOrderDetails: { label: "Express", serviceDays: 12, orderedAt: now, deliveryDate: "2026-06-27" },
 });
 const openReviewSale = sale({
   id: "sale-open-review",
@@ -460,6 +461,7 @@ async function main() {
     page.getByRole("button", { name: "Eil- und Express-Auftraege anzeigen" }).click(),
   ]);
   await page.getByRole("heading", { name: "#QA-sale-rush" }).waitFor({ timeout: 10_000 });
+  assert(await page.locator("article").filter({ hasText: "#QA-sale-rush" }).getByText("Express · 12 Tage", { exact: true }).isVisible(), "Gewählte priorisierte Lieferung zeigt Express und 12 Tage nicht an");
   await page.getByLabel("Dringlichkeit filtern").selectOption("all");
 
   await page.getByLabel("Sales suchen").fill("#QA-sale-paid");

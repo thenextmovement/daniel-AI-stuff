@@ -8,7 +8,7 @@ import { prepareSupplierSaleDocuments, mailDocumentSourcesMatch } from "./suppli
 import { backupSupplierFile, checkSupplierFileStorage, readSupplierFileBackup, type SupplierFileBackup } from "./supplier-sale-files";
 import { executeProductionHandoff, type ProductionHandoff } from "./supplier-sale-handoff";
 import {
-  QUENTIN_REVIEW_BOARD, PRODUCTION_LISTS, reviewApprovalProblems, productionPriorityFromDeliveryTitles, type ProductionReview, type ReviewApproval,
+  QUENTIN_REVIEW_BOARD, PRODUCTION_LISTS, reviewApprovalProblems, productionPriorityFromDeliveryTitles, isPrioritizedDeliveryTitle, type ProductionReview, type ReviewApproval,
   reviewDraftInputIssues, reviewDraftContent, reviewApprovalContent, migrateReviewDraft, type ReviewDraft, type ReviewDraftInput, type ReviewProblem, type ReviewRecoveryAction,
   type ReviewProduct, type ReviewSource, type ReviewPreparation,
 } from "./supplier-sale-review";
@@ -2112,7 +2112,20 @@ export function enrichSupplierSalesFromQuentinBoard(
   });
 }
 
+function selectedPrioritizedDeliveryTitles(row: SupplierSaleRow): string[] {
+  // Imported offer lineItems are the accepted selection, unlike free text or offer alternatives.
+  const lines = Array.isArray(row.offer_snapshot.lineItems) ? row.offer_snapshot.lineItems : [];
+  return lines.flatMap(value => {
+    const line = jsonRecord(value);
+    const title = String(line.title || "");
+    return line.selected !== false && line.selectedFinal !== false && Number(line.quantity) > 0
+      && /^(versand|lieferung|delivery|shipping)$/i.test(String(line.section || ""))
+      && isPrioritizedDeliveryTitle(title) ? [title] : [];
+  });
+}
+
 function supplierSaleHasRushSignal(row: SupplierSaleRow, items: SupplierSaleItem[] = []) {
+  if (selectedPrioritizedDeliveryTitles(row).length) return true;
   const rowText = searchableSignalText([
     row.product_summary,
     row.due_date_note,
@@ -2133,6 +2146,7 @@ function supplierSaleHasRushSignal(row: SupplierSaleRow, items: SupplierSaleItem
 }
 
 function supplierSaleRushDetails(row: SupplierSaleRow, items: SupplierSaleItem[] = []) {
+  const prioritizedTitles = selectedPrioritizedDeliveryTitles(row);
   const text = searchableSignalText([
     row.product_summary,
     row.due_date_note,
@@ -2141,7 +2155,7 @@ function supplierSaleRushDetails(row: SupplierSaleRow, items: SupplierSaleItem[]
     row.offer_snapshot,
     ...items.flatMap((item) => [item.title, item.variantTitle, item.productType, item.description, item.selectionDetails]),
   ]);
-  if (!hasRushOrderSignal(text)) return null;
+  if (!prioritizedTitles.length && !hasRushOrderSignal(text)) return null;
 
   const rawDelivery = jsonRecord(row.raw_shopify.delivery);
   const offerDelivery = jsonRecord(row.offer_snapshot.delivery);
@@ -2158,7 +2172,8 @@ function supplierSaleRushDetails(row: SupplierSaleRow, items: SupplierSaleItem[]
     .map(numericValue)
     .find((value): value is number => Boolean(value && value > 0 && value <= 120));
   const textDays = text.match(/(?:express|eilauftrag|eilproduktion|rush|urgent)[^0-9]{0,50}(\d{1,3})\s*(?:werk(?:tags?|tage)|arbeits(?:tags?|tage)|tage|days?)/i);
-  const parsedTextDays = textDays ? Number(textDays[1]) : null;
+  const prioritizedDays = prioritizedTitles.join(" ").match(/(\d{1,3})\s*(?:werktage|arbeitstage|tage|days?)\b/i);
+  const parsedTextDays = prioritizedDays ? Number(prioritizedDays[1]) : textDays ? Number(textDays[1]) : null;
   const serviceDays = explicitDays || (parsedTextDays && parsedTextDays > 0 && parsedTextDays <= 120 ? parsedTextDays : null);
   const orderedAt =
     nullableText(row.raw_shopify.created_at, 80) ||
@@ -2167,7 +2182,7 @@ function supplierSaleRushDetails(row: SupplierSaleRow, items: SupplierSaleItem[]
     nullableText(row.offer_snapshot.signedAt, 80) ||
     row.created_at;
   return {
-    label: /\bexpress\b/.test(text) ? "Express" as const : "Eilauftrag" as const,
+    label: prioritizedTitles.length || /\bexpress\b/.test(text) ? "Express" as const : "Eilauftrag" as const,
     serviceDays,
     orderedAt,
     deliveryDate: row.customer_due_date || row.supplier_due_date,

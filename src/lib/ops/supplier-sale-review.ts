@@ -113,9 +113,14 @@ export function reviewDraftContent(draft: ReviewDraftInput): ReviewDraftInput {
     manualTextNeedsReview: draft.manualTextNeedsReview };
 }
 
+export function isPrioritizedDeliveryTitle(title: string): boolean {
+  return /\bpriorisierte?\s+(produktion|lieferung)\b/i.test(title)
+    && !/\b(kein(?:e|en)?|ohne|no|nicht)\b/i.test(title);
+}
+
 export function productionPriorityFromDeliveryTitles(titles: string[]): ProductionPriority {
-  return titles.some(title => /express|eilauftrag|eilproduktion|eilversand|\brush\b/i.test(title)
-    && !/\b(kein|ohne|no)\b/i.test(title)) ? "express" : "standard";
+  return titles.some(title => isPrioritizedDeliveryTitle(title) || (/express|eilauftrag|eilproduktion|eilversand|\brush\b/i.test(title)
+    && !/\b(kein|ohne|no)\b/i.test(title))) ? "express" : "standard";
 }
 
 /** Human confirmation of purchased artwork, never an inferred text-to-image mapping. */

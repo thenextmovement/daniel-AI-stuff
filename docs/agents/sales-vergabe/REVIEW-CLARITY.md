@@ -1,5 +1,34 @@
 # Verständliche Prüfoberfläche — lokale Vorschau
 
+## Priorisierte Produktion als Express erkennen – 03.12.2026
+
+Nach Nutzerfreigabe minimal ergänzt; Veröffentlichung noch offen. Ziel: die gewählte
+Lieferoption „Priorisierte Produktion 12 Tage“ wie eine beschleunigte Lieferung anzeigen
+und neue Prüfentwürfe mit der Express-Liste vorbelegen. Nachbar: Standardlieferung,
+abgewählte priorisierte Optionen, Mengen null und freie Notiztexte bleiben ohne neue
+Express-Einstufung. Vorhandene gespeicherte Entwürfe werden nicht umgeschrieben;
+explizites Neu-Vorbereiten nutzt weiterhin den bestehenden Entwurfsabgleich.
+Wirkung: nur abgeleitete Anzeige/Filter/Zähler und bestehende Vorauswahl, keine
+Kartenbewegung, Freigabe, Nachricht oder automatische Wiederholung.
+
+Ursache: Beide vorhandenen Erkennungen kannten die tatsächlich gekaufte Bezeichnung
+nicht. Die Annahme und der Ops-Import enthielten die richtige Lieferposition und
+requestedDays=12. Der Fehler bestand bereits vor den UI-Korrekturen.
+Kritische Gegenprüfung: Keine globale Suche nach „priorisiert“ im gesamten Auftrag.
+Der neue Pfad wertet ausschließlich positive, nicht abgewählte Versand-/Lieferpositionen
+im übernommenen Angebots-Snapshot aus. Gemeinsame Titelprüfung für Anzeige und
+neue Produktionslisten-Vorauswahl; die bisherigen Express-/Eilregeln bleiben unverändert.
+Explizite Lieferdaten behalten Vorrang; fehlt die Tageszahl dort, kann sie aus dem
+gewählten priorisierten Liefertitel gelesen werden. Keine Neuberechnung von Terminen.
+
+Prüfung: 225 gezielte vorhandene/ergänzte Tests bestanden; vollständige Suite 2009
+Tests, 2007 bestanden, zwei bestehende Skips. Vorhandener vollständiger UI-Smoke
+inklusive sichtbarer Kennzeichnung „Express · 12 Tage“ bestanden. Geprüft sind auch
+Filter/Zähler sowie Standard, abgewählte Positionen, Menge null und reine Notiztexte.
+Rückweg: nur den begrenzten Klassifikationsdiff zurücknehmen; keine Datenmigration.
+Die getrennte fehlende Quentin-Kartenzuordnung des gemeldeten Auftrags wurde nicht
+verändert und kein neuer Vorbereitungsversuch ausgelöst.
+
 ## Kleine Verständlichkeitskorrekturen vom 03.12.2026
 
 Nur lokale Vorschau; keine Veröffentlichung. Ziel: nächste Aufgabe vor dem Vergleich,
