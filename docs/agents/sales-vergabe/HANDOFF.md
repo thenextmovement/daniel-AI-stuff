@@ -11,6 +11,10 @@ Stand: 2026-07-21, verifiziert gegen Ops `origin/main` auf Commit `d3e14db4e1da4
 
 ## Aktueller Befund
 
+- `[lokal repariert; Veröffentlichung offen, 2026-12-04]` Manuelle Übernahme akzeptiert die exakte Shopify-Konfigurator-Kennung für einen einzelnen aktuellen Artikel. Abweichende Request-IDs, Bestell-/Positions-IDs und Mehrfachartikel bleiben geschützt. [Vertrag und Nachweis](./PRODUCTION-REVIEW.md#konfigurator-kennung-bei-manueller-übernahme--04122026).
+
+- `[lokal implementiert; Veröffentlichung offen, 2026-12-03]` Konfigurator-Aufträge einschließlich des am 04.12. belegten Artikelnamens „NEONTRIP Konfiguration“ übertragen keine Platzhalter als Approved Design. Reguläre Legacy-Uploads setzen ein gekauftes Design als Cover und lesen es zurück; bestehende geprüfte Cover-Auswahl bleibt erhalten. [Umfang und Nachweis](./PRODUCTION-REVIEW.md#konfigurator-platzhalter-und-titelbild--03122026).
+
 - `[lokal implementiert und geprüft, Veröffentlichung offen, 2026-12-03]` Gewählte priorisierte Produktion/Lieferung aus dem angenommenen Angebots-Snapshot wird jetzt als Express mit unveränderten Liefertagen erkannt; Filter/Zähler und Vorauswahl neuer Reviews sind konsistent. Standard, abgewählte Positionen und bestehende gespeicherte Entwürfe bleiben erhalten. [Umfang und Nachweis](./REVIEW-CLARITY.md#priorisierte-produktion-als-express-erkennen--03122026).
 
 - `[lokale Vorschau, Veröffentlichung ausdrücklich untersagt, 2026-12-03]` Kleine Folgekorrekturen: nächste Aufgabe vor dem Vergleich; ausdrücklich OFFEN-markierte Notizabsätze zuerst, vollständiger Originaltext aufklappbar, freie Notizen weiterhin sichtbar; Zeichnungsauswahl und Korrekturhinweis verständlicher. Keine geänderte Speicher-/Freigabelogik. [Vertrag und Grenzen](./REVIEW-CLARITY.md#kleine-verständlichkeitskorrekturen-vom-03122026).

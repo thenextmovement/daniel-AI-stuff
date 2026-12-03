@@ -1,3 +1,4 @@
+import { isConfiguratorSale } from "./supplier-selection";
 import { supplierProductionKey, supplierProductionValue } from "./supplier-production-text";
 import { orderConfirmationFromBillingCase, orderConfirmationFromSnapshot, orderConfirmationFileName, renderOrderConfirmation } from "@/lib/ops/order-confirmation";
 import { normalizeOpsListPage } from "@/lib/ops/list-pagination";
@@ -5234,6 +5235,7 @@ export async function uploadSupplierSaleApprovedDesign(
       cardId,
       url: plan.design.imageUrl,
       name: plan.design.attachmentName,
+      setCover: false,
     });
     uploaded.push({
       attachmentId: attachment.id,
@@ -5243,11 +5245,27 @@ export async function uploadSupplierSaleApprovedDesign(
     });
   }
 
-  const verifiedCard = await getTrelloCard(cardId);
+  let verifiedCard = await readProductionTrelloCard(cardId);
   const verifiedIds = new Set(verifiedCard.attachments.map((attachment) => attachment.id));
-  if (verifiedCard.idBoard !== QUENTIN_NEON_BOARD_ID || uploaded.some((entry) => !verifiedIds.has(entry.attachmentId))) {
+  if (verifiedCard.closed || verifiedCard.idBoard !== QUENTIN_NEON_BOARD_ID || uploaded.some((entry) => !verifiedIds.has(entry.attachmentId))) {
     throw new QuoteValidationError("Approved-Design-Upload konnte nicht verifiziert werden.", [
       "Bitte die Quentin-Karte erneut auslesen. Ein erneuter Upload setzt dank Idempotenz nur fehlende Anhaenge fort.",
+    ], 409);
+  }
+
+  // Keep an existing cover among these purchased designs; otherwise use the first
+  // purchased design. Reviewed handoffs retain their explicit employee selection.
+  const coverId = uploaded.find(entry => entry.attachmentId === verifiedCard.idAttachmentCover)?.attachmentId
+    || uploaded[0].attachmentId;
+  if (verifiedCard.idAttachmentCover !== coverId) {
+    await updateTrelloCard(cardId, { idAttachmentCover: coverId });
+    verifiedCard = await readProductionTrelloCard(cardId);
+  }
+  if (verifiedCard.closed || verifiedCard.idBoard !== QUENTIN_NEON_BOARD_ID
+    || verifiedCard.idAttachmentCover !== coverId
+    || uploaded.some(entry => !verifiedCard.attachments.some(a => a.id === entry.attachmentId))) {
+    throw new QuoteValidationError("Das Approved Design konnte nicht als Titelbild bestätigt werden.", [
+      "Bitte den Kartenstand prüfen. Bereits vorhandene Designs werden bei einer Fortsetzung wiederverwendet.",
     ], 409);
   }
 
@@ -5516,6 +5534,9 @@ function safeApprovedDesignUrl(value: unknown) {
 
 /** Preview and upload share the accepted item/image mapping used by the review. */
 function saleApprovedDesignSelection(row: SupplierSaleRow, items: SupplierSaleItemRow[]): SupplierSaleApprovedDesignSelection {
+  if (isConfiguratorSale({ productSummary: row.product_summary, items: items.map(mapItem) })) {
+    return { designs: [], issue: "Konfigurator-Auftrag: Das Platzhalterbild wird nicht als Approved Design übertragen." };
+  }
   if (!arrayRecords(row.offer_snapshot.lineItems).length) return supplierApprovedDesignSelection(items.map(mapItem));
   try {
     const accepted = productionReviewItems(row.offer_snapshot, items);
@@ -6508,17 +6529,28 @@ function supplierProductionReviewStatus(metadata: JsonRecord) {
   return nullableText(jsonRecord(metadata.production_handoff).status, 30) || (metadata.production_review ? "prepared" : null);
 }
 
-function validateProductionCardIdentity(row: SupplierSaleRow, card: ProductionTrelloCard, requireMatch = false) {
+function validateProductionCardIdentity(row: SupplierSaleRow, card: ProductionTrelloCard, requireMatch = false, configuratorItems?: SupplierSaleItemRow[]) {
   if (card.closed) throw new QuoteValidationError("Diese Trello-Karte ist archiviert. Bitte die aktuelle Produktionskarte auswählen.", [], 409);
   if (card.idBoard !== QUENTIN_REVIEW_BOARD) throw new QuoteValidationError("Diese Karte liegt nicht auf dem Quentin-Board.", [], 409);
   const requestMarkers = [...card.desc.matchAll(/Request[- ]ID\s*:\s*([a-f0-9-]{36})/gi)].map(m => m[1].toLowerCase());
   const orderMarkers = [...card.name.matchAll(/#NEONT\d+\b/gi)].map(m => m[0].toUpperCase());
   const request = row.request_id?.toLowerCase();
   const order = row.shopify_order_name?.toUpperCase();
+  // Configurator cards carry stable Shopify order/line IDs instead of a Request-ID.
+  // Only the manual handoff supplies current items; other approval paths stay unchanged.
+  const configMarkers = configuratorItems ? [...card.desc.matchAll(/\[SHOPIFY-CONFIGURATOR:([1-9]\d*):([1-9]\d*)\]/g)] : [];
+  const shopifyOrderId = row.shopify_order_id?.replace(/^gid:\/\/shopify\/Order\//, "");
+  const lineIds = (configuratorItems || []).filter(item => Number(item.quantity) > 0)
+    .map(item => item.line_item_key.replace(/^gid:\/\/shopify\/LineItem\//, ""));
+  if (configMarkers.some(marker => marker[1] !== shopifyOrderId || !lineIds.includes(marker[2]))) {
+    throw new QuoteValidationError("Die Karte enthält eine widersprechende Auftragszuordnung. Bitte die richtige Karte auswählen.", [], 409);
+  }
+  // One item-specific card must not mark a multi-item order as fully handed over.
+  const configMatch = configuratorItems?.length === 1 && lineIds.length === 1 && configMarkers.length === 1;
   if ((request && requestMarkers.some(id => id !== request)) || (order && orderMarkers.some(id => id !== order))) {
     throw new QuoteValidationError("Die Karte enthält eine widersprechende Auftragszuordnung. Bitte die richtige Karte auswählen.", [], 409);
   }
-  if (requireMatch && !(order && orderMarkers.includes(order)) && !(request && requestMarkers.includes(request))) {
+  if (requireMatch && !(order && orderMarkers.includes(order)) && !(request && requestMarkers.includes(request)) && !configMatch) {
     throw new QuoteValidationError("Die Karte ist diesem Auftrag nicht eindeutig zugeordnet. Bitte Auftragsnummer im Kartentitel oder Request-ID prüfen.", [], 409);
   }
 }
@@ -7086,6 +7118,7 @@ export async function assignSupplierSale(input: SupplierSaleAssignInput, actor?:
   if (input.productionApproval && input.manualTrelloHandoff) throw new QuoteValidationError("Bitte genau einen Vergabeweg wählen.", [], 422);
   if (input.productionApproval) {
     if (supplier !== "quentin") throw new QuoteValidationError("Diese Vorbereitung gehört zu Quentin.", [], 422);
+    if (isConfiguratorSale(sale)) throw new QuoteValidationError("Konfigurator-Aufträge bitte über den bestehenden manuellen Vergabeweg bestätigen. Das Platzhalterbild wird nicht übertragen.", [], 422);
     return assignReviewedSupplierSale(input, decision, requestedDeliveryDate, actor);
   }
   const reviewRow = await fetchSaleRowById(sale.id);
@@ -7127,7 +7160,8 @@ export async function assignSupplierSale(input: SupplierSaleAssignInput, actor?:
     const cardId = trelloCardIdFromValue(input.manualTrelloHandoff.card);
     if (!cardId) throw new QuoteValidationError("Bitte den Link der bereits vergebenen Quentin-Karte eintragen.", [], 422);
     manualCard = await readProductionTrelloCard(cardId);
-    validateProductionCardIdentity(currentRow, manualCard, true);
+    const configuratorItems = isConfiguratorSale(sale) ? await fetchItemsForSale(sale.id) : undefined;
+    validateProductionCardIdentity(currentRow, manualCard, true, configuratorItems);
   }
   const manualConfirmation = manualCard ? {
     confirmed_at: now, confirmed_by: operatorName, card_id: manualCard.id,
@@ -7248,7 +7282,7 @@ export async function assignSupplierSale(input: SupplierSaleAssignInput, actor?:
       supplier_trello_card_url: trello.cardUrl,
       trello_projection_error: trello.error,
     });
-    if (supplier === "quentin" && trello.status === "synced") {
+    if (supplier === "quentin" && trello.status === "synced" && !isConfiguratorSale(sale)) {
       await uploadSupplierSaleApprovedDesign({ saleId: sale.id, operatorName }, actor);
       row = (await fetchSaleRowById(sale.id)) || row;
     }
@@ -7323,7 +7357,7 @@ export async function retrySupplierSaleTrelloProjection(
       supplier_trello_card_url: trello.cardUrl,
       trello_projection_error: trello.error,
     });
-    if (sale.assignedSupplier === "quentin" && trello.status === "synced") {
+    if (sale.assignedSupplier === "quentin" && trello.status === "synced" && !isConfiguratorSale(sale)) {
       await uploadSupplierSaleApprovedDesign({ saleId: sale.id, operatorName: input.operatorName }, actor);
     }
   } catch (error) {

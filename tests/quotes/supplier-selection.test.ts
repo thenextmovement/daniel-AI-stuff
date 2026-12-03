@@ -67,3 +67,11 @@ test("Saeid suggestion requires expensive single-color indoor Neon Flex", () => 
   assert.equal(shouldSuggestSaeid({ ...eligible, productSummary: "LED Neon Flex mit UV-Druck" }), false);
   assert.equal(shouldSuggestSaeid({ ...eligible, items: [{ ...eligible.items[0], title: "3D Backlit", selectionDetails: ["Product Type: 3D Backlit", "Color: Warm white", "Use: Indoor"] }] }), false);
 });
+
+test("current NEONTRIP Konfiguration line is recognized without old CPC markers", () => {
+  const current = sale({ productSummary: "NEONTRIP Konfiguration", items: [{ title: "NEONTRIP Konfiguration", sku: null, variantTitle: "Schild 1", description: null, selectionDetails: ["Text: nik", "Breite: 75 cm", "Nutzung: Indoor"] }] });
+  assert.equal(isConfiguratorSale(current), true);
+  assert.equal(isConfiguratorSale({ ...current, productSummary: null }), true);
+  assert.equal(isConfiguratorSale(sale({ productSummary: "LED Neon mit individueller Konfiguration" })), false);
+  assert.equal(defaultSupplierSelection(current), "quentin");
+});

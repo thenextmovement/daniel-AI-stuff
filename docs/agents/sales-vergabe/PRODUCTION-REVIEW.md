@@ -940,3 +940,70 @@ waren gemockt; kein Live-Sync, keine echte Entwurfs-/Kartenänderung oder Freiga
 Die initiale UI-Prüfung gegen einen unkonfigurierten lokalen Produktionsserver
 war wegen fehlendem Zugang abgewiesen; erfolgreich geprüft wurde anschließend
 im vorgesehenen lokalen Entwicklungsmodus mit identischem Anwendungscode.
+
+## Konfigurator-Platzhalter und Titelbild – 03.12.2026
+
+Ziel: Konfigurator-Sales übertragen kein Produkt-/Platzhalterbild als Approved Design.
+Der vorhandene `isConfiguratorSale`-Detektor (Konfigurator/configurator/_cpc) wird
+für die gemeinsame Bildauswahl und die Vergabe-/Retry-Aufrufer wiederverwendet.
+Vorschau nennt den Ausschluss; ein direkter Upload stoppt vor Trello-Zugriff.
+Die gewöhnliche Quentin-Vergabe und ihr Retry laufen ohne Bild-Upload weiter.
+Ein etwaiger gespeicherter geprüfter Konfigurator-Entwurf darf keine Bilder
+übertragen: dafür ist der bestehende manuelle Vergabeweg zu verwenden.
+
+Nachbar: reguläre angenommene Designs bleiben exakt über Offer Item ID zugeordnet.
+Titel, Description, Lieferdaten, Supplier, bezahlter Status und bestehende Anhänge
+werden durch diese Korrektur nicht umgeschrieben oder gelöscht. Die ausdrücklich
+gewählte Cover-Produkt-ID im geprüften Handoff bleibt unverändert. Kein Backfill.
+
+Wirkung: der ältere Upload setzt neue Anhänge mit setCover=false, liest die Karte
+zurück und setzt ausschließlich idAttachmentCover. Bei mehreren Designs bleibt
+ein bereits als Cover verwendetes gekauftes Design erhalten; ansonsten wird das
+erste gekaufte Design verwendet. Nach dem PUT werden Board, offene Karte,
+Anhangsbestand und tatsächlich gesetztes Cover erneut gelesen. Erst dann wird
+der Erfolg gespeichert. Vorhandene Anhänge werden auch nach fehlender Antwort
+oder Metadatenkonflikt wiederverwendet. Ein nicht bestätigtes Cover bleibt Fehler.
+
+Nachweis: gezielte Tests prüfen Konfigurator-Vorschau, direkten Upload, Vergabe
+und Retry, regulären Upload mit Cover, mehrere Designs, fehlgeschlagenes Cover,
+verlorene Antwort und bestehende Metadatenkonflikte. 236 gezielte Tests bestanden;
+Gesamtsuite 2.015 bestanden, zwei bestehende Skips. Typprüfung, Produktionsbuild
+und vorhandener vollständiger UI-Smoke bestanden (keine Browserfehler, kein
+horizontaler Überlauf bei 390 px). Unter lokalem Node wurde für die Gesamtsuite
+der vorhandene TAP-Reporter benötigt; kein fachlicher Testfehler. Keine echten Provider-Writes.
+Veröffentlichung benötigt die Freigabe des neuen exakten Commits. Rückweg: gezielter
+Code-Revert mit regulärem Release-Gate; bereits gesetzte Titelbilder werden dadurch
+nicht automatisch zurückgesetzt.
+
+### Ergänzung am 04.12.2026 nach echtem Konfigurator-Fall
+
+Der zuvor geprüfte Kandidat c04ab522 erkannte die alte Bezeichnung Konfigurator,
+configurator und _cpc, aber nicht den aktuellen Artikelnamen NEONTRIP Konfiguration.
+Das wurde an #NEONT4898 belegt. Der unveröffentlichte Kandidat wurde daher um
+genau diese Bezeichnung ergänzt; allgemeiner Freitext wie individuelle Konfiguration
+wird nicht neu als Konfigurator eingestuft. Regressionen prüfen den aktuellen
+normalisierten Artikel ohne SKU/CPC, Vorschau, direkten Upload und den geschützten
+geprüften Vergabeweg. Vorhandene Supplier-Auswahl bleibt unverändert.
+
+Der Kandidat enthält die aktuelle origin/main-Basis4518d06c und deren separate
+Offers-Anfragenreferenz-Korrektur unverändert. Keine Live-Veröffentlichung dieser
+Bildänderung ohne neue exakte Commit-Freigabe.
+
+Prüfung der Ergänzung: 239 gezielte Tests, Gesamtsuite 2.021 bestanden/2 bestehende Skips,
+TypeScript, Produktionsbuild und vollständiger bestehender UI-Smoke bestanden.
+Keine neuen produktiven Bild-Uploads als Test.
+
+
+## Konfigurator-Kennung bei manueller Übernahme – 04.12.2026
+
+Lokal repariert, noch nicht veröffentlicht. Der produktive Übernahmeweg lehnte eine bereits übergebene Konfigurator-Karte trotz exakter `[SHOPIFY-CONFIGURATOR:orderId:lineItemId]`-Kennung ab, weil er nur Auftragsnummer oder Request-ID akzeptierte.
+
+- Ziel: Bestehende manuelle Übernahme erkennt zusätzlich die exakte Shopify-Bestell- und Positions-ID. Nur ein einzelner aktueller Artikel mit positiver Menge und genau einem passenden Kartenmarker genügt für diese zusätzliche Zuordnung; mehrere Artikel werden dadurch nicht pauschal abgeschlossen. Numerische IDs und Shopify-GIDs werden gleich behandelt.
+- Nachbar: Normale Request-ID-/Auftragsnummer-Prüfung, Fremdboard-, Archiv-, Zahlungs-, Änderungs- und Wiederholungsschutz bleiben erhalten. Widersprechende Request-IDs werden auch bei passender Konfigurator-Kennung abgelehnt. Kein Namensvergleich als Freigabe und keine Ausnahme für bereits hochgeladene Bilder.
+- Wirkung: Derselbe bestehende manuelle Abschluss mit Shopify-Kennzeichnung und Ops-Audit; weiterhin keine Trello-Schreibzugriffe. Kein Schema, Workflow oder neuer Vergabeweg.
+- Nachweis: Der vorhandene API-/Vergabetest prüft normale Kennung, numerischen Konfigurator und GID-Konfigurator jeweils bis in_production samt Replay ohne doppelte Shopify-Wirkung und ohne Trello-Schreiben. Negative Fälle prüfen fremde Bestellung/Position, gemischte Marker, keine/mehrere Positionen, Menge null und widersprechende Request-ID vor jedem Schreibzugriff. Vor dem Fix scheiterten die ergänzten Fälle; danach bestehen sie. Produktiver Nachweis benötigt Veröffentlichung des exakten geprüften Commits.
+- Rückweg: Gezielter Code-Revert über die vorhandenen Release-Gates. Bereits gespeicherte Übergaben und Shopify-Tags weder löschen noch erneut ausführen.
+
+Abweichende Request-IDs bleiben eine getrennte Datenklärung, keine Code-Ausnahme: Bei bestätigter bewusster Kartenwiederverwendung kann die Anfragezuordnung gezielt zum angenommenen Angebot korrigiert werden. Die alte Referenz bleibt dokumentiert; Produktionsangaben, Dateien, Cover und Liste bleiben erhalten. Erst danach wird derselbe bestehende manuelle Übernahmeweg verwendet.
+
+Lokale Abschlussprüfung 04.12.: Gesamtsuite 2029 Tests, davon 2027 bestanden und zwei bestehende übersprungen; TypeScript und Produktionsbuild bestanden. Keine Veröffentlichung dieser Codekorrektur.

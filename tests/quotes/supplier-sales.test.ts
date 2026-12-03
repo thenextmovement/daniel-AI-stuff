@@ -1423,6 +1423,8 @@ test(`approved design upload targets only the verified Quentin card and is idemp
   });
   const attachments: Array<Record<string, unknown>> = [];
   let attachmentPostCount = 0;
+  let coverId = "previous-cover";
+  let coverWrites = 0;
 
   let metadataPatchCount = 0;
   const concurrentMetadata = { production_preparation: { attemptId: "parallel-preparation", status: "running" }, production_review_draft: { revision: 4 }, unrelated_note: "Keep the newer note" };
@@ -1430,7 +1432,15 @@ test(`approved design upload targets only the verified Quentin card and is idemp
     const method = String(init?.method || "GET").toUpperCase();
     if (url.hostname === "api.trello.com") {
       if (url.pathname.endsWith("/customFields")) return Response.json([]);
+      if (method === "PUT") {
+        assert.equal(url.pathname, `/1/cards/${cardId}`);
+        assert.equal(url.searchParams.has("name") || url.searchParams.has("desc") || url.searchParams.has("idList"), false);
+        coverWrites++;
+        coverId = url.searchParams.get("idAttachmentCover")!;
+        return Response.json({});
+      }
       if (url.pathname.endsWith("/attachments") && method === "POST") {
+        assert.equal(url.searchParams.get("setCover"), "false");
         attachmentPostCount += 1;
         const attachment = {
           id: `approved-attachment-${attachmentPostCount}`,
@@ -1447,6 +1457,7 @@ test(`approved design upload targets only the verified Quentin card and is idemp
         id: cardId,
         idBoard: "62bae9b97705e7419ed64593",
         idList: "new-sketch",
+        idAttachmentCover: coverId,
         name: "Exact Quentin production card",
         desc: "Existing supplier note",
         customFieldItems: [],
@@ -1501,6 +1512,8 @@ test(`approved design upload targets only the verified Quentin card and is idemp
     assert.equal(second.approvedDesignUpload.alreadyPresent, 1);
   });
 
+  assert.equal(coverId, "approved-attachment-1");
+  assert.equal(coverWrites, 1, "retries must not reset the already correct cover");
   assert.equal(attachmentPostCount, 1, "a retry must not create a duplicate attachment");
   assert.equal(currentRow.trello_card_id, "source-anfrage-card", "the Anfrage Management source card must stay unchanged");
   assert.equal(currentRow.metadata.approved_design_card_id, race === "rebound" ? undefined : cardId);
@@ -1522,6 +1535,7 @@ test("approved design preview and upload resolve the accepted image by Offer Ite
     image_url: "https://cdn.test/stale.png", raw_line_item: { properties: [{ name: "Offer Item ID", value: "offer-item" }] } });
   const attachments: Array<Record<string, unknown>> = [];
   let uploads = 0;
+  let coverId: string | null = null;
   await withMockedAssignmentFetch(async (url, init) => {
     const method = String(init?.method || "GET");
     if (url.hostname === "api.trello.com") {
@@ -1531,8 +1545,9 @@ test("approved design preview and upload resolve the accepted image by Offer Ite
         const attachment = { id: `attachment-${++uploads}`, name: url.searchParams.get("name"), url: url.searchParams.get("url"), previews: [] };
         attachments.push(attachment); return Response.json(attachment);
       }
+      if (method === "PUT") { coverId = url.searchParams.get("idAttachmentCover"); return Response.json({}); }
       assert.equal(method, "GET");
-      return Response.json({ id: cardId, idBoard: QUENTIN_REVIEW_BOARD, name: "Order", desc: "Keep note", customFieldItems: [], attachments, actions: [] });
+      return Response.json({ id: cardId, idBoard: QUENTIN_REVIEW_BOARD, idAttachmentCover: coverId, name: "Order", desc: "Keep note", customFieldItems: [], attachments, actions: [] });
     }
     assert.equal(url.origin, "https://supabase.test");
     if (url.pathname.endsWith("/supplier_sales") && method === "GET") return Response.json([row]);
@@ -1550,6 +1565,7 @@ test("approved design preview and upload resolve the accepted image by Offer Ite
     assert.equal((await uploadSupplierSaleApprovedDesign({ saleId: row.id })).approvedDesignUpload.alreadyPresent, 1);
   });
   assert.equal(uploads, 1);
+  assert.equal(coverId, "attachment-1");
 });
 
 test("accepted design mismatches block both preview selection and upload before any Trello write", async () => {
@@ -1606,7 +1622,85 @@ test("approved design upload stops before Trello access when the product image i
   assert.equal(trelloRequestCount, 0);
 });
 
-test("Quentin assignment and retry preserve the existing title and description", async () => {
+for (const marker of ["Neon Schriftzug Konfigurator", "Text Configurator", "Custom _cpc text", "NEONTRIP Konfiguration"]) {
+test(`configurator placeholder cannot be uploaded manually or through a stored review: ${marker}`, async () => {
+  const cardId = "abcdef1234567890abcdef12";
+  const row = saleRow({ id: "config-placeholder", supplier_trello_card_id: cardId, product_summary: marker,
+    payment_decision_status: "paid_confirmed", assignment_status: "ready_to_assign" });
+  const item = itemRow({ sale_id: row.id, image_url: "https://cdn.test/placeholder.png",
+    raw_line_item: { image: { url: "https://cdn.test/placeholder.png" } } });
+  let trelloReads = 0;
+  await withMockedAssignmentFetch(async (url, init) => {
+    assert.equal(String(init?.method || "GET"), "GET", "no writes, claims or uploads for a configurator placeholder");
+    if (url.hostname === "api.trello.com") {
+      trelloReads++;
+      if (url.pathname.endsWith("/customFields")) return Response.json([]);
+      return Response.json({ id: cardId, idBoard: QUENTIN_REVIEW_BOARD, name: "Order", desc: "Original", attachments: [], actions: [] });
+    }
+    if (url.pathname.endsWith("/supplier_sales")) return Response.json([row]);
+    if (url.pathname.endsWith("/supplier_sale_items")) return Response.json([item]);
+    return Response.json([]);
+  }, async () => {
+    const preview = await readSupplierSaleTrelloDescription(row.id);
+    assert.deepEqual(preview.approvedDesigns, []);
+    assert.match(preview.approvedDesignIssue || "", /Konfigurator.*Platzhalterbild/);
+    const before = trelloReads;
+    await assert.rejects(uploadSupplierSaleApprovedDesign({ saleId: row.id }), /nicht eindeutig zugeordnet/);
+    await assert.rejects(assignSupplierSale({ saleId: row.id, supplier: "quentin", requestedDeliveryDate: "2026-08-13",
+      paymentDecisionStatus: "paid_confirmed", productionApproval: {} as never }), /Konfigurator-Aufträge/);
+    assert.equal(trelloReads, before);
+  });
+});
+}
+
+for (const mode of ["first", "preserve-second", "ignored", "response-lost"] as const) {
+test(`approved design cover is verified and existing attachments are reused: ${mode}`, async () => {
+  const cardId = "abcdef1234567890abcdef12";
+  let row = saleRow({ id: "cover-readback", supplier_trello_card_id: cardId });
+  const items = [1, 2].map(n => itemRow({ id: `item-${n}`, sale_id: row.id, line_item_key: `line-${n}`,
+    title: `Purchased neon ${n}`, image_url: `https://cdn.test/design-${n}.png`,
+    raw_line_item: { image: { url: `https://cdn.test/design-${n}.png` } } }));
+  const attachments = [1, 2].map(n => ({ id: `attachment-${n}`, name: `Approved Design ${n}`, url: `https://cdn.test/design-${n}.png`, previews: [] }));
+  let coverId = mode === "preserve-second" ? "attachment-2" : "old-cover";
+  let coverWrites = 0;
+  await withMockedAssignmentFetch(async (url, init) => {
+    const method = String(init?.method || "GET");
+    if (url.hostname === "api.trello.com") {
+      assert.notEqual(method, "POST", "existing images must never be uploaded again");
+      if (method === "PUT") {
+        coverWrites++;
+        assert.equal(url.searchParams.get("idAttachmentCover"), "attachment-1");
+        assert.equal(url.searchParams.has("name") || url.searchParams.has("desc") || url.searchParams.has("idList"), false);
+        if (!(mode === "ignored" && coverWrites === 1)) coverId = url.searchParams.get("idAttachmentCover")!;
+        if (mode === "response-lost" && coverWrites === 1) throw new Error("response lost after cover update");
+        return Response.json({});
+      }
+      if (url.pathname.endsWith("/customFields")) return Response.json([]);
+      return Response.json({ id: cardId, idBoard: QUENTIN_REVIEW_BOARD, name: "Original", desc: "Original", idAttachmentCover: coverId, attachments, actions: [] });
+    }
+    if (url.pathname.endsWith("/supplier_sales")) {
+      if (method === "PATCH") row = { ...row, ...JSON.parse(String(init?.body)) };
+      return Response.json([row]);
+    }
+    if (url.pathname.endsWith("/supplier_sale_items")) return Response.json(items);
+    return Response.json([]);
+  }, async () => {
+    if (mode === "ignored" || mode === "response-lost") {
+      await assert.rejects(uploadSupplierSaleApprovedDesign({ saleId: row.id }), mode === "ignored" ? /Titelbild bestätigt/ : /response lost/);
+      assert.equal(row.metadata.approved_design_uploaded_at, undefined, "unconfirmed cover is not reported as success");
+    }
+    const result = await uploadSupplierSaleApprovedDesign({ saleId: row.id });
+    assert.equal(result.approvedDesignUpload.uploaded, 0);
+    assert.equal(result.approvedDesignUpload.alreadyPresent, 2);
+    await uploadSupplierSaleApprovedDesign({ saleId: row.id });
+  });
+  assert.equal(coverId, mode === "preserve-second" ? "attachment-2" : "attachment-1");
+  assert.equal(coverWrites, mode === "preserve-second" ? 0 : mode === "ignored" ? 2 : 1);
+});
+}
+
+for (const configurator of [false, true]) {
+test(`Quentin assignment and retry preserve title and description; configurator=${configurator}`, async () => {
   const cardId = "70f000000000000000000099";
   let currentRow = saleRow({
     id: "sale-complete-quentin-projection",
@@ -1619,6 +1713,7 @@ test("Quentin assignment and retry preserve the existing title and description",
   });
   const purchasedItem = itemRow({
     id: "item-approved-140",
+    title: configurator ? "Neon Schriftzug Konfigurator" : "Purchased LED Neon Design",
     sale_id: currentRow.id,
     line_item_key: "line-approved-140",
     image_url: "https://cdn.test/approved-140.png",
@@ -1635,6 +1730,7 @@ test("Quentin assignment and retry preserve the existing title and description",
   let cardName = "Update size 90cm | Antonia Lindner | Color as logo";
   let cardDescription = "Existing production note";
   let cardPatchCount = 0;
+  let coverId = "existing-cover";
   let titleWriteCount = 0;
   let descriptionWriteCount = 0;
   const attachments: Array<Record<string, unknown>> = [];
@@ -1657,6 +1753,7 @@ test("Quentin assignment and retry preserve the existing title and description",
       }
       if (url.pathname.endsWith(`/${cardId}`) && method === "PUT") {
         cardPatchCount += 1;
+        coverId = url.searchParams.get("idAttachmentCover") || coverId;
         if (url.searchParams.has("name")) titleWriteCount += 1;
         cardName = url.searchParams.get("name") || cardName;
         if (url.searchParams.has("desc")) {
@@ -1669,6 +1766,7 @@ test("Quentin assignment and retry preserve the existing title and description",
         id: cardId,
         idBoard: "62bae9b97705e7419ed64593",
         idList: "quentin-production",
+        idAttachmentCover: coverId,
         name: cardName,
         desc: cardDescription,
         customFieldItems: [],
@@ -1703,13 +1801,16 @@ test("Quentin assignment and retry preserve the existing title and description",
 
   assert.equal(cardName, "Update size 90cm | Antonia Lindner | Color as logo");
   assert.equal(cardDescription, "Existing production note");
-  assert.equal(cardPatchCount, 0);
+  assert.equal(cardPatchCount, configurator ? 0 : 1);
+  assert.equal(coverId, configurator ? "existing-cover" : "approved-140-attachment");
   assert.equal(titleWriteCount, 0);
   assert.equal(descriptionWriteCount, 0);
-  assert.equal(attachments.length, 1);
-  assert.equal(attachments[0]?.name, "Approved Design");
-  assert.equal(currentRow.metadata.approved_design_card_id, cardId);
+  assert.equal(attachments.length, configurator ? 0 : 1);
+  assert.equal(attachments[0]?.name, configurator ? undefined : "Approved Design");
+  assert.equal(currentRow.metadata.approved_design_card_id, configurator ? undefined : cardId);
 });
+
+}
 
 for (const race of ["none", "once", "exhausted", "rebound"] as const) {
 test(`supplier Trello description is freshly read and prepended without deleting existing text (${race})`, async () => {
@@ -5982,11 +6083,14 @@ test("new production review and file backup routes require an Ops session, not a
   });
 });
 
-test("manual Trello handoff records the existing card without AI, mail, file or Trello writes and replays safely", async () => {
+for (const identity of ["order-name", "configurator-numeric", "configurator-gid"] as const) {
+test(`manual Trello handoff records ${identity} without AI, mail, file or Trello writes and replays safely`, async () => {
+  const configurator = identity !== "order-name";
+  const handoffItem = itemRow(configurator ? { title: "NEONTRIP Konfiguration", line_item_key: "gid://shopify/LineItem/2001", raw_line_item: { id: "gid://shopify/LineItem/2001" } } : {});
   const card = { id: "6a560e6b1fa1fcf4f00e76d9", idBoard: QUENTIN_REVIEW_BOARD, idList: "6544ca38c328c64bbcabf4e8",
-    name: "#NEONT4834 | Manually prepared lightbox", desc: "Production brief Rev D", closed: false, pos: 1,
+    name: configurator ? "KONF | Test customer" : "#NEONT4834 | Manually prepared lightbox", desc: configurator ? "[SHOPIFY-CONFIGURATOR:1001:2001]" : "Production brief Rev D", closed: false, pos: 1,
     idAttachmentCover: "final-image", attachments: [{ id: "art", name: "Final.pdf", url: "https://trello.test/final.pdf", bytes: 100 }] };
-  let row = saleRow({ shopify_order_name: "#NEONT4834", recommended_supplier: "quentin", metadata: { production_review: { id: "unused-draft" } } });
+  let row = saleRow({ shopify_order_name: "#NEONT4834", shopify_order_id: identity === "configurator-gid" ? "gid://shopify/Order/1001" : "1001", product_summary: configurator ? "NEONTRIP Konfiguration" : "Lightbox", recommended_supplier: "quentin", metadata: { production_review: { id: "unused-draft" } } });
   let attempt: Record<string, unknown> | null = null;
   const providerWrites: string[] = [];
   const input = { saleId: row.id, supplier: "quentin" as const, requestedDeliveryDate: "2026-12-03",
@@ -6018,7 +6122,7 @@ test("manual Trello handoff records the existing card without AI, mail, file or 
       return method === "GET" ? Response.json(attempt ? [attempt] : []) : Response.json([]);
     }
     if (url.pathname.endsWith("/supplier_sale_events")) return Response.json([]);
-    if (url.pathname.endsWith("/supplier_sale_items")) return Response.json([itemRow({})]);
+    if (url.pathname.endsWith("/supplier_sale_items")) return Response.json([handoffItem]);
     throw new Error("Unexpected request " + url.pathname);
   }, async () => {
     process.env.SHOPIFY_SHOP_DOMAIN = "shop.test";
@@ -6046,6 +6150,8 @@ test("manual Trello handoff records the existing card without AI, mail, file or 
   });
 });
 
+}
+
 test("manual handoff rejects missing confirmation, wrong or archived cards, conflicts and existing handoffs before writes", async () => {
   const original = saleRow({ shopify_order_name: "#NEONT4834", request_id: "000ff1ce-515a-4bb0-8550-5ab9724f5ab7" });
   const originalCard = { id: "6a560e6b1fa1fcf4f00e76d9", idBoard: QUENTIN_REVIEW_BOARD, idList: "production",
@@ -6053,6 +6159,7 @@ test("manual handoff rejects missing confirmation, wrong or archived cards, conf
   let row = original;
   let card = originalCard;
   let existingAttempt = false;
+  let handoffItems = [itemRow({ title: "NEONTRIP Konfiguration", line_item_key: "gid://shopify/LineItem/2001", raw_line_item: { id: "gid://shopify/LineItem/2001" } })];
   const input = { saleId: row.id, supplier: "quentin" as const, requestedDeliveryDate: "2026-12-03",
     manualTrelloHandoff: { card: "https://trello.com/c/2TpKYpx9", confirmed: true } };
   await withMockedAssignmentFetch((url, init) => {
@@ -6060,6 +6167,7 @@ test("manual handoff rejects missing confirmation, wrong or archived cards, conf
     if (url.host === "api.trello.com") return Response.json(card);
     if (url.pathname.endsWith("/supplier_sales")) return Response.json([row]);
     if (url.pathname.endsWith("/supplier_assignment_attempts")) return Response.json(existingAttempt ? [{ attempt_key: "existing" }] : []);
+    if (url.pathname.endsWith("/supplier_sale_items")) return Response.json(handoffItems);
     return Response.json([]);
   }, async () => {
     await assert.rejects(assignSupplierSale({ ...input, manualTrelloHandoff: { ...input.manualTrelloHandoff, confirmed: false } }), /bestätigen/);
@@ -6086,6 +6194,21 @@ test("manual handoff rejects missing confirmation, wrong or archived cards, conf
       row = { ...original, ...patch };
       await assert.rejects(assignSupplierSale(input), /bestätigt|Vergabe|Kunden-Aenderung/);
     }
+    row = { ...original, product_summary: "NEONTRIP Konfiguration", shopify_order_id: "1001" };
+    for (const desc of ["[SHOPIFY-CONFIGURATOR:1002:2001]", "[SHOPIFY-CONFIGURATOR:1001:2002]", "[SHOPIFY-CONFIGURATOR:1001:2001]\n[SHOPIFY-CONFIGURATOR:1002:2001]"]) {
+      card = { ...originalCard, desc };
+      await assert.rejects(assignSupplierSale(input), /widersprechende/);
+    }
+    card = { ...originalCard, name: "KONF | Test customer", desc: "[SHOPIFY-CONFIGURATOR:1001:2001]" };
+    for (const items of [[], [handoffItems[0], itemRow({ line_item_key: "2002" })], [{ ...handoffItems[0], quantity: 0 }]]) {
+      const previous = handoffItems;
+      handoffItems = items;
+      await assert.rejects(assignSupplierSale(input), /nicht eindeutig|widersprechende/);
+      handoffItems = previous;
+    }
+    card = { ...card, desc: card.desc + "\nRequest-ID: 11111111-1111-1111-1111-111111111111" };
+    await assert.rejects(assignSupplierSale(input), /widersprechende/);
+    card = originalCard;
     row = original;
     existingAttempt = true;
     await assert.rejects(assignSupplierSale(input), /Vergabeversuch/);

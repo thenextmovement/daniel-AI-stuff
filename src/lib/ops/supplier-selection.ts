@@ -4,7 +4,7 @@ export type SupplierSelection = SupplierSaleSupplier | "";
 
 type SupplierSelectionSale = Pick<SupplierSale, "assignedSupplier" | "recommendedSupplier" | "productSummary" | "totalPrice" | "items">;
 
-export function isConfiguratorSale(sale: SupplierSelectionSale) {
+export function isConfiguratorSale(sale: Pick<SupplierSelectionSale, "productSummary" | "items">) {
   const searchable = [
     sale.productSummary,
     ...sale.items.flatMap((item) => [item.title, item.sku, item.variantTitle, item.description, ...item.selectionDetails]),
@@ -13,7 +13,7 @@ export function isConfiguratorSale(sale: SupplierSelectionSale) {
     .join(" ")
     .toLowerCase();
 
-  return /\b(?:konfigurator|configurator)\b/.test(searchable) || searchable.includes("_cpc");
+  return /\b(?:konfigurator|configurator|neontrip\s+konfiguration)\b/.test(searchable) || searchable.includes("_cpc");
 }
 
 export function defaultSupplierSelection(sale: SupplierSelectionSale): SupplierSelection {
