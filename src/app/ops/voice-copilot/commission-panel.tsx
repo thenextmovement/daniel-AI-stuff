@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {COMMISSION_STAFF,canViewFabienneCommission,commissionBreakdown} from "@/lib/ops/voice-commission";
+import {COMMISSION_BONUSES,COMMISSION_STAFF,canViewFabienneCommission,commissionBreakdown} from "@/lib/ops/voice-commission";
 import {ArrowUpRight, ChevronDown, CircleAlert, Target, Wallet, X} from "lucide-react";
 import styles from "./commission-panel.module.css";
 type Data={month:string;signNetCents:number;extrasNetCents:number;creditedOffers:number;reviewOffers:number;commission:{totalCents:number;signCents:number;extraCents:number};tiers:[number,number][];nextGoal:number|null;callCoverage:{totalRequests:number;calledRequests:number;allCalledRequests:number;manuallyConfirmedRequests:number;percent:number};updatedAt:string};
@@ -11,7 +11,7 @@ function CommissionPlanner() {
  const signCents=cents(sign),extrasCents=cents(extras);
  const result=signCents!==null&&extrasCents!==null?commissionBreakdown(signCents,extrasCents):null;
  const eligible=signCents===null?0:Math.max(0,signCents-6000000);
- const next=signCents===null?null:signCents<6000000?[6000000,0]:signCents<10000000?[10000000,22000]:signCents<15000000?[15000000,40000]:signCents<20000000?[20000000,43000]:null;
+ const next=signCents===null?null:signCents<6000000?[6000000,0]:COMMISSION_BONUSES.find(([threshold])=>signCents<threshold)??null;
  return <section className={styles.planner} aria-labelledby="commission-planner">
   <div className={styles.sectionHeading}><h3 id="commission-planner">Deine Provision planen</h3><span>Beispielrechnung · getrennt vom aktuellen Monat</span></div>
   <p className={styles.tableHint}>Stell deinen möglichen Monatsumsatz ein. Hier siehst du, was für dich dazukommt.</p>
@@ -33,7 +33,7 @@ function CommissionPlanner() {
      </>:<p className={styles.planExplain}>{signCents!==null&&signCents>=6000000?<><strong>Je 1.000 € bekommst du 10 € Provision.</strong><br/>{result?<>Hier: {money(extrasCents!)} × 1 % = {money(result.extraCents)}.</>:"Bitte einen gültigen Betrag eingeben."}</>:<><strong>Ab 60.000 € Schildumsatz gibt es hier 1 %.</strong><br/>Vorher erhältst du auch für Extras & Versand keine Provision.</>}</p>}
     </div>;
    })}
-   <details className={styles.planDetails}><summary>Wie steigt die Schildprovision?</summary><p>Zwischen 60.000 € und 100.000 € bekommst du für je 1.000 € zusätzlichen Schildumsatz 7,50 € Provision. Oberhalb von 100.000 € sind es 10 € je 1.000 €. Auch kleinere Umsatzbeträge zählen anteilig.</p><p>Zusätzlich gibt es einmal pro Monat: 220 € bei 100.000 €, weitere 400 € bei 150.000 € und weitere 430 € bei 200.000 €. Erreichte Boni bleiben bei höherem Umsatz enthalten.</p></details>
+   <details className={styles.planDetails}><summary>Wie steigt die Schildprovision?</summary><p>Du bekommst 1 % auf deinen Schildumsatz über 60.000 €: je weitere 1.000 € Umsatz bringen dir 10 € Provision. Auch kleinere Beträge zählen anteilig.</p><p>Zusätzlich gibt es einmal pro Monat: 100 € bei 70.000 €, weitere 100 € bei 90.000 €, weitere 400 € bei 150.000 € und weitere 430 € bei 200.000 €. Erreichte Boni bleiben bei höherem Umsatz enthalten.</p></details>
    </div>
    <div>
     <div className={styles.planResult} role="status" aria-live="polite" aria-label="Beispielprovision">
@@ -41,16 +41,16 @@ function CommissionPlanner() {
      <strong className={styles.planAmount}>{result?money(result.baseCents+result.bonusCents+result.extraCents):"–"} <small>brutto</small></strong>
      <p className={styles.planSubtitle}>Zusätzlich zu deinem Grundgehalt</p>
      {result?<div className={styles.planParts}>
-      <div><span>Schildprovision<small>{signCents!<=6000000?"Für Umsatz über 60.000 €":signCents!<=10000000?money(eligible)+" über der Startschwelle × 0,75 %":"300 € bis 100.000 € + "+money(signCents!-10000000)+" × 1 %"}</small></span><b>{money(result.baseCents)}</b></div>
-      <div><span>Erreichte Zielboni<small>{result.bonusCents?(signCents!>=20000000?"220 € + 400 € + 430 €":signCents!>=15000000?"220 € + 400 €":"Ziel 100.000 € erreicht"):"Noch keine Zielmarke erreicht"}</small></span><b>{money(result.bonusCents)}</b></div>
+      <div><span>Schildprovision<small>{"1 % von "+money(eligible)+" über der Startschwelle"}</small></span><b>{money(result.baseCents)}</b></div>
+      <div><span>Erreichte Zielboni<small>{result.bonusCents?COMMISSION_BONUSES.filter(([threshold])=>signCents!>=threshold).map(([threshold,bonus])=>money(bonus)+" bei "+money(threshold)).join(" + "):"Noch keine Zielmarke erreicht"}</small></span><b>{money(result.bonusCents)}</b></div>
       <div><span>Extras & Versand<small>{signCents!>=6000000?"1 % von "+money(extrasCents!):"Ab 60.000 € Schildumsatz freigeschaltet"}</small></span><b>{money(result.extraCents)}</b></div>
      </div>:<p>Bitte zwei gültige, nicht negative Beträge eingeben.</p>}
     </div>
     {signCents!==null&&<div className={styles.planGoal}>
-     <h4>{next?(next[1]?"Dein nächster Zielbonus":"Dein erstes Ziel"):"Alle drei Ziele erreicht"}</h4>
+     <h4>{next?(next[1]?"Dein nächster Zielbonus":"Dein erstes Ziel"):"Alle vier Zielboni erreicht"}</h4>
      <strong className={styles.goalAmount}>{money(next?next[0]:20000000)} Schildumsatz</strong>
-     <span className={styles.planBonus}>{next?(next[1]?"+"+money(next[1])+" extra brutto":"Provision freischalten"):"1.050 € Zielboni enthalten"}</span>
-     <p>{next?(next[1]?"Sobald du diese Umsatzmarke im Monat erreichst, kommen "+money(next[1])+" zusätzlich dazu. Der Bonus wird einmal für diesen Monat eingerechnet.":"Ab dieser Marke bekommst du 1 % auf Extras & Versand. Für Schildumsatz oberhalb dieser Marke beginnt deine laufende Provision."):"Die Boni von 220 €, 400 € und 430 € sind oben bereits eingerechnet."}</p>
+     <span className={styles.planBonus}>{next?(next[1]?"+"+money(next[1])+" extra brutto":"Provision freischalten"):"1.030 € Zielboni enthalten"}</span>
+     <p>{next?(next[1]?"Sobald du diese Umsatzmarke im Monat erreichst, kommen "+money(next[1])+" zusätzlich dazu. Der Bonus wird einmal für diesen Monat eingerechnet.":"Ab dieser Marke bekommst du 1 % auf Extras & Versand. Für Schildumsatz oberhalb dieser Marke beginnt deine laufende Provision."):"Die Boni von 100 €, 100 €, 400 € und 430 € sind oben bereits eingerechnet."}</p>
      <div className={styles.progress} aria-hidden="true"><span style={{width:(next?Math.min(100,signCents/next[0]*100):100)+"%"}}/></div>
      <p><b>{next?"Noch "+money(next[0]-signCents)+" Schildumsatz bis dahin.":"Alle erreichten Boni sind in deiner Summe enthalten."}</b></p>
     </div>}
@@ -113,7 +113,7 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
      <p><b>Von den {data.callCoverage.totalRequests} neu eingegangenen Anfragen dieses Monats hast du {data.callCoverage.calledRequests} angerufen.</b> Noch {Math.max(0,data.callCoverage.totalRequests-data.callCoverage.calledRequests)} ohne Anruf.</p>
      <div className={styles.progress} role="progressbar" aria-label="Anrufquote" aria-valuenow={data.callCoverage.percent} aria-valuemin={0} aria-valuemax={100}><span style={{width:data.callCoverage.percent+"%"}}/></div>
      <p>Jede Anfrage zählt einmal – auch wenn du mehrmals anrufst. Neue eingehende Anfragen erhöhen die Monatsgesamtzahl automatisch.</p>
-     {data.callCoverage.manuallyConfirmedRequests>0&&<p className={styles.manualConfirmation}>{data.callCoverage.manuallyConfirmedRequests} davon manuell bestätigt · Ausnahme vom 01.–02.12.2026</p>}
+     {data.callCoverage.manuallyConfirmedRequests>0&&<p className={styles.manualConfirmation}>{data.callCoverage.manuallyConfirmedRequests} davon manuell bestätigt · Ausnahme vom 01.–03.12.2026</p>}
     </section>
     <dl className={styles.metrics}>
      <div><dt>Schildumsatz netto</dt><dd>{money(data.signNetCents)}</dd></div>
@@ -125,7 +125,7 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
     <details className={styles.rules}><summary>So wird die Provision berechnet<ChevronDown size={17} aria-hidden="true"/></summary><div>
      <p>Dezember 2026 ist der Testmonat. Es zählen Fabiennes bestätigte ausgehende Gespräche ab 1. Dezember: mindestens 10 Sekunden und eine Unterschrift innerhalb von 30 Tagen danach.</p>
      <p>Erfasste Ladenberatungen durch Fabienne zählen ebenfalls: Unterschreibt der Kunde nach dem Besuch, wird der Abschluss berücksichtigt – ohne zeitliche Begrenzung. Der Besuch wird mit Datum und Uhrzeit beim Vorgang gespeichert.</p>
-     <p>Einmalige Ausnahme: Rahims manuell bestätigte Anrufnotizen vom 01.–02.12.2026 zählen ohne gemessene Mindestdauer. Die Anrufquote zählt auch Wählversuche; diese allein begründen keine Provision.</p>
+     <p>Einmalige Ausnahme: Rahims manuell bestätigte Anrufnotizen vom 01.–03.12.2026 zählen ohne gemessene Mindestdauer. Die Anrufquote zählt auch Wählversuche; diese allein begründen keine Provision.</p>
      <p>Ab 60.000 € Schildumsatz kommen 1 % auf Zubehör und Versand hinzu. Ein Abschluss wird einmal gezählt. Spätere Anrufe anderer Mitarbeiter ändern Fabiennes Zuordnung nicht.</p>
     </div></details>
    </>}
