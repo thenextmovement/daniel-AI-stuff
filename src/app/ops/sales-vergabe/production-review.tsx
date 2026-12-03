@@ -220,6 +220,9 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
   const designQuestions = review ? designMappingQuestions(review) : [];
   const openImages = review && approval ? openImageVariants(review, approval) : [];
   const openDocuments = review && approval ? openDocumentSuggestions(review, approval) : [];
+  // Display only explicitly marked paragraphs; never infer or persist note decisions.
+  const openNoteSections = (approval?.operatorNote || "").split(/\r?\n[ \t]*\r?\n/)
+    .filter(section => /^OFFEN:[ \t]*\r?\n\S/i.test(section));
   const deliveryNote = review ? reviewedDeliveryNote(review) : null;
   const drawingRecommendations = review ? (review.documents || []).flatMap(document => {
     const recommendation = drawingReviewRecommendation(review, document);
@@ -349,6 +352,13 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
       {handoff?.status === "synced" ? <p role="status" className="mt-4 flex items-center gap-2 rounded-lg bg-emerald-50 p-3 text-emerald-900"><CheckCircle2 className="h-5 w-5" />Übergabe bestätigt: Karteninhalt, Dateien, Cover und Position wurden zurückgelesen.</p> : null}
       {handoff?.status === "pending" ? <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm">Freigabe läuft oder ihr Ergebnis ist noch unklar. Nicht erneut auslösen. Den Stand neu laden.</p> : null}
       {review && approval ? (<>
+              {nextField && !locked && !preparationBlocked && !needsRefresh && !saveError ? <div data-testid="review-next-action" className="mt-4 rounded-xl border border-violet-200 bg-white p-4 text-sm">
+                <p className="text-xs font-medium text-stone-500">Als Nächstes</p>
+                <p className="mt-1 font-medium text-stone-950">{nextPrompt}</p>
+                {nextFile ? <p className="mt-1 break-words text-xs text-stone-600">{reviewAttachmentLabel(review, nextFile)}</p> : null}
+                <button type="button" className="mt-3 rounded-lg bg-stone-950 px-3 py-2 text-sm font-medium text-white" onClick={() => focusField(nextDrawing ? `drawing.${nextDrawing.id}` : nextField)}>Nächsten offenen Punkt ansehen</button>
+                <p className="mt-2 text-xs text-stone-500">Öffnet die passende Stelle. Du entscheidest dort selbst.</p>
+              </div> : null}
         <div className="mt-5 grid items-start gap-4 lg:grid-cols-2" data-testid="review-comparison">
         <fieldset disabled={locked} tabIndex={-1} data-review-field="coverProductId" className="min-w-0 rounded-xl border border-stone-200 bg-white p-4">
           <legend className="px-1 text-sm font-semibold">Das wurde bestellt</legend>
@@ -362,11 +372,12 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
           <p className="mt-3 border-t border-stone-100 pt-3 text-xs text-stone-500">Grundlage: angenommene Bestellung und gekauftes Design. Abweichende Karten- oder Mailangaben werden separat geprüft.</p>
         </fieldset>
             <section aria-label="Aktuelle Zeichnungsprüfung" className="min-w-0 rounded-xl border border-stone-200 bg-white p-4"><h4 className="text-sm font-semibold">Diese Zeichnung wird geprüft</h4>
-              {drawingCandidates.length !== 1 ? <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">{drawingCandidates.length ? "Mehrere Zeichnungen kommen infrage. Welche gehört zur gekauften Ausführung?" : "Eine passende Zeichnung ist noch nicht eindeutig ermittelt. Bitte die vorhandenen Dateien prüfen."}</p> : <p className="mt-1 text-xs text-stone-600">Originalzeichnung öffnen und mit der Bestellung vergleichen. Die Dateiauswahl speichert nur den Entwurf; sie gibt nichts frei und beauftragt keine Korrektur.</p>}
+              {drawingCandidates.length !== 1 ? <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">{drawingCandidates.length ? "Mehrere Zeichnungen kommen infrage. Welche gehört zur gekauften Ausführung?" : "Eine passende Zeichnung ist noch nicht eindeutig ermittelt. Bitte die vorhandenen Dateien prüfen."}</p> : <p className="mt-1 text-xs text-stone-600">Originalzeichnung öffnen und mit der gekauften Ausführung vergleichen.</p>}
               {otherDrawingCandidates.map(document => <section key={document.id} tabIndex={-1} data-review-field={`drawing.${document.id}`} className="mt-3 rounded-lg border border-stone-200 bg-white p-3 text-sm">
                 <a href={safeLink(document.href)} target="_blank" rel="noreferrer" className="break-words font-medium text-violet-800 underline">Originalzeichnung öffnen · {document.name}</a>
                 <p className="mt-2">{document.summary}</p>{document.findings.map((finding, i) => <p key={i} className="mt-2 text-amber-900">{finding}</p>)}
-                {document.origin === "trello" ? <button type="button" disabled={locked} aria-pressed={approval.attachments[document.attachmentId] === "keep"} className={`${buttonClass} mt-3`} onClick={() => update({ attachments: { ...approval.attachments, [document.attachmentId]: "keep" } })}>Nach eigener Prüfung auswählen</button> : null}
+                {document.origin === "trello" ? <p className="mt-2 text-xs text-stone-600">Die Auswahl speichert nur die Datei im Entwurf. Die Produktionsfreigabe folgt separat am Ende.</p> : null}
+                {document.origin === "trello" ? <button type="button" disabled={locked} aria-pressed={approval.attachments[document.attachmentId] === "keep"} className={`${buttonClass} mt-3`} onClick={() => update({ attachments: { ...approval.attachments, [document.attachmentId]: "keep" } })}>Zeichnung im Entwurf behalten</button> : null}
               </section>)}
               {drawingRecommendations.map(({ document, recommendation, sizeUpdate }) => <section key={document.id} tabIndex={-1} data-review-field={`drawing.${document.id}`} aria-label={`PDF-Empfehlung: ${document.name}`} className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
                 <p className="text-xs font-medium text-amber-900">Automatisch erkannte Abweichung – bitte prüfen</p>
@@ -391,32 +402,28 @@ export function ProductionReviewPanel({ saleId, assignment, blockReason, payment
                     update({ decisions, ...(!edited ? rendered(review, decisions) : {}) });
                   }}>Größen-Update zurücknehmen</button> : null}
                   <p className="mt-2">{sizeUpdate.confirmed ? edited ? "Maße bestätigt. Den manuell bearbeiteten Kartentext unten abgleichen oder die automatische Vorschau wiederherstellen." : "Titel und Beschreibung enthalten die bestätigten Maße und UPDATE NEW SIZE." : "Bereitet UPDATE NEW SIZE in Titel und Beschreibung vor. Die PDF bleibt als Referenz; ihre abweichenden Maße werden ausdrücklich übersteuert."} Andere Prüfpunkte und die Produktionsfreigabe bleiben separat.</p>
-                </div> : <><p className="mt-3 text-xs"><strong>Nächster Schritt:</strong> {recommendation.nextStep}</p>
-                <p className="mt-2 text-xs text-amber-900">Das ist eine KI-Empfehlung. Wenn du die Datei selbst geprüft hast, kannst du sie ohne Begründung behalten. Maßgeblich sind deine bestätigte Vorschau und Dateiauswahl.</p></>}
+                </div> : <><p className="mt-2 text-xs text-amber-900">Das ist eine KI-Empfehlung. Wenn du die Datei selbst geprüft hast, kannst du sie ohne Begründung behalten. Maßgeblich sind deine bestätigte Vorschau und Dateiauswahl.</p></>}
                 </details>
-                <button type="button" disabled={locked} aria-pressed={approval.attachments[document.attachmentId] === "keep"} className={`${buttonClass} mt-3`} onClick={() => update({ attachments: { ...approval.attachments, [document.attachmentId]: "keep" } })}>Nach eigener Prüfung auswählen</button>
+                {!sizeUpdate ? <p className="mt-3 text-xs"><strong>Wenn die Abweichung zutrifft:</strong> {recommendation.nextStep}</p> : null}
+                <p className="mt-3 text-xs text-stone-700">Mit „Zeichnung im Entwurf behalten“ wählst du diese Datei für die spätere Übergabe. Das beauftragt keine Korrektur und gibt die Produktion nicht frei.</p>
+                <button type="button" disabled={locked} aria-pressed={approval.attachments[document.attachmentId] === "keep"} className={`${buttonClass} mt-3`} onClick={() => update({ attachments: { ...approval.attachments, [document.attachmentId]: "keep" } })}>Zeichnung im Entwurf behalten</button>
                 <details className="mt-2 text-xs"><summary className="cursor-pointer font-medium">Fundstellen in der Zeichnung ansehen</summary>{document.evidence.map((e, i) => <p key={i} className="mt-2 whitespace-pre-wrap">Seite {e.page}: {e.quote}</p>)}</details>
               </section>)}
             </section>
         </div>
         <section aria-label="Prüfhinweise im Überblick" className="mt-5 space-y-4" data-testid="review-questions">
           <div><h4 className="font-semibold">2. Fachliche Hinweise und Entscheidungen</h4><p className="mt-1 text-sm text-stone-600">Zeichnung und Hinweise abgleichen. Du entscheidest selbst; eine Begründung ist optional.</p></div>
-                {approval.operatorNote.trim() ? <div tabIndex={-1} data-review-field="review-note" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">
-                  <p className="font-medium">Interne Prüfnote – vollständiger Originaltext</p>
-                  <p data-testid="review-note-readable" className="mt-2 whitespace-pre-wrap break-words leading-relaxed">{approval.operatorNote}</p>
-                  <button type="button" className="mt-3 underline underline-offset-2" onClick={() => focusField("operatorNote")}>Prüfnote bearbeiten</button>
-                </div> : null}
-            <details className="text-sm"><summary className="cursor-pointer font-medium">Interne Prüfnote ergänzen</summary><textarea disabled={locked} aria-label="Interne Prüfnote" data-review-field="operatorNote" className={`${fieldClass} mt-2`} value={approval.operatorNote} placeholder="Zum Beispiel eine telefonisch bestätigte Absprache" onChange={e => update({ operatorNote: e.target.value })} />{fieldFeedback("operatorNote", approval.operatorNote.length, 4000)}</details>
+          {approval.operatorNote.trim() ? <div tabIndex={-1} data-review-field="review-note" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">
+            {openNoteSections.length ? <>
+              <p className="font-medium">In der Prüfnote als offen markiert</p>
+              {openNoteSections.map((section, index) => <p key={index} data-testid="review-note-open" className="mt-2 whitespace-pre-wrap break-words leading-relaxed">{section}</p>)}
+              <details className="mt-3" data-testid="review-note-original"><summary className="cursor-pointer font-medium">Vollständige Prüfnote und Hintergrund</summary><p data-testid="review-note-readable" className="mt-2 whitespace-pre-wrap break-words leading-relaxed">{approval.operatorNote}</p></details>
+            </> : <><p className="font-medium">Interne Prüfnote – vollständiger Originaltext</p><p data-testid="review-note-readable" className="mt-2 whitespace-pre-wrap break-words leading-relaxed">{approval.operatorNote}</p></>}
+          </div> : null}
+          <details className="text-sm"><summary className="cursor-pointer font-medium">{approval.operatorNote.trim() ? "Prüfnote bearbeiten" : "Interne Prüfnote ergänzen"}</summary><textarea disabled={locked} aria-label="Interne Prüfnote" data-review-field="operatorNote" className={`${fieldClass} mt-2`} value={approval.operatorNote} placeholder="Zum Beispiel eine telefonisch bestätigte Absprache" onChange={e => update({ operatorNote: e.target.value })} />{fieldFeedback("operatorNote", approval.operatorNote.length, 4000)}</details>
         <div className="space-y-4">
           <div className="min-w-0 space-y-4">
             <div className="rounded-lg border border-stone-200 bg-white p-3 text-sm">
-              {nextField && !locked && !preparationBlocked && !needsRefresh && !saveError ? <div className="mt-3 border-t border-stone-200 pt-3">
-                <p className="text-xs font-medium text-stone-500">Als Nächstes</p>
-                <p className="mt-1 font-medium text-stone-950">{nextPrompt}</p>
-                {nextFile ? <p className="mt-1 break-words text-xs text-stone-600">{reviewAttachmentLabel(review, nextFile)}</p> : null}
-                <button type="button" className="mt-3 rounded-lg bg-stone-950 px-3 py-2 text-sm font-medium text-white" onClick={() => focusField(nextDrawing ? `drawing.${nextDrawing.id}` : nextField)}>Nächsten offenen Punkt ansehen</button>
-                <p className="mt-2 text-xs text-stone-500">Öffnet die passende Stelle. Du entscheidest dort selbst.</p>
-              </div> : null}
               {frozenDraft && handoff?.status === "partial" ? <p className="mt-2 text-xs">Die gespeicherte Übergabe wird fortgesetzt. Für inhaltliche Änderungen zuerst neu vorbereiten.</p> : null}
               <details className="mt-3 border-t border-stone-100 pt-3"><summary className="cursor-pointer text-xs font-medium">Prüfstand und Quellen</summary>
               {previousChoices.length ? <details className="mt-2 text-xs"><summary className="cursor-pointer font-medium">Bisherige Entscheidungen zum Abgleichen ({previousChoices.length})</summary>{previousChoices.map((choice, i) => <p key={i} className="mt-2"><strong>{choice.label}</strong><br />{choice.value}</p>)}</details> : null}

@@ -1,5 +1,46 @@
 # Verständliche Prüfoberfläche — lokale Vorschau
 
+## Kleine Verständlichkeitskorrekturen vom 03.12.2026
+
+Nur lokale Vorschau; keine Veröffentlichung. Ziel: nächste Aufgabe vor dem Vergleich,
+explizite offene Notizpunkte vor Hintergrundtext und verständliche Wirkung der
+Zeichnungsauswahl. Nachbar: sämtliche Inhalte, Bearbeitungen, Auswahlwerte,
+Speicherung, Revisionskonflikte und Freigabe. Wirkung: nur Darstellung und Navigation;
+API, Datenmodell, Analyse und Übergabe bleiben unverändert. Umfang: Prüfkomponente,
+bestehender UI-Smoke und diese Bereichsdokumentation.
+
+Kritische Gegenprüfung: Freitext darf nicht als neue fachliche Wahrheit oder erledigte
+Prüfung interpretiert werden. Daher werden ausschließlich Absätze mit expliziter
+OFFEN:-Zeile und direkt folgendem Text wortgleich hervorgehoben. Der vollständige
+Originaltext bleibt mit einem Klick erreichbar und über denselben Editor bearbeitbar.
+Ohne solche Absätze bleibt die gesamte Notiz sichtbar. Kein Text wird gelöscht,
+gekürzt, neu gespeichert oder automatisch als erledigt markiert.
+
+Die bestehende nächste Aufgabe steht jetzt oberhalb von Bestellung und Zeichnung.
+Der Dateibutton heißt „Zeichnung im Entwurf behalten“; die vorhandene Empfehlung für
+bestätigte Abweichungen steht direkt bei der Aktion. Ihre Wirkung auf Dateiauswahl,
+Korrekturbeauftragung und Produktionsfreigabe wird dort erklärt. Der doppelte
+Notiz-Bearbeitungseinstieg ist zum vorhandenen aufklappbaren Editor zusammengeführt.
+
+Rückweg: nur diesen lokalen Darstellungsdiff zurücknehmen; keine Datenmigration.
+Ein technischer Test ersetzt keinen zeitgemessenen Mitarbeitertest. Komplexe
+fachliche Rückfragen können nicht allein durch Anordnung innerhalb von 60 Sekunden
+geklärt werden. Die frühere positive Bewertung des einfachen externen Preview-Fixtures
+war unzureichend: dessen Zeichnungsdokument verwies auf eine entfernte Dateireferenz.
+Das lokale Fixture führt jetzt die passende Datei und deren bewusste Testauswahl;
+keine fachliche Freigabevalidierung wurde dafür gelockert.
+
+Nachweis dieser Folgekorrektur: vollständiger vorhandener UI-Smoke synthetisch und
+mit lokaler PIZZA-Kopie bestanden; zusätzlich drei lokale Vorschaufälle bei 1440/390 px.
+Geprüft sind nächste Aufgabe vor dem Vergleich, wortgleicher Originaltext und offene
+Absätze, unveränderte Navigation, alle Dateiauswahlen, bestehende Notizbearbeitung,
+Speichern/Neuladen und Zeichnungsauswahl ohne weitere Änderungen oder Freigabe.
+Freie Notizen ohne OFFEN-Markierung bleiben sichtbar. Kein horizontaler Überlauf
+oder JavaScript-Fehler. 71 vorhandene Domain-Tests, TypeScript und Build bestanden.
+Statischer Vergleich: alle bisherigen Linkziele, Feldwerte, Sperren und Änderungsaktionen
+sowie acht Speicher-/Freigabefunktionen unverändert; nur der doppelte Sprung zum
+weiter bestehenden Notizeditor entfällt (36 statt 37 Buttonstellen).
+
 ## Bedienbare Folge-Vorschau vom 03.12.2026
 
 Beauftragt ist ausschließlich die lokale Vorschau. Ziel: ein klarer Ablauf aus

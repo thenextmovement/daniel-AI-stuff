@@ -1043,7 +1043,13 @@ async function main() {
   assert(await readableNote.textContent() === expectedNote, "Lesbare Prüfnote verliert oder interpretiert Originaltext");
   const currentDrawing = prepared.documents.find(d => d.role === "drawing" && !d.supersededById && d.recommendation !== "remove");
   for (const finding of currentDrawing.findings) assert(await drawingSection.getByText(finding, { exact: true }).isVisible(), "Aktueller Zeichnungsbefund fehlt neben der Bestellung");
-  assert(await readableNote.isVisible(), "Fachlich wichtige Prüfnote ist versteckt");
+  const openNote = panel.getByTestId("review-note-open");
+  const expectedOpen = expectedNote.split(/\r?\n[ \t]*\r?\n/).filter(s => /^OFFEN:[ \t]*\r?\n\S/i.test(s));
+  assert(JSON.stringify(await openNote.allTextContents()) === JSON.stringify(expectedOpen), "Explizite offene Notizabschnitte verändert");
+  assert(await openNote.first().isVisible(), "Offene Notizabschnitte sind versteckt");
+  assert(!await readableNote.isVisible(), "Hintergrund verdeckt weiterhin die offenen Punkte");
+  const nextAction = panel.getByTestId("review-next-action");
+  assert(await nextAction.evaluate((el) => !!(el.compareDocumentPosition(document.querySelector('[data-testid="review-comparison"]')) & Node.DOCUMENT_POSITION_FOLLOWING)), "Nächste Aufgabe steht weiterhin nach dem Vergleich");
   assert(await panel.getByLabel("Produktionsliste", { exact: true }).inputValue() === reviewDraft.approval.priority, "Verschobene Produktionsliste verliert ihre Auswahl");
   assert(await panel.getByLabel(/^Datei: /).count() === prepared.attachments.length, "Dateigruppe verliert eine Dateiauswahl");
   const originalDrawingLink = drawingSection.getByRole("link", { name: `Originalzeichnung öffnen · ${currentDrawing.name}`, exact: true });
@@ -1060,6 +1066,7 @@ async function main() {
   }
   await panel.getByRole("button", { name: "Nächsten offenen Punkt ansehen", exact: true }).click();
   await reviewPage.waitForFunction(id => document.activeElement?.getAttribute("data-review-field") === `drawing.${id}`, currentDrawing.id);
+  await panel.getByText("Vollständige Prüfnote und Hintergrund", { exact: true }).click();
   await readableNote.waitFor({ state: "visible" });
   assert(await readableNote.textContent() === expectedNote, "Aufklappen kürzt die ursprüngliche Prüfnote");
   for (const width of [390, 1440]) {
@@ -1067,8 +1074,8 @@ async function main() {
     assert(!await readableNote.evaluate(e => e.scrollHeight > e.clientHeight + 1), "Geöffnete Prüfnote verlangt inneres Scrollen");
     assert(!await reviewPage.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), "Geöffnete Prüfnote läuft horizontal über");
   }
-  await panel.getByRole("button", { name: "Prüfnote bearbeiten", exact: true }).click();
-  await reviewPage.waitForFunction(() => document.activeElement?.getAttribute("data-review-field") === "operatorNote");
+  await panel.getByText("Prüfnote bearbeiten", { exact: true }).click();
+  assert(await panel.getByLabel("Interne Prüfnote", { exact: true }).isVisible(), "Bestehender Notizeditor nicht erreichbar");
   assert(await panel.getByLabel("Interne Prüfnote", { exact: true }).inputValue() === expectedNote, "Bearbeiten öffnet nicht die bestehende Prüfnote");
   const productionDetails = panel.getByTestId("review-production-details");
   await panel.getByRole("button", { name: "Text anpassen", exact: true }).focus();
@@ -1103,6 +1110,12 @@ async function main() {
   await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
   await panel.getByText(/^Gespeichert /).waitFor();
   assert(await readableNote.count() === 0, "Einfacher Fall zeigt eine leere Prüfnote");
+  reviewDraft.approval.operatorNote = "Telefonisch bestätigt: Montage vor Ort noch abstimmen.\n\nKeine automatisch erfasste Frage.";
+  await reviewPage.reload();
+  await reviewPage.getByRole("button", { name: "Vergabe prüfen", exact: true }).click();
+  await panel.getByText(/^Gespeichert /).waitFor();
+  assert(await readableNote.isVisible() && await readableNote.textContent() === reviewDraft.approval.operatorNote, "Freie Prüfnote ohne OFFEN-Markierung wird versteckt oder gekürzt");
+  assert(await panel.getByTestId("review-note-open").count() === 0, "Freie Prüfnote wird als offene Entscheidung interpretiert");
   assert(await release.isEnabled(), "Darstellungsfix fügt dem einfachen Fall eine Freigabesicherung hinzu");
   assert(reviewPosts.length === 0, "Oberflächentest löst eine Produktionsaktion aus");
   assert(pageErrors.length === 0, `Browser runtime errors: ${pageErrors.join(" | ")}`);
