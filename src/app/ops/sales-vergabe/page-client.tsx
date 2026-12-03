@@ -1310,6 +1310,7 @@ function SaleCard({
                 disabled={assignmentSaved}
                 value={deliveryDate}
                 onChange={(event) => setDeliveryDate(event.target.value)}
+                id={`delivery-date-${sale.id}`}
                 aria-label="Lieferdatum"
                 className="h-10 w-full min-w-0 rounded-[0.5rem] border border-stone-300 bg-white px-3 text-sm"
               />
@@ -1758,6 +1759,10 @@ function SaleCard({
       {productionReviewOpen ? <div hidden={supplier !== "quentin"}><ProductionReviewPanel
         saleId={sale.id}
         assignment={{ requestedDeliveryDate: deliveryDate, paymentDecisionStatus: needsManualPaymentRelease ? paymentDecision : "paid_confirmed", assignmentNote, operatorName }}
+        onEditDeliveryDate={() => {
+          const field = document.getElementById(`delivery-date-${sale.id}`);
+          field?.scrollIntoView({ block: "center", behavior: "smooth" }); field?.focus();
+        }}
         onRestoreAssignment={(draft) => { setAssignmentNote(draft.assignmentNote); setDeliveryDate(draft.requestedDeliveryDate); }}
         blockReason={assignBlockReason}
         paymentConfirmation={needsManualPaymentRelease && paymentDecision === "manual_approved_unpaid" ? institutionPaymentOpen

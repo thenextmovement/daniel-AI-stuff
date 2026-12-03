@@ -1,5 +1,53 @@
 # Verständliche Prüfoberfläche — lokale Vorschau
 
+## Bedienbare Folge-Vorschau vom 03.12.2026
+
+Beauftragt ist ausschließlich die lokale Vorschau. Ziel: ein klarer Ablauf aus
+Vergleich, fachlichen Hinweisen/Entscheidungen, erforderlichen Angaben und vollständiger
+Abschlussprüfung. Keine zusätzlichen Pflichtbestätigungen oder doppelte Eingaben.
+Nachbar: vorhandene Entscheidungen, Originalbelege, Dateiauswahl, manuelle Texte,
+Speicherung, Revisionskonflikte und Freigabe bleiben erhalten. Wirkung: nur Anordnung,
+Beschriftung und Navigation; keine neue API, Analyse, Datenstruktur oder Übergabelogik.
+Erlaubter Umfang: Prüfkomponente, minimaler Anschluss an das bestehende Datumsfeld
+in page-client, vorhandener UI-Smoke und Bereichsdokumentation.
+
+Kritische Gegenprüfung vor Umsetzung: freie Notizen können nicht verlustfrei als
+strukturierte Fragen umgedeutet werden. Deshalb Originaltext sichtbar lassen, keine
+automatische Kurzfassung oder Erledigt-Markierung hinzufügen. Eine sichtbare vollständige
+Abschlussvorschau kann länger sein; weniger nötige Öffnungsklicks sind messbar, ein
+60-Sekunden-Mitarbeitertest wird dadurch nicht ersetzt. Interaktive Vorschau und Tests
+verwenden ausschließlich lokale Datenkopien. Rückweg: Darstellungsdiff zurücknehmen;
+keine Datenmigration erforderlich.
+
+Umgesetzt: vier beschriftete Bereiche auf einer Seite, unveränderte vollständige
+Notiz sichtbar, eine Originalbeleg-Gruppe, vollständiger Produktionstext mit
+Dateistand/Titelbild/Produktionsliste direkt in der Abschlussprüfung. Drei doppelte
+Übersichts-Sprunglinks entfallen; allgemeine Fehlernavigation und alle bisherigen
+Bearbeitungen bleiben. Neu sind nur zwei Navigationsaktionen: zum vorhandenen
+Lieferdatum und von der Abschlussprüfung zur Dateiauswahl. Der Zähler benennt
+gruppierte Prüfschritte; Dateianzahl bleibt separat. „Erforderliche Angaben
+vollständig – abschließend prüfen“ behauptet keine bereits erfolgte menschliche
+Prüfung. Keine neue Erledigt-Markierung für freie Notizen.
+
+Nachweis: bestehender vollständiger UI-Smoke synthetisch und mit lokaler PIZZA-Kopie
+bestanden; der synthetische Lauf prüft zusätzlich lange Dateinamen auf schmalen
+Bildschirmen. Separate bedienbare lokale Vorschau mit PIZZA, CONTACT GYM und einfachem
+Testfall: vollständige Inhalte, Dateiauswahlen, 390/1440 px, Textänderung/Neuladen,
+keine Entwurfsänderung durch Navigation, keine JavaScript-Fehler. Ein dabei gefundener
+mobiler Überlauf durch lange Dateinamen in der neuen Abschlussliste wurde durch
+geeigneten Wortumbruch behoben. Die vereinfachte Test-Fixture benötigte ihre echte
+Test-Bestellreferenz und Request-ID; die bestehende Validierung blieb unverändert.
+Vollständige Quote-Suite: 2.006 Tests, 2.004 bestanden, zwei bestehende Skips;
+Produktions-Build und TypeScript bestanden. Statischer Vergleich bestätigt unveränderte
+install/persist/retrySave/load/update/decide/close/release-Funktionen und alle bestehenden
+Felder, Linkziele, Auswahlwerte und Sperrbedingungen. Lokal gespeicherte Testdaten und
+Vorschau-Server gehören nicht ins Repository und sind nicht produktionsfähig.
+
+Bedienvergleich: Notiz und Produktionstext brauchen keinen Öffnungsklick mehr;
+einzelne Dateiauswahlen sind nach einer statt zwei Öffnungen zugänglich. Lange
+Originaltexte verlängern dafür die Seite. Weniger Navigationsschritte sind geprüft,
+eine schnellere menschliche Gesamtprüfung oder 60 Sekunden sind nicht nachgewiesen.
+
 Stand 01.12.2026. Nur lokal vorbereitet; keine Veröffentlichung dieser UI-Änderung.
 Auslöser war ein realer Prüfstand mit einem gekauften Schild, fünf historischen
 Karten-Textblöcken und 21 einzeln sichtbaren Dateien. Die bisherige Funktionsprüfung

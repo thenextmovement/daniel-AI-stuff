@@ -11,6 +11,8 @@ Stand: 2026-07-21, verifiziert gegen Ops `origin/main` auf Commit `d3e14db4e1da4
 
 ## Aktueller Befund
 
+- `[lokale Vorschau, Veröffentlichung ausdrücklich untersagt, 2026-12-03]` Folgeprüfung aus Mitarbeitersicht: vollständige Prüfnote sichtbar, keine doppelte Hinweise-Liste, direkter Sprung zum vorhandenen Lieferdatum, einzelne Dateiauswahlen nach einer Öffnung erreichbar und vollständiger Produktionstext/Dateistand/Produktionsliste in der Abschlussprüfung. Bestehende Speicher- und Freigabefunktionen unverändert. [Vertrag und Nachweis](./REVIEW-CLARITY.md#bedienbare-folge-vorschau-vom-03122026).
+
 - `[lokale Vorschau, Veröffentlichung nicht beauftragt, 2026-12-02]` Weiter vereinfachte Anordnung: Bestellung/aktuelle Zeichnung direkt vergleichen; Produktionsangaben, Dateien und vollständige Prüfnote/Belege gruppiert. Notiz bleibt ausdrücklich angekündigt; keine automatische Zusammenfassung oder Entscheidung. [Umfang und Erhaltungsvertrag](./REVIEW-CLARITY.md#gruppierte-lokale-vorschau-vom-02122026).
 
 - `[lokal implementiert; Veröffentlichung offen, 2026-12-02]` Minimalfix: vorhandene Prüfhinweise und vollständige interne Notiz direkt unter der Bestellung; aktuelle Zeichnung vor sonstigen Dateientscheidungen; eindeutige Bezeichnung der Pflichtliste. Speicher-/Freigabevertrag unverändert. [Umfang, Prüfung und Rückweg](./REVIEW-CLARITY.md#prüfhinweise-vor-dateiverwaltung--minimalfix-vom-02122026).
