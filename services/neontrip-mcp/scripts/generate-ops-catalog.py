@@ -3,6 +3,7 @@ import hashlib,json,re
 from pathlib import Path
 root=Path(__file__).resolve().parents[3]
 excluded={
+ "voice-copilot/decline": 'Phone decline requires the authenticated Telefonzentrale UI and current staff device. No MCP operation is exposed; canonical Offers status remains available through offers_status.',
  "voice-copilot/hot-leads": 'Hot-lead scheduling uses the authenticated Telefonzentrale UI; no additional MCP operation is exposed. Existing automation workflows remain unchanged.',
  "voice-copilot/customer":'Customer contact edits use the authenticated Telefonzentrale UI; no additional MCP operation is exposed.',
  'voice-copilot/phones':'Customer contact edits use the authenticated Telefonzentrale UI; no additional MCP operation is exposed.',
