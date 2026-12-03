@@ -1250,3 +1250,5 @@
 .undoStep{margin-top:8px}.undoStep>button{font-size:12px;gap:6px;max-width:100%}
 
 .declineReason { width:100%; min-height:90px; box-sizing:border-box; resize:vertical; padding:12px; border:1px solid #aebcb4; border-radius:8px; font:inherit; }
+
+.phoneDialog.declineDialog p { font-size:14px; line-height:1.5; margin:12px 0; }

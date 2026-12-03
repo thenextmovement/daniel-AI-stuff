@@ -28,7 +28,7 @@ export function CustomerDeclined({customerId,requestId,offerId,disabled,onSaved}
  return <div>
   <button type="button" className={styles.button} disabled={disabled||busy||Boolean(success)} onClick={open}>Kunde hat abgesagt</button>
   {success&&<p role="status">{success}</p>}
-  <dialog ref={dialog} className={styles.phoneDialog} aria-labelledby={title} onCancel={e=>{if(busy)e.preventDefault();}}>
+  <dialog ref={dialog} className={styles.phoneDialog+" "+styles.declineDialog} aria-labelledby={title} onCancel={e=>{if(busy)e.preventDefault();}}>
    <form onSubmit={save}><h3 id={title}>Absage bestätigen</h3>
     {preview?<><p><strong>{preview.customerName}</strong><br/>Angebot {preview.offerNumber}</p>
      <p>Dieses Angebot wird in der Angebotssoftware als verloren markiert. Nachfass-E-Mails werden gestoppt und der Vorgang verschwindet aus Hot Leads. Es wird keine Kundenmail gesendet.</p>

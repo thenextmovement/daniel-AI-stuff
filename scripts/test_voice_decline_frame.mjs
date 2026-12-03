@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {createServer} from 'node:http';
+import {chromium} from 'playwright';
+const context={masterCustomerId:'22222222-2222-4222-8222-222222222222',requestId:'11111111-1111-4111-8111-111111111111',customer:{displayName:'Alexandra Beispiel-Langname',company:'Beispiel Lichtgestaltung GmbH',email:'alexandra.beispiel@example.test',phone:'+493012345678'},request:{title:'LED-Leuchtschild Empfang',description:'Warmes Weiß für den Empfangsbereich',status:'open',segment:'business',size:'120 cm',colors:['Warmweiß'],application:'Innenbereich',deliveryTime:null},offer:{source:'offers',offerId:'offer_test',offerNumber:'TEST-001',label:'LED-Leuchtschild',status:'SENT',viewedAt:null,acceptedAt:null,projectTitle:'Empfang',items:[],price:{amount:1190,currency:'EUR',taxBasis:'gross',asOf:null}},outlook:[],sourceStatus:{customerRecord:'ok',offer:'ok',outlook:'empty'}};
+const built=await build({stdin:{contents:"import React from 'react';import{createRoot}from'react-dom/client';import{PhoneCentral}from'./src/app/ops/voice-copilot/phone-central';createRoot(document.getElementById('root')).render(<PhoneCentral operatorName='Testmitarbeiter' onOperatorNameChange={()=>{}} selected={"+JSON.stringify(context)+"} onSelect={()=>{}} busy={false} status='' workspace='prepare' onWorkspaceChange={()=>{}} hints={[]} settings={null}><p>Gesprächsvorbereitung</p></PhoneCentral>);",resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,outdir:'/tmp/decline-frame',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'}});
+const js=built.outputFiles.find(f=>f.path.endsWith('.js')).text,css=built.outputFiles.find(f=>f.path.endsWith('.css'))?.text||'';
+const server=createServer((req,res)=>{res.setHeader('content-type',req.url==='/app.js'?'application/javascript':'text/html');res.end(req.url==='/app.js'?js:'<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}'+css+'</style><div id="root"></div><script src="/app.js"></script>')});await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch();
+try{for(const width of [390,760,1100,1280,1440,1600]){
+ const page=await browser.newPage({viewport:{width,height:1000}}),errors=[],writes=[];
+ let lost=false,refreshes=0;
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/*',async r=>{
+  const u=new URL(r.request().url());if(u.hostname!=='127.0.0.1')return r.abort();
+  if(!u.pathname.startsWith('/api/'))return r.continue();
+  if(u.pathname.endsWith('/decline')){
+   if(r.request().method()==='POST'){writes.push(r.request().postDataJSON());lost=true;return r.fulfill({json:{ok:true,status:'LOST',queueCleanupConfirmed:true}});}
+   return r.fulfill({json:{ok:true,offer:{offerId:'offer_test',offerNumber:'TEST-001',customerName:context.customer.company+' · '+context.customer.displayName,status:'SENT',updatedAt:'2026-12-03T10:00:00.000Z'}}});
+  }
+  assert.equal(r.request().method(),'GET','No unrelated writes');
+  let data={ok:true,results:[],entries:[],brief:[],notes:[],calls:[],nextOffset:null,total:0};
+  if(u.pathname.endsWith('/hot-leads')){if(lost)refreshes++;data={...data,total:0};}
+  if(u.pathname.endsWith('/voice-phone'))data={ok:true,enabled:false,team:[],profile:null,browserCallingAvailable:false,mobileCallingAvailable:false};
+  if(u.pathname.endsWith('/links'))data={links:{offer:'https://example.test/offer'}};
+  if(u.pathname.endsWith('/orders'))data={count:0,totals:[],orders:[]};
+  if(u.pathname.endsWith('/customer'))data={ok:true,customer:{customer_organization_id:'org',display_name:context.customer.displayName},organizations:[{id:'org',name:context.customer.company}],organizationManuallySet:false,emails:[],phones:[]};
+  if(u.pathname.endsWith('/overview'))data={...data,summary:'Kunde interessiert sich für ein LED-Leuchtschild am Empfang. Angebot wurde versendet.',latest:null,email:0,phone:0};
+  return r.fulfill({json:data});
+ });
+ await page.goto('http://127.0.0.1:'+server.address().port);
+ await page.waitForTimeout(500);assert.deepEqual(errors,[]);
+ const button=page.getByRole('button',{name:'Kunde hat abgesagt',exact:true});await button.waitFor();
+ await page.waitForTimeout(600);
+ await page.screenshot({path:'/tmp/voice-decline-frame-'+width+'.png',fullPage:true});
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Page overflow '+width);
+ const box=await button.boundingBox();assert.ok(box&&box.x>=0&&box.x+box.width<=width,'Button in frame '+width);
+ await button.click();const popup=page.getByRole('dialog',{name:'Absage bestätigen',exact:true});await popup.getByText('Angebot TEST-001').waitFor();
+ assert.ok(await popup.locator('p').evaluateAll(ps=>ps.every(p=>parseFloat(getComputedStyle(p).fontSize)>=14)),'Readable dialog paragraphs');
+ await popup.getByLabel('Absagegrund (optional)').fill('Kunde möchte das Projekt später fortsetzen.');
+ await page.screenshot({path:'/tmp/voice-decline-dialog-'+width+'.png',fullPage:true});
+ const bounds=await popup.boundingBox();assert.ok(bounds&&bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=width&&bounds.y+bounds.height<=1000,'Dialog in frame '+width);
+ assert.ok(await popup.evaluate(d=>d.contains(document.activeElement)),'Focus inside dialog');
+ await popup.getByRole('button',{name:'Absage bestätigen',exact:true}).evaluate(el=>{el.click();el.click();});
+ await popup.waitFor({state:'hidden'});await page.waitForFunction(()=>document.body.innerText.includes('Angebot als verloren gespeichert.'));
+ assert.equal(writes.length,1);assert.ok(refreshes>0,'Refresh canonical Hot Leads after confirmation');
+ assert.deepEqual(errors,[]);await page.close();console.log('PASS full Telefonzentrale frame and decline',width);
+}}finally{await browser.close();await new Promise(r=>server.close(r));}
