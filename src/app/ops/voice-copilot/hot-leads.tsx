@@ -31,7 +31,7 @@ function LeadPreview({lead}:{lead:VoiceHotLead}){
  },[lead.customerId,lead.requestId,lead.offerNumber]);
  return lead.offerNumber?<span ref={ref} className={styles.leadThumbnail}>{url?<img src={url} alt="Angebotsvorschau" loading="lazy" onError={()=>setUrl(null)}/>:<span aria-label="Keine Angebotsvorschau">◇</span>}</span>:null;
 }
-export function HotLeads({staffId,onSelect,busy,revision,finishedCall,mode="leads",onChanged,overdue=false,onLoadingChange,onActionSaved}:{staffId?:string;onActionSaved?:(action:UndoableLeadAction)=>void;onLoadingChange?:(loading:boolean)=>void;overdue?:boolean;onChanged?:()=>void;mode?:"leads"|"inquiries";finishedCall:{customerId:string;requestId:string;callId:string}|null;onSelect:(contact:VoiceDirectoryContact)=>void;busy:boolean;revision:number}){
+export function HotLeads({staffId,onSelect,busy,revision,finishedCall,mode="leads",onChanged,overdue=false,onLoadingChange,onLoaded,onActionSaved}:{staffId?:string;onActionSaved?:(action:UndoableLeadAction)=>void;onLoadingChange?:(loading:boolean)=>void;onLoaded?:(loadedAt:number)=>void;overdue?:boolean;onChanged?:()=>void;mode?:"leads"|"inquiries";finishedCall:{customerId:string;requestId:string;callId:string}|null;onSelect:(contact:VoiceDirectoryContact)=>void;busy:boolean;revision:number}){
  const [status,setStatus]=useState("all"),[age,setAge]=useState("all"),[sort,setSort]=useState("priority"),[refresh,setRefresh]=useState(0),[offset,setOffset]=useState(0);
  const [data,setData]=useState<{results:VoiceHotLead[];nextOffset:number|null;total:number}|null>(null);
  const [loading,setLoading]=useState(false),[error,setError]=useState("");
@@ -53,10 +53,10 @@ export function HotLeads({staffId,onSelect,busy,revision,finishedCall,mode="lead
   setData(null);
   void fetch("/api/ops/voice-copilot/hot-leads?"+new URLSearchParams({filter:mode==="inquiries"?(overdue?"inquiries_overdue":"inquiries"):(ignored?"ignored":todayOffers||calledToday?status:"today"),status:mode==="inquiries"?"inquiry":(ignored||todayOffers||calledToday?"all":status),sort:mode==="inquiries"?"newest":sort,age:mode==="inquiries"?"all":age,offset:String(offset),...(calledToday?{staffId:staffId!}:{})}),{cache:"no-store",signal:controller.signal})
    .then(r=>readPhoneCentralResponse<NonNullable<typeof data>>(r,"Hot-Leads konnten nicht vollständig geladen werden. Bitte erneut versuchen."))
-   .then(result=>{if(!controller.signal.aborted)setData(result);})
+   .then(result=>{if(!controller.signal.aborted){setData(result);onLoaded?.(Date.now());}})
    .catch(e=>{if(!controller.signal.aborted){setData(null);setError(e.message);}}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
   return ()=>controller.abort();
- },[status,sort,age,offset,refresh,revision,finishedCall,mode,overdue,todayOffers,ignored,calledToday,staffId]);
+ },[status,sort,age,offset,refresh,revision,finishedCall,mode,overdue,todayOffers,ignored,calledToday,staffId,onLoaded]);
  const statusOptions={all:"Alle",inquiry:"Anfrage",offer:"Angebot",reminder:"Reminder",offers_today:"Heute verschickte Angebote",offers_3days:"Versendet: letzte 3 Tage",offers_7days:"Versendet: letzte 7 Tage",called_today:"Heute angerufen",ignored:"Ignorierte"};
  const sortOptions={priority:"Score",overdue:"Fälligkeit",amount:"Betrag",sent:"Angebotsversand"};
  async function complete(lead:VoiceHotLead,status:'ignored'|'active'){
