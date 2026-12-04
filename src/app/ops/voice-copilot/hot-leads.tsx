@@ -17,8 +17,8 @@ export function LeadStages({lead}:{lead:VoiceHotLead}){
 export function LeadScore({lead}:{lead:VoiceHotLead}){return <span className={styles.leadScore} data-tone={!lead.score?'unknown':lead.score.score>=55?'green':lead.score.score>=22?'amber':'red'} aria-label={lead.score?`Angebots-Score ${lead.score.score} von 100`:'Score nicht verfügbar'} title={lead.score?`Angebots-Score: ${lead.score.score}/100. Grün ab 55, Gelb ab 22, Rot unter 22. Keine Abschlusswahrscheinlichkeit.`:'Score nicht verfügbar'}>{lead.score?lead.score.score:'–'}</span>;}
 export function LeadInfo({lead}:{lead:VoiceHotLead}){
  const info=lead.intelligence;
- return <details className={styles.leadInfo} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}>
-  <summary aria-label="Warum ist dieser Vorgang relevant?">ⓘ</summary>
+ return <details className={styles.leadInfo} onMouseEnter={e=>{e.currentTarget.open=true;}} onMouseLeave={e=>{if(!e.currentTarget.contains(document.activeElement))e.currentTarget.open=false;}} onFocus={e=>{e.currentTarget.open=true;}} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false;}} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}>
+  <summary onClick={e=>{e.preventDefault();e.currentTarget.parentElement?.setAttribute("open","");}} aria-label="Warum ist dieser Vorgang relevant?">ⓘ</summary>
   <div className={styles.leadInfoPanel}>
    <strong>Warum dieser Vorgang?</strong>
    <p>{lead.dueAt||lead.listStatus==='scheduled'?'Manuell vereinbarter Rückruf: hat Vorrang in der empfohlenen Reihenfolge.':`${lead.overdueDays} Tage überfällig. Danach zählen bestätigtes Potenzial und Angebots-Score.`}</p>
