@@ -47,7 +47,6 @@ export function HotLeads({staffId,onSelect,busy,revision,finishedCall,mode="lead
  const todayOffers=status.startsWith("offers_"),calledToday=status==="called_today";
  useEffect(()=>{setOffset(0);},[staffId]);
  const title=mode==="inquiries"?"Anfragen":"Hot-Leads";
- useEffect(()=>{const reload=()=>{if(!document.hidden)setRefresh(n=>n+1);};const timer=window.setInterval(reload,60000);window.addEventListener('focus',reload);document.addEventListener('visibilitychange',reload);return()=>{clearInterval(timer);window.removeEventListener('focus',reload);document.removeEventListener('visibilitychange',reload);};},[]);
  useEffect(()=>{
   const controller=new AbortController();setLoading(true);setError("");
   if(calledToday&&!staffId){setData(null);setLoading(false);setError("Bitte einen Mitarbeiter auswählen.");return ()=>controller.abort();}
@@ -111,7 +110,6 @@ export function LeadPlanner({customerId,requestId,revision,callStartedAt,onRecor
  const frozen=useRef<(Pick<VoiceHotLead,'stage'|'capturedAt'> & {baseline:VoiceHotLead['stage']})|null>(null);
  const confirm=useRef<HTMLDialogElement>(null),ignoreMissed=useRef(false);
  const missed=useRef<HTMLDialogElement>(null),callbackDialog=useRef<HTMLDialogElement>(null);
- useEffect(()=>{const timer=window.setInterval(()=>{if(!document.hidden)setRefresh(n=>n+1);},60000);return()=>clearInterval(timer);},[]);
  useEffect(()=>{setLead(null);frozen.current=null;setError('');setNotice('');callbackDialog.current?.close();missed.current?.close();confirm.current?.close();},[customerId,requestId]);
  useEffect(()=>{if(callStartedAt&&lead){const baseline=frozen.current?.capturedAt===callStartedAt?frozen.current.baseline:lead.stage;frozen.current={stage:stageAtCallStart(baseline,lead.firstSentAt,callStartedAt),baseline,capturedAt:callStartedAt};}},[callStartedAt,lead]);
  useEffect(()=>{
