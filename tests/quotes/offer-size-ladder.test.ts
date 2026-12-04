@@ -619,6 +619,95 @@ test("quote ready five-design ladder reads product 5 from the description and fi
   assert.equal(classifyManualReleaseSizeLadderPreflight(result).decision, "ready");
 });
 
+test("manual release fills all Neon size tables on a numbered mixed offer", async () => {
+  const shape = "Leuchtfarbe: Warmweiß\nRückplatte: Formzuschnitt";
+  const variant = (design: number, size: string, technique: string, unitPriceNet: number) => ({
+    title: `Design ${design} · Motiv`,
+    description: `Größe: ${size}\n${shape}\n${technique}`,
+    unitPriceNet,
+    discountPercent: 20,
+    quantityEditable: true,
+  });
+  const originalItems = [
+    variant(1, "75 x 20 cm", "LED Neon Flex", 123),
+    variant(1, "250 x 65 cm", "LED Neon Flex", 533),
+    variant(2, "200 x 48 cm", "3D Backlit", 803),
+    variant(2, "350 x 84 cm", "3D Backlit", 1742),
+    variant(3, "80 x 21 cm", "LED Neon Flex mit UV-Druck", 152),
+    variant(3, "150 x 40 cm", "LED Neon Flex mit UV-Druck", 327),
+    variant(4, "Ø 120 cm", "Neon Halo mit Deckenabhängung", 399),
+    variant(4, "Ø 150 cm", "Neon Halo mit Deckenabhängung", 623),
+    variant(5, "31,4 x 50 cm", "LED Neon Flex mit UV-Druck", 99),
+  ];
+  const card = {
+    id: "cardMixedNeonFive",
+    idBoard: "board-1",
+    name: "Gemischtes Angebot",
+    desc: originalItems.slice(4).map((item, index) => {
+      const priceIndex = index + 5;
+      const size = item.description.split("\n")[0]?.slice("Größe: ".length);
+      return `Price_${priceIndex}: ${item.unitPriceNet}\nSize_${priceIndex}: ${size}`;
+    }).join("\n"),
+    customFields: {
+      offer_items_json: JSON.stringify(originalItems),
+      Product_2: "3D Backlit",
+      Size_1: "75 x 20 cm",
+      Price_1: "123",
+      Size_2: "250 x 65 cm",
+      Price_2: "533",
+      Size_3: "200 x 48 cm",
+      Price_3: "803",
+      Size_4: "350 x 84 cm",
+      Price_4: "1742",
+      "NT-Number": "2.5",
+    },
+    attachments: [1, 2, 3, 4, 5].map((index) => ({ id: `att-${index}`, name: `Mockup${index}.jpg` })),
+  };
+  const input = { projectToTrello: false, persist: false };
+  const result = await buildQuoteReadySizeLadderPreflightFromTrelloCard(card, input);
+
+  assert.equal(classifyManualReleaseSizeLadderPreflight(result).decision, "ready");
+  assert.deepEqual(result.designs.map((design) => [design.designIndex, design.anchorFieldIndexes]), [
+    [1, [1, 2]], [3, [5, 6]], [5, [9]],
+  ]);
+  assert.equal(result.designs.every((design) => design.sizeLadder.options.at(-1)?.longSideCm === 250), true);
+  assert.ok(result.offerItemsJson);
+  const items = validateOfferItemsJsonProjection(result.offerItemsJson);
+  assert.equal(items.length, 62);
+  assert.deepEqual(items.filter((item) => item.unitPriceNet !== undefined), originalItems);
+  assert.deepEqual(items.filter((item) => /Design [24] ·/.test(String(item.title))), originalItems.filter(
+    (item) => /Design [24] ·/.test(item.title),
+  ));
+  const newItem = items.find((item) => item.title === "Design 3 · Motiv" && String(item.description).startsWith("Größe: 160 x"));
+  assert.match(String(newItem?.description), /\nLeuchtfarbe: Warmweiß\nRückplatte: Formzuschnitt/);
+  assert.equal(newItem?.discountPercent, 20);
+  assert.equal(newItem?.selectedByDefault, false);
+  assert.ok(Number(newItem?.customerUnitPriceNet) > 327 * 2.5);
+
+  const repeated = await buildQuoteReadySizeLadderPreflightFromTrelloCard({
+    ...card, customFields: { ...card.customFields, offer_items_json: result.offerItemsJson },
+  }, input);
+  assert.equal(repeated.offerItemsJson, result.offerItemsJson);
+
+  const verboseItems = originalItems.map((item) => ({
+    ...item, description: `${item.description}\n${"Technische Ausführung gemäß Motiv. ".repeat(5)}`,
+  }));
+  const withVerboseItems = await buildQuoteReadySizeLadderPreflightFromTrelloCard({
+    ...card, customFields: { ...card.customFields, offer_items_json: JSON.stringify(verboseItems) },
+  }, input);
+  assert.equal(classifyManualReleaseSizeLadderPreflight(withVerboseItems).decision, "ready");
+  const compact = validateOfferItemsJsonProjection(withVerboseItems.offerItemsJson || "");
+  assert.equal(compact.length, 62);
+  assert.ok(compact.some((item) => item.inheritDesignDescription === true));
+  assert.deepEqual(compact.filter((item) => item.unitPriceNet !== undefined), verboseItems);
+
+  const conflicting = await buildQuoteReadySizeLadderPreflightFromTrelloCard({
+    ...card, customFields: { ...card.customFields, Price_1: "999" },
+  }, input);
+  assert.equal(classifyManualReleaseSizeLadderPreflight(conflicting).decision, "blocked");
+  assert.equal(conflicting.offerItemsJson, null);
+});
+
 test("quote ready description continuation rejects a missing product index", async () => {
   await assert.rejects(
     () => buildQuoteReadySizeLadderPreflightFromTrelloCard({
@@ -1335,8 +1424,13 @@ test("mixed Full Glow and Neon retain their own source views and original suppli
     assert.deepEqual(result.designs.flatMap((design) => design.sourceMockupNames), mixedProductCard(reverse).attachments.map((attachment) => attachment.name));
     assert.ok(!result.issues.includes("anchor_count_below_design_count"));
     assert.ok(!result.warnings.includes("anchor_count_not_evenly_divisible_by_design_count"));
-    assert.equal(result.offerItemsJson, null);
-    assert.equal(classifyManualReleaseSizeLadderPreflight(result).decision, "skipped");
+    assert.equal(classifyManualReleaseSizeLadderPreflight(result).decision, "ready");
+    const rows = validateOfferItemsJsonProjection(result.offerItemsJson || "");
+    assert.equal(rows.filter((item) => item.title === (reverse ? "Design 2" : "Design 1")).length, 1);
+    assert.deepEqual(rows.flatMap((item) => typeof item.unitPriceNet === "number" ? [item.unitPriceNet] : []),
+      reverse ? [298, 612] : [612, 298]);
+    assert.ok(rows.some((item) => String(item.description).startsWith("Größe: 250 x")));
+
     assert.match(result.trelloComment, /Regel je Produkt:/);
   }
 });
@@ -1370,7 +1464,7 @@ test("mixed product prices follow their field indexes even when dimensions sort 
   const card = mixedProductCard();
   card.customFields.Size_2 = "60x50cm";
   const result = await buildQuoteReadySizeLadderPreflightFromTrelloCard(card);
-  assert.equal(classifyManualReleaseSizeLadderPreflight(result).decision, "skipped");
+  assert.equal(classifyManualReleaseSizeLadderPreflight(result).decision, "ready");
   assert.deepEqual(result.designs.map((design) => design.anchorFieldIndexes), [[1], [2]]);
   assert.deepEqual(result.designs.map((design) => design.sizeLadder.anchorList[0]?.supplierTotal), [612, 298]);
   assert.deepEqual(result.designs.map((design) => design.sizeLadder.anchorList[0]?.widthCm), [91, 60]);
@@ -1380,7 +1474,7 @@ test("mixed products retain the existing ordered legacy source-name contract", a
   const card = mixedProductCard();
   card.attachments.forEach((source, index) => { source.name = `Mockup0${index + 1}.jpg`; });
   const result = await buildQuoteReadySizeLadderPreflightFromTrelloCard(card);
-  assert.equal(classifyManualReleaseSizeLadderPreflight(result).decision, "skipped");
+  assert.equal(classifyManualReleaseSizeLadderPreflight(result).decision, "ready");
   assert.deepEqual(result.designs.map((design) => design.sourceMockupNames), [["Mockup01.jpg", "Mockup02.jpg"], ["Mockup03.jpg"]]);
 });
 
@@ -1396,8 +1490,10 @@ test("two Neon source designs with only one supplier price remain blocked", asyn
   assert.equal(result.offerItemsJson, null);
 });
 
-test("mixed-product release uses existing offer flow without writing ladders or changing Trello", async () => {
-  const card = mixedProductCard();
+test("mixed-product manual release writes only the enriched offer projection to Trello", async () => {
+  const base = mixedProductCard();
+  const card = { ...base, customFields: { ...base.customFields, offer_items_json: "" } };
+  let projected = "";
   const originalFetch = globalThis.fetch;
   const previousKey = process.env.TRELLO_API_KEY;
   const previousToken = process.env.TRELLO_TOKEN;
@@ -1406,8 +1502,14 @@ test("mixed-product release uses existing offer flow without writing ladders or 
   const calls: string[] = [];
   globalThis.fetch = (async (input, init) => {
     const url = String(input);
-    assert.equal(init?.method || "GET", "GET");
-    calls.push(url);
+    const method = init?.method || "GET";
+    calls.push(method);
+    if (method === "PUT") {
+      assert.ok(url.startsWith(`https://api.trello.com/1/cards/${card.id}/customField/offer_items_json/item`));
+      projected = JSON.parse(String(init?.body)).value.text;
+      return new Response("{}", { status: 200 });
+    }
+    assert.equal(method, "GET");
     if (url.startsWith(`https://api.trello.com/1/cards/${card.id}`)) {
       return new Response(JSON.stringify({ ...card, customFieldItems: Object.entries(card.customFields).map(([key, text]) => ({ idCustomField: key, value: { text } })), actions: [] }));
     }
@@ -1415,11 +1517,17 @@ test("mixed-product release uses existing offer flow without writing ladders or 
     return new Response(JSON.stringify(Object.keys(card.customFields).map((key) => ({ id: key, name: key, type: "text" }))));
   }) as typeof fetch;
   try {
-    const result = await ensureManualReleaseSizeLadder({ trelloCard: card.id, persist: true, projectToTrello: true });
-    assert.equal(result.decision, "skipped");
-    assert.equal(result.offerItemsProjected, false);
-    assert.equal(result.optionCount, 0);
-    assert.equal(calls.length, 2);
+    const result = await ensureManualReleaseSizeLadder({ trelloCard: card.id, persist: false, projectToTrello: true });
+    assert.equal(result.decision, "ready");
+    assert.equal(result.offerItemsProjected, true);
+    assert.equal(result.optionCount, 18);
+    assert.equal(validateOfferItemsJsonProjection(projected).length, 18);
+    assert.deepEqual(calls, ["GET", "GET", "PUT"]);
+    const repeated = await buildQuoteReadySizeLadderPreflightFromTrelloCard({
+      ...card, customFields: { ...card.customFields, offer_items_json: projected },
+    }, { projectToTrello: false, persist: false });
+    assert.equal(classifyManualReleaseSizeLadderPreflight(repeated).decision, "ready");
+    assert.equal(repeated.offerItemsJson, projected);
   } finally {
     globalThis.fetch = originalFetch;
     if (previousKey === undefined) delete process.env.TRELLO_API_KEY; else process.env.TRELLO_API_KEY = previousKey;

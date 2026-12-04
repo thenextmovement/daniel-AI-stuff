@@ -1703,6 +1703,70 @@ function distributeAnchorGroups<T extends { fieldIndex: number }>(anchors: T[], 
   return groups;
 }
 
+function mixedLegacyBaseItems(fields: CustomFieldMap, productStructures: QuoteReadyOfferStructure[] | null) {
+  if (!productStructures || readCustomFieldValue(fields, ["offer_items_json"])) return null;
+  const discount = readCustomFieldValue(fields, ["discount_percent", "offer_discount_percent"]);
+  const configuredDiscount = Number(discount?.replace("%", "").replace(",", "."));
+  const validDiscount = Number.isFinite(configuredDiscount) && configuredDiscount > 0 && configuredDiscount < 100;
+  const discountPercent = validDiscount ? configuredDiscount : 20;
+  const items = productStructures.map((structure, index) => {
+    const fieldIndex = index + 1;
+    const size = readCustomFieldValue(fields, indexedFieldNames(fieldIndex, "size"));
+    const price = readCustomFieldValue(fields, indexedFieldNames(fieldIndex, "total"));
+    const color = indexedDesignFieldValue(fields, fieldIndex, "color");
+    const backboard = indexedDesignFieldValue(fields, fieldIndex, "backboard");
+    const usage = indexedDesignFieldValue(fields, fieldIndex, "usage");
+    const name = readCustomFieldValue(fields, ["design", "title", "item_title", "position"].map(
+      (label) => `${label}_${fieldIndex}`,
+    ));
+    const unitPriceNet = parseMoneyNumber(price);
+    // Quantity tiers and individually specified price strings keep their
+    // existing import path. They aren't plain size/price anchors.
+    if (!size || !price || !/^\d+(?:[.,]\d+)?$/.test(price) || !unitPriceNet
+      || /\b(?:stück|stueck|pcs|menge|qty|pieces)\b/i.test(backboard || "")) return null;
+    return {
+      structure,
+      item: {
+        title: `Design ${fieldIndex}${name ? ` · ${name}` : ""}`,
+        description: [
+          `Größe: ${size}`,
+          color ? `Leuchtfarbe: ${color}` : null,
+          backboard ? `Rückplatte: ${backboard}` : null,
+        ].filter(Boolean).join("\n"),
+        usage,
+        unitPriceNet,
+        discountPercent,
+        ...(validDiscount && configuredDiscount === 20 ? { discountLabel: "20% Sonderrabatt" } : {}),
+        quantityEditable: true,
+      },
+    };
+  });
+  return items.every((entry) => entry !== null) ? items : null;
+}
+
+function publicOfferItemsForLegacyMixedPreflight(
+  baseItems: NonNullable<ReturnType<typeof mixedLegacyBaseItems>>,
+  designs: QuoteReadySizeLadderPreflightDesign[],
+) {
+  const projection = baseItems.flatMap((entry, index) => {
+    if (!entry) return [];
+    const { structure, item } = entry;
+    const ladder = designs.find((design) => design.designIndex === index + 1)?.sizeLadder;
+    if (structure.productType !== "neon" || !ladder) return [item];
+    return ladder.options.filter((option) => option.reviewStatus !== "blocked").map((option) => {
+      if (option.isDefault) return item;
+      const { unitPriceNet: _supplierPrice, ...specification } = item;
+      return {
+        ...specification,
+        description: item.description.replace(/^Größe:[^\n]+/im, `Größe: ${option.sizeLabel}`),
+        customerUnitPriceNet: option.customerUnitPriceNet,
+        selectedByDefault: false,
+      };
+    });
+  });
+  return stringifyCompactOfferItemsForTrello(projection);
+}
+
 function publicOfferItemsForQuoteReadyPreflight(card: TrelloCardData, result: QuoteReadySizeLadderPreflightResult) {
   const items: Array<Record<string, unknown>> = [];
   const useHighDensityProjection = result.expectedDesignCount >= 5;
@@ -1903,6 +1967,16 @@ async function projectQuoteReadySizeLadderToTrello(card: TrelloCardData, result:
       createdField,
     };
   }
+  if (typeof field.value === "string" && field.value && result.designs.length < result.expectedDesignCount) {
+    const current = await getTrelloCard(card.id);
+    const currentField = current.editableFields?.find((entry) => entry.id === field.id);
+    if (currentField?.value === value) {
+      return { written: true, skipped: true, fieldName: field.name, optionCount: JSON.parse(value).length, createdField };
+    }
+    if (currentField?.value !== field.value || hasNoSizeLadderLabel(current.labels)) {
+      throw new QuoteValidationError("Das Trello-Angebot wurde während der Größenberechnung geändert.", ["offer_items_json_changed"], 409);
+    }
+  }
   await updateTrelloCustomField({
     cardId: card.id,
     fieldId: field.id,
@@ -2001,6 +2075,170 @@ export function bindSourceDimensionsToAnchors(
   }));
 }
 
+// A manually numbered offer can mix Neon, 3D and special shapes on one card.
+// Use the explicit groups and exact supplier anchors instead of inferring the
+// product type for the entire card from its title or its first Product field.
+async function buildExplicitMixedNeonLadders(
+  card: TrelloCardData,
+  input: Omit<QuoteReadySizeLadderPreflightInput, "trelloCard">,
+  trelloCardUrl: string | null,
+): Promise<QuoteReadySizeLadderPreflightResult | null> {
+  const fields = card.customFields || {};
+  const rawItems = readCustomFieldValue(fields, ["offer_items_json"]);
+  if (!rawItems || !/\bDesign +#?\d+\b/i.test(rawItems)) return null;
+  const parsed: unknown = JSON.parse(rawItems);
+  if (!Array.isArray(parsed) || parsed.some((row) => !row || typeof row !== "object")) return null;
+  const items = parsed as Array<Record<string, unknown>>;
+  const groups = new Map<number, typeof items>();
+  for (const item of items) {
+    if (/zusatz|versand/i.test(String(item.section || ""))) continue;
+    const index = Number(String(item.title).match(/\bDesign +#?(\d+)\b/i)?.[1]);
+    if (!Number.isSafeInteger(index) || index < 1) return null;
+    const variants = groups.get(index) || [];
+    variants.push(item);
+    groups.set(index, variants);
+  }
+
+  const indexedProducts = mixedQuoteReadyProductStructures(fields);
+  const neonGroups = [...groups].filter(([index, variants]) => variants.every((item) => {
+    const source = `${item.title}\n${item.description || ""}`;
+    const type = detectQuoteReadyProductType(source) || indexedProducts?.[index - 1]?.productType;
+    return !/\bneon[ -]+halo\b|^Größe:\s*[Ø⌀]/im.test(source) && type === "neon";
+  }));
+  if (!neonGroups.length || neonGroups.length === groups.size) return null;
+  validateOfferItemsJsonProjection(rawItems);
+
+  const sources = listQuoteReadySourceMockups(card);
+  const warnings: string[] = [];
+  const issues: string[] = [];
+  const anchors = extractIndexedTrelloAnchors(fields, warnings);
+  const designs: QuoteReadySizeLadderPreflightDesign[] = [];
+  const additionsByGroup = new Map<typeof items[number], typeof items>();
+  const claimedAnchors = new Set<number>();
+  const customerFactor = getFactorOverride(fields) ?? input.customerFactor;
+  for (const [designIndex, variants] of neonGroups) {
+    const designId = `design_${designIndex}`;
+    const description = String(variants[0]!.description || "");
+    const sizeLine = /^Größe:\s*([^\n]+)/im;
+    const sizes = variants.map((item) => parseSizeText(String(item.description || "").match(sizeLine)?.[1]));
+    const hasSupplierPrices = variants.some((item) => item.unitPriceNet !== undefined);
+    const matchesBySize = variants.map((item, index) => {
+      const size = sizes[index];
+      if (!size || (hasSupplierPrices && item.unitPriceNet === undefined)) return [];
+      return anchors.filter((anchor) => (!indexedProducts || anchors.length !== 2 || anchor.fieldIndex === designIndex)
+        && Math.abs(anchor.widthCm - size.widthCm) < 0.01
+        && Math.abs(anchor.heightCm - size.heightCm) < 0.01
+        && (item.unitPriceNet === undefined
+          || Math.abs(anchor.productionPrice + anchor.shippingPrice - Number(item.unitPriceNet)) < 0.01));
+    });
+    const groupAnchors = matchesBySize.flat();
+    const sameConfiguration = variants.every((item) => item.title === variants[0]!.title
+      && (item.inheritDesignDescription === true
+        || String(item.description || "").replace(sizeLine, "").trim() === description.replace(sizeLine, "").trim()));
+    if (sizes.some((size) => !size) || !sameConfiguration || !groupAnchors.length
+      || matchesBySize.some((matches, index) => matches.length > 1
+        || (!matches.length && variants[index]!.unitPriceNet !== undefined))
+      || new Set(groupAnchors).size !== groupAnchors.length
+      || groupAnchors.some((anchor) => claimedAnchors.has(anchor.fieldIndex))) {
+      issues.push(`${designId}:explicit_neon_supplier_anchors_ambiguous`);
+      continue;
+    }
+    groupAnchors.forEach((anchor) => claimedAnchors.add(anchor.fieldIndex));
+    const productModel = productModelForQuoteReadyStructure({ productType: "neon", sourceMockupsPerDesign: 1 }, description);
+    const sizeLadder = await generateOfferSizeLadder({
+      ...input,
+      trelloCardId: card.id,
+      trelloCardUrl,
+      designId,
+      productModel: productModel === "unknown" ? "neonflex" : productModel,
+      customerFactor,
+      anchors: normalizeExtractedAnchorRoles(groupAnchors),
+      persist: input.persist === true,
+    });
+    const sourceMockupName = sources.length === groups.size ? sources[designIndex - 1]?.name || "" : "";
+    designs.push({
+      designId, designIndex, sourceMockupName, sourceMockupNames: sourceMockupName ? [sourceMockupName] : [],
+      anchorFieldIndexes: groupAnchors.map((anchor) => anchor.fieldIndex),
+      anchorCount: groupAnchors.length,
+      productModel: sizeLadder.productModel,
+      sizeLadder,
+    });
+    warnings.push(...sizeLadder.warnings.map((warning) => `${designId}:${warning}`));
+    issues.push(...sizeLadder.issues.map((issue) => `${designId}:${issue}`));
+    const { section, title, quantity, selectable, quantityEditable, minQuantity, maxQuantity, discountPercent } = variants[0]!;
+    const added = sizeLadder.options.filter((option) => option.reviewStatus !== "blocked"
+      && !sizes.some((size) => size && Math.abs(Math.max(size.widthCm, size.heightCm) - option.longSideCm) < 0.01))
+      .map((option) => ({
+        section, title, quantity, selectable, quantityEditable, minQuantity, maxQuantity, discountPercent,
+        description: description.replace(sizeLine, `Größe: ${option.sizeLabel}`),
+        customerUnitPriceNet: option.customerUnitPriceNet,
+        selectedByDefault: false,
+      }));
+    if (added.length) additionsByGroup.set(variants[0]!, added);
+  }
+
+  // Explicit image slots can refer to an absolute row index. Their existing
+  // rows keep those indexes; automatic image links use the numbered designs.
+  const hasCustomImages = readCustomFieldValue(fields, ["offer_images_json", "ai_mockups_json", "ki_mockups_json", "mockups_json"]);
+  const replacements = new Map<typeof items[number], typeof items>();
+  if (!hasCustomImages) {
+    for (const [, variants] of neonGroups) {
+      const first = variants[0]!;
+      const additions = additionsByGroup.get(first);
+      if (!additions) continue;
+      const longSide = (item: typeof first) => {
+        const size = parseSizeText(String(item.description || "").match(/^Größe:\s*([^\n]+)/im)?.[1]);
+        return size ? Math.max(size.widthCm, size.heightCm) : Infinity;
+      };
+      replacements.set(first, [...variants, ...additions].sort((a, b) => longSide(a) - longSide(b)));
+      for (const variant of variants.slice(1)) replacements.set(variant, []);
+    }
+  }
+  const expanded = hasCustomImages ? [...items, ...[...additionsByGroup.values()].flat()]
+    : items.flatMap((item) => replacements.get(item) ?? [item]);
+  const status = quoteReadyPreflightStatus({ issues, warnings, designs });
+  let offerItemsJson = status === "blocked" ? null : expanded.length === items.length
+    ? rawItems : stringifyCompactOfferItemsForTrello(expanded);
+  if (offerItemsJson && offerItemsJson.length > TRELLO_CUSTOM_FIELD_TEXT_MAX_CHARS) {
+    // Keep the full specification on the priced anchors and let the Offers
+    // importer copy it to the generated sizes of the same numbered design.
+    const originalItems = new Set(items);
+    offerItemsJson = stringifyCompactOfferItemsForTrello(expanded.map((item) => {
+      if (originalItems.has(item) || !String(item.description).includes("\n")) return item;
+      return {
+        ...item,
+        description: String(item.description).match(/^Größe:[^\n]+/im)?.[0],
+        inheritDesignDescription: true,
+      };
+    }));
+  }
+  if (offerItemsJson) {
+    validateOfferItemsJsonProjection(offerItemsJson);
+    assertTrelloCustomFieldTextFits(offerItemsJson);
+  }
+  const result: QuoteReadySizeLadderPreflightResult = {
+    status,
+    trelloCardId: card.id,
+    trelloCardUrl,
+    trelloCardName: trimNullable(card.name),
+    structureProductType: "neon",
+    sourceMockupsPerDesign: 1,
+    sourceMockupCount: sources.length,
+    expectedDesignCount: groups.size,
+    anchorCount: claimedAnchors.size,
+    anchorsPerDesign: null,
+    issues,
+    warnings,
+    designs,
+    offerItemsJson,
+    trelloComment: "",
+    trelloProjection: null,
+    commentProjection: null,
+  };
+  result.trelloComment = formatQuoteReadySizeLadderPreflightComment(result);
+  return result;
+}
+
 export async function buildQuoteReadySizeLadderPreflightFromTrelloCard(
   card: TrelloCardData,
   input: Omit<QuoteReadySizeLadderPreflightInput, "trelloCard"> & { trelloCard?: string | null } = {},
@@ -2055,6 +2293,9 @@ export async function buildQuoteReadySizeLadderPreflightFromTrelloCard(
       persist: input.persist === true,
     });
   }
+
+  const explicitMixedLadders = await buildExplicitMixedNeonLadders(resolvedCard, input, trelloCardUrl);
+  if (explicitMixedLadders) return finishQuoteReadySizeLadderPreflight(resolvedCard, input, explicitMixedLadders);
 
   const sourceMockups = listQuoteReadySourceMockups(resolvedCard);
   const productStructures = mixedQuoteReadyProductStructures(resolvedCard.customFields || {});
@@ -2183,6 +2424,7 @@ export async function buildQuoteReadySizeLadderPreflightFromTrelloCard(
     }
   }
 
+  const mixedBaseItems = mixedLegacyBaseItems(resolvedCard.customFields || {}, productStructures);
   for (let index = 0; index < anchorGroups.length; index += 1) {
     const group = anchorGroups[index] || [];
     const sourceMockupGroup = sourceMockupGroups[index] || [];
@@ -2237,7 +2479,7 @@ export async function buildQuoteReadySizeLadderPreflightFromTrelloCard(
         : input.maxLongSideCm,
       customerFactor,
       createdBy: input.createdBy,
-      persist: input.persist === true,
+      persist: input.persist === true && (!mixedBaseItems || designStructure.productType === "neon"),
       anchors,
     });
     designs.push({
@@ -2252,7 +2494,10 @@ export async function buildQuoteReadySizeLadderPreflightFromTrelloCard(
     });
   }
 
-  for (const design of designs) {
+  const ladderDesigns = mixedBaseItems
+    ? designs.filter((design) => productStructures?.[design.designIndex - 1]?.productType === "neon")
+    : designs;
+  for (const design of ladderDesigns) {
     for (const warning of design.sizeLadder.warnings) {
       const scoped = `${design.designId}:${warning}`;
       if (!warnings.includes(scoped)) warnings.push(scoped);
@@ -2263,7 +2508,7 @@ export async function buildQuoteReadySizeLadderPreflightFromTrelloCard(
     }
   }
 
-  const status = quoteReadyPreflightStatus({ issues, warnings, designs });
+  const status = quoteReadyPreflightStatus({ issues, warnings, designs: ladderDesigns });
   const result: QuoteReadySizeLadderPreflightResult = {
     status,
     skipReason: null,
@@ -2289,22 +2534,32 @@ export async function buildQuoteReadySizeLadderPreflightFromTrelloCard(
   };
 
   if (designs.length && status !== "blocked") {
-    result.offerItemsJson = publicOfferItemsForQuoteReadyPreflight(resolvedCard, result);
+    result.offerItemsJson = mixedBaseItems
+      ? publicOfferItemsForLegacyMixedPreflight(mixedBaseItems, ladderDesigns)
+      : publicOfferItemsForQuoteReadyPreflight(resolvedCard, result);
   }
   result.trelloComment = formatQuoteReadySizeLadderPreflightComment(result);
 
-  if (structure.productType === "ultra_thin" && status === "blocked") {
+  return finishQuoteReadySizeLadderPreflight(resolvedCard, input, result);
+}
+
+async function finishQuoteReadySizeLadderPreflight(
+  card: TrelloCardData,
+  input: Omit<QuoteReadySizeLadderPreflightInput, "trelloCard">,
+  result: QuoteReadySizeLadderPreflightResult,
+) {
+  if (result.structureProductType === "ultra_thin" && result.status === "blocked") {
     result.trelloProjection = await retireOwnedUltraThinSizeLadderState({
       card,
-      trelloCardIds: [canonicalTrelloCardId],
+      trelloCardIds: [result.trelloCardId],
       projectToTrello: input.projectToTrello !== false,
       persist: input.persist === true,
     });
   }
 
-  if (input.projectToTrello !== false && result.offerItemsJson && status !== "blocked") {
+  if (input.projectToTrello !== false && result.offerItemsJson && result.status !== "blocked") {
     try {
-      result.trelloProjection = await projectQuoteReadySizeLadderToTrello(resolvedCard, result);
+      result.trelloProjection = await projectQuoteReadySizeLadderToTrello(card, result);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Trello offer_items_json Projektion fehlgeschlagen.";
       result.trelloProjection = {
@@ -2320,12 +2575,12 @@ export async function buildQuoteReadySizeLadderPreflightFromTrelloCard(
   }
 
   if (input.commentToTrello === true) {
-    const existingComment = (resolvedCard.actions || []).some((action) => String(action.data?.text || "").includes(QUOTE_READY_SIZE_LADDER_COMMENT_MARKER));
+    const existingComment = (card.actions || []).some((action) => String(action.data?.text || "").includes(QUOTE_READY_SIZE_LADDER_COMMENT_MARKER));
     if (existingComment) {
       result.commentProjection = { written: false, skipped: true };
     } else {
       try {
-        const comment = await addTrelloCardComment({ cardId: canonicalTrelloCardId, text: result.trelloComment });
+        const comment = await addTrelloCardComment({ cardId: result.trelloCardId, text: result.trelloComment });
         result.commentProjection = { written: Boolean(comment?.id), id: comment?.id };
       } catch (error) {
         const message = error instanceof Error ? error.message : "Trello Kommentar fehlgeschlagen.";
@@ -2361,7 +2616,10 @@ export function classifyManualReleaseSizeLadderPreflight(
     };
   }
   if (preflight.sourceMockupCountsByDesign) {
-    const technicalIssues = preflight.issues.filter((issue) => !/^design_\d+:/.test(issue));
+    const technicalIssues = preflight.issues.filter((issue) => {
+      const match = issue.match(/^design_(\d+):/);
+      return !match || preflight.sourceMockupCountsByDesign?.[Number(match[1]) - 1] === 1;
+    });
     if (technicalIssues.length) {
       return {
         decision: "blocked",
@@ -2372,7 +2630,8 @@ export function classifyManualReleaseSizeLadderPreflight(
       };
     }
   }
-  if (preflight.structureProductType !== "neon" && preflight.structureProductType !== "ultra_thin") {
+  const mixedNeonProjection = Boolean(preflight.sourceMockupCountsByDesign && preflight.offerItemsJson);
+  if (!mixedNeonProjection && preflight.structureProductType !== "neon" && preflight.structureProductType !== "ultra_thin") {
     return {
       decision: "skipped",
       reason: "special_product_uses_existing_offer_flow",
@@ -2384,7 +2643,7 @@ export function classifyManualReleaseSizeLadderPreflight(
   const supportedModels: OfferSizeLadderProductModel[] = preflight.structureProductType === "ultra_thin"
     ? ["acryl_light_box"]
     : ["neonflex", "uv_print", "outdoor"];
-  if (productModels.some((model) => !supportedModels.includes(model))) {
+  if (!mixedNeonProjection && productModels.some((model) => !supportedModels.includes(model))) {
     if (productModels.includes("unknown")) {
       return {
         decision: "blocked",
@@ -2477,6 +2736,7 @@ export async function ensureManualReleaseSizeLadder(
 
   if (classification.decision === "ready" && input.persist !== false) {
     for (const design of quoteReadySizeLadder.designs) {
+      if (design.sizeLadder.status === "blocked") continue;
       design.sizeLadder.persisted = await persistOfferSizeLadder({
         trelloCardId: canonicalTrelloCardId,
         trelloCardUrl: quoteReadySizeLadder.trelloCardUrl,
