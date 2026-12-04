@@ -1161,7 +1161,8 @@
 .leadConfirm {width:min(440px,90vw);box-sizing:border-box;max-height:85dvh;overflow:auto;}
 .leadConfirm .leadActions button {flex:1 0 110px;min-height:42px;}
 
-.contactTabs { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 42px; }
+.contactTabs { grid-template-columns:auto minmax(0,1fr) 34px; }
+.contactTabs button { font-size:12px; padding-inline:4px; white-space:nowrap; }
 
 /* Compact content cards within the existing layout. */
 .detailgrid[data-compact-panels="true"] { gap:12px; padding:16px; align-items:start; }
@@ -1230,7 +1231,7 @@
 .leadMenuOptions button { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
 .inquiryTab { display:flex; align-items:center; min-width:0; gap:4px; }
-.inquiryTab > button { flex:1; min-width:0; }
+.inquiryTab > button { flex:1; min-width:max-content; padding-inline:4px; }
 .inquiryTab .overdueToggle { padding:5px; }
 
 @media (min-width:1200px) and (max-width:1600px) {
