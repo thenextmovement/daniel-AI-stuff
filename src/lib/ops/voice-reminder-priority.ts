@@ -7,9 +7,21 @@ export function classifyReminder(input:BuyerInput):ReminderBuyer{
  const emailType=email==='Privat'?'Private E-Mail':email==='B2B'?'Firmen-Domain':null;
  const confirmed=isConfirmedCustomerSegmentAuthority({segment:input.segment,status:input.segmentStatus,source:input.segmentSource,taxonomyVersion:input.taxonomyVersion});
  const option=confirmed?getKnownCustomerSegmentOption(input.segment):null;
- if(option)return {category:option.segment==='NT-8'?'Privat':'B2B',label:option.cx8Label||option.legacyLabel,emailType,confirmed:true,highPotential:['NT-1','NT-4','NT-5','NT-6'].includes(option.segment)};
+ if(option)return {category:option.segment==='NT-8'?'Privat':'B2B',label:option.segment==='NT-8'?null:option.cx8Label||option.legacyLabel,emailType,confirmed:true,highPotential:['NT-1','NT-4','NT-5','NT-6'].includes(option.segment)};
  // Company hints are visibly uncertain; neither product text nor the email domain proves buyer role.
  const company=input.company?.trim()||'';
- const business=/\b(gmbh|ohg|kg|ag|ug|restaurant|gastronomie|hotel|café|cafe|agentur|werbetechnik|messebau|ladenbau|architekt|immobilien)\b/i.test(company);
- return {category:business?'B2B':null,label:business?'Geschäftskunde (Hinweis)':null,emailType,confirmed:false,highPotential:false};
+ const industry=[
+  [/\b(messebau(?:er)?|messe-?bau)\b/i,'Messebauer'],
+  [/\b(ladenbau(?:er)?|laden-?bau)\b/i,'Ladenbauer'],
+  [/\b(?:arztpraxis|zahnarzt(?:praxis)?)\b/i,'Arztpraxis'],
+  [/\b(?:restaurant|gastronomie|café|cafe|bistro|pizzeria)\b/i,'Gastronomie'],
+  [/\bhotel\b/i,'Hotel'],
+  [/\bwerbetechnik\b/i,'Werbetechnik'],
+  [/\b(?:werbeagentur|agentur)\b/i,'Agentur'],
+  [/\b(?:architekt(?:en)?|architektur|innenarchitektur)\b/i,'Architektur'],
+  [/\bimmobilien\b/i,'Immobilien'],
+ ] as const;
+ const label=industry.find(([pattern])=>pattern.test(company))?.[1]??null;
+ const business=!!label||/\b(gmbh|ohg|kg|ag|ug|restaurant|gastronomie|hotel|café|cafe|agentur|werbetechnik|messebau|ladenbau|architekt|immobilien)\b/i.test(company);
+ return {category:business?'B2B':null,label,emailType,confirmed:false,highPotential:false};
 }
