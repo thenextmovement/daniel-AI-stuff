@@ -20,11 +20,13 @@ test("feed binds exact request, sorts globally and excludes closed, blocked and 
  const calls:string[]=[];
  try{
   process.env.SUPABASE_URL="https://db.invalid";process.env.SUPABASE_SERVICE_ROLE_KEY="synthetic";process.env.NEONTRIP_OFFERS_BASE_URL="https://offers.invalid";process.env.NEONTRIP_OFFERS_INTERNAL_API_KEY="synthetic";
-  globalThis.fetch=async(input,init)=>{const url=new URL(String(input));calls.push(url.pathname);assert.equal(init?.method||"GET","GET");return Response.json(url.hostname==="offers.invalid"?{results:[],nextCursor:null}:rows);};
+  globalThis.fetch=async(input,init)=>{const url=new URL(String(input));calls.push(url.pathname);assert.equal(init?.method||"GET","GET");return Response.json(url.hostname==="offers.invalid"?{results:[],nextCursor:null}:url.pathname==="/rest/v1/voice_hot_lead_candidates"?rows:[]);};
   const data=await listVoiceHotLeads("today","amount",0,new Date("2026-11-22T12:00:00Z"));
   assert.deepEqual(data.results.map(x=>x.id),["expensive","called","eligible","old-due"]);
   assert.equal(data.results[0].phone,"+4930123456");
-  assert.ok(calls.every(p=>p==="/api/internal/offers/voice-leads"||p==="/rest/v1/voice_hot_lead_candidates"));
+  assert.ok(calls.every(p=>["/api/internal/offers/voice-leads","/rest/v1/voice_hot_lead_candidates","/rest/v1/request_segmentation_latest_classification","/rest/v1/master_requests","/rest/v1/customer_linked_shopify_orders"].includes(p)));
+  assert.equal(data.results[0].intelligence?.previousOrders,0);
+  assert.equal(data.results[0].intelligence?.researchStatus,"Noch keine Recherche verfügbar");
   globalThis.fetch=async()=>new Response("failure",{status:502});
   await assert.rejects(()=>listVoiceHotLeads("today","priority",0));
  }finally{globalThis.fetch=oldFetch;for(const key of Object.keys(process.env))if(!(key in env))delete process.env[key];Object.assign(process.env,env);}
