@@ -35,7 +35,7 @@ export function HotLeads({onSelect,busy,revision,finishedCall,mode="leads",onCha
  const [status,setStatus]=useState("all"),[age,setAge]=useState("all"),[sort,setSort]=useState("priority"),[refresh,setRefresh]=useState(0),[offset,setOffset]=useState(0);
  const [data,setData]=useState<{results:VoiceHotLead[];nextOffset:number|null;total:number}|null>(null);
  const [loading,setLoading]=useState(false),[error,setError]=useState("");
- const [ignored,setIgnored]=useState(false),[todayOffers,setTodayOffers]=useState(false),[savingId,setSavingId]=useState<string|null>(null);
+ const [ignored,setIgnored]=useState(false),[savingId,setSavingId]=useState<string|null>(null);
  useEffect(()=>{onLoadingChange?.(loading);return()=>onLoadingChange?.(false);},[loading,onLoadingChange]);
  const ignoreDialog=useRef<HTMLDialogElement>(null),[pendingIgnore,setPendingIgnore]=useState<VoiceHotLead|null>(null);
  const filterToolbar=useRef<HTMLDivElement>(null);
@@ -44,17 +44,18 @@ export function HotLeads({onSelect,busy,revision,finishedCall,mode="leads",onCha
   document.addEventListener("pointerdown",closeOutside);document.addEventListener("focusin",closeOutside);
   return()=>{document.removeEventListener("pointerdown",closeOutside);document.removeEventListener("focusin",closeOutside);};
  },[]);
+ const todayOffers=status.startsWith("offers_");
  const title=mode==="inquiries"?"Anfragen":"Hot-Leads";
  useEffect(()=>{const reload=()=>{if(!document.hidden)setRefresh(n=>n+1);};const timer=window.setInterval(reload,60000);window.addEventListener('focus',reload);document.addEventListener('visibilitychange',reload);return()=>{clearInterval(timer);window.removeEventListener('focus',reload);document.removeEventListener('visibilitychange',reload);};},[]);
  useEffect(()=>{
   const controller=new AbortController();setLoading(true);setError("");
-  void fetch("/api/ops/voice-copilot/hot-leads?"+new URLSearchParams({filter:mode==="inquiries"?(overdue?"inquiries_overdue":"inquiries"):(ignored?"ignored":todayOffers?"offers_today":"today"),status:mode==="inquiries"?"inquiry":(ignored||todayOffers?"all":status),sort:mode==="inquiries"?"newest":sort,age:mode==="inquiries"?"all":age,offset:String(offset)}),{cache:"no-store",signal:controller.signal})
+  void fetch("/api/ops/voice-copilot/hot-leads?"+new URLSearchParams({filter:mode==="inquiries"?(overdue?"inquiries_overdue":"inquiries"):(ignored?"ignored":todayOffers?status:"today"),status:mode==="inquiries"?"inquiry":(ignored||todayOffers?"all":status),sort:mode==="inquiries"?"newest":sort,age:mode==="inquiries"?"all":age,offset:String(offset)}),{cache:"no-store",signal:controller.signal})
    .then(r=>readPhoneCentralResponse<NonNullable<typeof data>>(r,"Hot-Leads konnten nicht vollständig geladen werden. Bitte erneut versuchen."))
    .then(result=>{if(!controller.signal.aborted)setData(result);})
    .catch(e=>{if(!controller.signal.aborted){setData(null);setError(e.message);}}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
   return ()=>controller.abort();
  },[status,sort,age,offset,refresh,revision,finishedCall,mode,overdue,todayOffers,ignored]);
- const statusOptions={all:"Alle",inquiry:"Anfrage",offer:"Angebot",reminder:"Reminder",offers_today:"Heute verschickte Angebote",ignored:"Ignorierte"};
+ const statusOptions={all:"Alle",inquiry:"Anfrage",offer:"Angebot",reminder:"Reminder",offers_today:"Heute verschickte Angebote",offers_3days:"Versendet: letzte 3 Tage",offers_7days:"Versendet: letzte 7 Tage",ignored:"Ignorierte"};
  const sortOptions={priority:"Score",overdue:"Fälligkeit",amount:"Betrag",sent:"Angebotsversand"};
  async function complete(lead:VoiceHotLead,status:'ignored'|'active'){
   if(savingId)return;setSavingId(lead.id);setError('');
@@ -66,7 +67,7 @@ export function HotLeads({onSelect,busy,revision,finishedCall,mode="leads",onCha
   <div ref={filterToolbar} className={styles.leadToolbar}>
    <details name="voice-lead-filter" className={styles.leadMenu} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}>
     <summary title={statusOptions[status as keyof typeof statusOptions]}><SlidersHorizontal size={14}/><span>{statusOptions[status as keyof typeof statusOptions]}</span><ChevronDown size={12}/></summary>
-    <div className={styles.leadMenuOptions} aria-label="Status filtern">{Object.entries(statusOptions).map(([value,label])=><button type="button" key={value} aria-pressed={status===value} onClick={e=>{setStatus(value);setIgnored(value==='ignored');setTodayOffers(value==='offers_today');if(value==='offers_today'){setSort('sent');setAge('all');}if(value==='ignored')setAge('all');setOffset(0);e.currentTarget.closest('details')?.removeAttribute('open');}}>{label}</button>)}</div>
+    <div className={styles.leadMenuOptions} aria-label="Status filtern">{Object.entries(statusOptions).map(([value,label])=><button type="button" key={value} aria-pressed={status===value} onClick={e=>{setStatus(value);setIgnored(value==='ignored');if(value.startsWith('offers_')){setSort('sent');setAge('all');}if(value==='ignored')setAge('all');setOffset(0);e.currentTarget.closest('details')?.removeAttribute('open');}}>{label}</button>)}</div>
    </details>
    <details name="voice-lead-filter" className={styles.leadMenu} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}>
     <summary title={sortOptions[sort as keyof typeof sortOptions]}><ArrowDownWideNarrow size={14}/><span>{sortOptions[sort as keyof typeof sortOptions]}</span><ChevronDown size={12}/></summary>
@@ -79,7 +80,8 @@ export function HotLeads({onSelect,busy,revision,finishedCall,mode="leads",onCha
 
   </div></>:null}
   {error?<p role="alert" className={styles.searchError}>{error}</p>:null}
-  <div className={styles.leadCount}><span role="status">{data?data.total+(mode==="inquiries"?" offene Anfragen":ignored?" ignorierte Einträge":" fällige Einträge"):""}</span></div>
+  <div className={styles.leadCount}><span role="status">{data?data.total+(mode==="inquiries"?" offene Anfragen":ignored?" ignorierte Einträge":todayOffers?" anzurufende Angebote":" fällige Einträge"):""}</span></div>
+  {todayOffers?<p className={styles.leadPlanningHint}>Nach letztem bestätigten Versand · Zeitraum einschließlich heute. Bereits erledigte, ignorierte und später vorgemerkte Anrufe sind ausgeblendet.</p>:null}
   {!loading&&data&&!data.results.length?<p>Keine offenen Einträge für diese Filter.</p>:null}
   <div className={styles.leadResults}>{data?.results.map(lead=><article key={lead.id} className={styles.leadCard}>
    <div className={styles.leadHeading}><button type="button" className={styles.leadName} disabled={busy} onClick={()=>onSelect(lead)}>{lead.company||lead.displayName||"Kontakt"}</button>{lead.segment?<small className={styles.leadBadge} title="Automatisch anhand der E-Mail-Domain">{lead.segment}</small>:null}</div>

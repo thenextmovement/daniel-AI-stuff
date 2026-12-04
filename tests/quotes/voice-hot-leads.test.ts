@@ -200,3 +200,35 @@ test("received callback uses atomic RPC, rejects closed leads and does not hide 
  error="hot_lead_callback_unavailable";await assert.rejects(()=>saveVoiceHotLead(input),/bereits erfasst/);
  }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
 });
+
+
+test('new offer supersedes an earlier inquiry dismissal but preserves offer dismissals and terminal gates',async()=>{
+ const oldFetch=globalThis.fetch,env={...process.env};
+ const base={request_id:'req',customer_id:'customer',trello_card_id:null,title:'Test',status:'new',deal_status:'open',name:'Test',additional_phones:[],list_status:'ignored',stage:1,handled_at:'2026-12-02T09:00:00Z',revision:4,blocked:false,callback_at:null,created_at:'2026-12-01T10:00:00Z',offer_ids:['sent']};
+ const rows=[{...base,id:'new-offer'},{...base,id:'offer-ignored',stage:2},{...base,id:'ignored-after-send',handled_at:'2026-12-03T12:00:00Z'},{...base,id:'no-contact',list_status:'no_followup'},{...base,id:'closed',status:'closed'},{...base,id:'blocked',blocked:true},{...base,id:'reached',list_status:'reached',stage:2},{...base,id:'missing-time',handled_at:null}];
+ const offer={id:'sent',trelloCardId:null,offerNumber:'TEST',status:'SENT',totalGross:100,currency:'EUR',createdAt:'2026-12-02T10:00:00Z',sentAt:'2026-12-03T10:00:00Z',viewedAt:null,closed:false};
+ try{
+ Object.assign(process.env,{SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic',NEONTRIP_OFFERS_BASE_URL:'https://offers.invalid',NEONTRIP_OFFERS_INTERNAL_API_KEY:'synthetic'});
+ globalThis.fetch=async input=>Response.json(new URL(String(input)).hostname==='offers.invalid'?{results:[offer],nextCursor:null}:rows);
+ const result=await listVoiceHotLeads('today','sent',0,new Date('2026-12-04T12:00:00Z'));
+ assert.deepEqual(result.results.map(x=>x.id),['new-offer']);
+ assert.equal(result.results[0].listStatus,'active');assert.equal(result.results[0].stage,2);assert.equal(result.results[0].revision,4);
+ const ignored=await listVoiceHotLeads('ignored','sent',0,new Date('2026-12-04T12:00:00Z'));
+ assert.ok(!ignored.results.some(x=>x.id==='new-offer'));
+ }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
+});
+test('recent sent filters use latest confirmed resend and inclusive Berlin calendar days',async()=>{
+ const oldFetch=globalThis.fetch,env={...process.env};
+ const times=['2026-12-04T09:00:00Z','2026-12-01T23:00:00Z','2026-12-01T22:59:59Z','2026-11-28T23:00:00Z'];
+ const rows=times.map((_,i)=>({id:'r'+i,request_id:'req'+i,customer_id:'customer',trello_card_id:null,title:'Test',status:'new',deal_status:'open',name:'Test',additional_phones:[],list_status:null,revision:0,blocked:false,callback_at:null,created_at:'2026-11-20T10:00:00Z',offer_ids:['o'+i]}));
+ const offers=times.map((t,i)=>({id:'o'+i,trelloCardId:null,offerNumber:'TEST',status:'SENT',totalGross:100,currency:'EUR',createdAt:'2026-11-20T10:00:00Z',sentAt:'2026-11-21T10:00:00Z',latestSentAt:t,viewedAt:null,closed:false}));
+ try{
+ Object.assign(process.env,{SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic',NEONTRIP_OFFERS_BASE_URL:'https://offers.invalid',NEONTRIP_OFFERS_INTERNAL_API_KEY:'synthetic'});
+ globalThis.fetch=async input=>Response.json(new URL(String(input)).hostname==='offers.invalid'?{results:offers,nextCursor:null}:rows);
+ const now=new Date('2026-12-04T12:00:00Z');
+ assert.deepEqual((await listVoiceHotLeads('offers_today','sent',0,now)).results.map(x=>x.id),['r0']);
+ assert.deepEqual((await listVoiceHotLeads('offers_3days','sent',0,now)).results.map(x=>x.id),['r0','r1']);
+ assert.deepEqual((await listVoiceHotLeads('offers_7days','sent',0,now)).results.map(x=>x.id),['r0','r1','r2','r3']);
+ assert.equal((await listVoiceHotLeads('offers_today','sent',0,now)).results[0].firstSentAt,'2026-11-21T10:00:00Z');
+ }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
+});

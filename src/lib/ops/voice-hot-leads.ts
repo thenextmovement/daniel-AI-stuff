@@ -27,7 +27,7 @@ async function offers(filter:{since:string}|{cardIds:string}|{ids:string}){
   const response=await fetch(base+"/api/internal/offers/voice-leads?"+query,{cache:"no-store",headers:{Authorization:"Bearer "+key},signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw Error("Offers feed unavailable");
   const data=await response.json() as {results:Offer[];nextCursor:string|null};
-  if(!Array.isArray(data.results)||data.results.some(x=>! /^[a-zA-Z0-9_-]{1,100}$/.test(x.id)|| (x.trelloCardId!==null&&!/^[a-f0-9]{24}(?::special:[0-9]{13})?$/.test(x.trelloCardId)) || !/^[A-Z]{3}$/.test(x.currency)||!Number.isFinite(x.totalGross)||!Number.isFinite(Date.parse(x.createdAt))||(x.sentAt!==null&&!Number.isFinite(Date.parse(x.sentAt)))||(x.priority!=null&&(!Number.isFinite(x.priority.score)||x.priority.score<0||x.priority.score>100||typeof x.priority.level!=="string"||typeof x.priority.label!=="string"))))throw Error("Invalid offers feed");
+  if(!Array.isArray(data.results)||data.results.some(x=>! /^[a-zA-Z0-9_-]{1,100}$/.test(x.id)|| (x.trelloCardId!==null&&!/^[a-f0-9]{24}(?::special:[0-9]{13})?$/.test(x.trelloCardId)) || !/^[A-Z]{3}$/.test(x.currency)||!Number.isFinite(x.totalGross)||!Number.isFinite(Date.parse(x.createdAt))||(x.sentAt!==null&&!Number.isFinite(Date.parse(x.sentAt)))||(x.latestSentAt!=null&&!Number.isFinite(Date.parse(x.latestSentAt)))||(x.priority!=null&&(!Number.isFinite(x.priority.score)||x.priority.score<0||x.priority.score>100||typeof x.priority.level!=="string"||typeof x.priority.label!=="string"))))throw Error("Invalid offers feed");
   all.push(...data.results);if(!data.nextCursor)return all;
   if(data.nextCursor===cursor)throw Error("Invalid offer cursor");cursor=data.nextCursor;
  }
@@ -47,20 +47,25 @@ function rowOffer(row:Candidate,all:Offer[]){
  const chosen=matching.sort((a,b)=>Number(b.closed)-Number(a.closed)||Date.parse(b.createdAt)-Date.parse(a.createdAt))[0];
  if(!chosen)return undefined;
  const firstSent=matching.flatMap(o=>o.sentAt?[o.sentAt]:[]).sort((a,b)=>Date.parse(a)-Date.parse(b))[0]??null;
- return {...chosen,sentAt:firstSent,latestSentAt:matching.flatMap(o=>o.sentAt?[o.sentAt]:[]).sort((a,b)=>Date.parse(b)-Date.parse(a))[0]??null};
+ return {...chosen,sentAt:firstSent,latestSentAt:matching.flatMap(o=>o.latestSentAt?[o.latestSentAt]:o.sentAt?[o.sentAt]:[]).sort((a,b)=>Date.parse(b)-Date.parse(a))[0]??null};
+}
+// Only an inquiry dismissal predating the first confirmed offer is superseded.
+// This is a read projection: keep the original audit, revision and terminal gates.
+function effectiveListStatus(row:Candidate,offer:Offer|undefined):Candidate['list_status']{
+ return row.list_status==='ignored'&&row.stage===1&&row.handled_at&&offer?.sentAt&&Date.parse(offer.sentAt)>Date.parse(row.handled_at)?'active':row.list_status;
 }
 function toLead(row:Candidate,offer:Offer|undefined,now=new Date()):VoiceHotLead{
  const queue=queueFor(row,offer,now);
  const sourceAt=[row.created_at,offer?.createdAt,offer?.sentAt].filter((x):x is string=>Boolean(x)).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
  const phones=[...new Set([row.phone,...(row.additional_phones||[])].filter((p):p is string=>Boolean(p)))];
  const reasons=[...(row.due_date?["Wiedervorlage"]:[]),...(offer?.viewedAt?["Angebot angesehen"]:offer?["Angebot erstellt"]:["Neue Anfrage"])];
- return {...queue,canReceiveCallback:row.can_receive_callback===true,firstSentAt:offer?.sentAt??null,latestSentAt:offer?.latestSentAt??offer?.sentAt??null,score:offer?.priority??null,listStatus:row.list_status,capturedAt:now.toISOString(),canSchedule:!row.blocked&&!offer?.closed&&!["won","lost","closed","duplicate_closed","internal_test","legacy_ghost"].includes(row.status)&&!["won","lost","closed"].includes(row.deal_status||""),id:row.id,customerId:row.customer_id,requestId:row.request_id,displayName:row.name,company:row.company||row.company_name,email:row.email,phone:phones[0]||null,phoneNumbers:phones,requestTitle:row.title,requestCreatedAt:row.created_at,amount:offer?.totalGross??(row.estimated_amount==null?null:Number(row.estimated_amount)),currency:offer?.currency||"EUR",segment:contactSegment(row.email),sourceAt,offerNumber:offer?.offerNumber||null,reasons,priority:(row.due_date?100:0)+(offer?.viewedAt?40:offer?25:10),revision:row.revision,dueDate:queue.dueDate};
+ return {...queue,canReceiveCallback:row.can_receive_callback===true,firstSentAt:offer?.sentAt??null,latestSentAt:offer?.latestSentAt??offer?.sentAt??null,score:offer?.priority??null,listStatus:effectiveListStatus(row,offer),capturedAt:now.toISOString(),canSchedule:!row.blocked&&!offer?.closed&&!["won","lost","closed","duplicate_closed","internal_test","legacy_ghost"].includes(row.status)&&!["won","lost","closed"].includes(row.deal_status||""),id:row.id,customerId:row.customer_id,requestId:row.request_id,displayName:row.name,company:row.company||row.company_name,email:row.email,phone:phones[0]||null,phoneNumbers:phones,requestTitle:row.title,requestCreatedAt:row.created_at,amount:offer?.totalGross??(row.estimated_amount==null?null:Number(row.estimated_amount)),currency:offer?.currency||"EUR",segment:contactSegment(row.email),sourceAt,offerNumber:offer?.offerNumber||null,reasons,priority:(row.due_date?100:0)+(offer?.viewedAt?40:offer?25:10),revision:row.revision,dueDate:queue.dueDate};
 }
 function queueFor(row:Candidate,offer:Offer|undefined,now:Date){
- return leadQueue(row.created_at,offer?.sentAt??null,{status:row.list_status,stage:row.stage??null,dueDate:row.due_date,dueAt:row.due_at??null,outcomes:row.outcomes??{},handledAt:row.handled_at},row.callback_at,now);
+ return leadQueue(row.created_at,offer?.sentAt??null,{status:effectiveListStatus(row,offer),stage:row.stage??null,dueDate:row.due_date,dueAt:row.due_at??null,outcomes:row.outcomes??{},handledAt:row.handled_at},row.callback_at,now);
 }
 export async function listVoiceHotLeads(filter:string,sort:string,offset:number,now=new Date(),status="all",score="all",age="all"){
- if(!["all","1","3","5","7","14","30","60","90"].includes(age)||!["today","recent","inquiries","inquiries_overdue","offers_today","ignored"].includes(filter)||!["priority","amount","newest","overdue","sent"].includes(sort)||!Number.isSafeInteger(offset)||offset<0||offset>10000||!["all","inquiry","offer","reminder"].includes(status)||!["all","very_hot","hot","warm_plus","warm","cold","low_intent","problem","paused","unknown"].includes(score))throw invalid("Ungültiger Listenfilter.");
+ if(!["all","1","3","5","7","14","30","60","90"].includes(age)||!["today","recent","inquiries","inquiries_overdue","offers_today","offers_3days","offers_7days","ignored"].includes(filter)||!["priority","amount","newest","overdue","sent"].includes(sort)||!Number.isSafeInteger(offset)||offset<0||offset>10000||!["all","inquiry","offer","reminder"].includes(status)||!["all","very_hot","hot","warm_plus","warm","cold","low_intent","problem","paused","unknown"].includes(score))throw invalid("Ungültiger Listenfilter.");
  const today=berlinDate(now);
  // Fixed rollout baseline: preserve the existing three-week workset, never age out its overdue items.
  const since="2026-11-02T00:00:00+01:00";
@@ -70,10 +75,11 @@ export async function listVoiceHotLeads(filter:string,sort:string,offset:number,
  for(let i=0;i<cards.length;i+=100)rows.push(...await candidates({trello_card_id:"in.("+cards.slice(i,i+100).join(",")+")"}));
  const ids=recentOffers.map(o=>o.id);
  for(let i=0;i<ids.length;i+=100)rows.push(...await candidates({offer_ids:"ov.{"+ids.slice(i,i+100).join(",")+"}"}));
- const unique=[...new Map(rows.map(r=>[r.id,r])).values()].filter(r=>!r.blocked&&(filter==="ignored"?r.list_status==="ignored":!["ignored","no_followup"].includes(r.list_status||""))&&!["won","lost","closed","duplicate_closed","internal_test","legacy_ghost"].includes(r.status));
+ const unique=[...new Map(rows.map(r=>[r.id,r])).values()].filter(r=>!r.blocked&&r.list_status!=="no_followup"&&!["won","lost","closed","duplicate_closed","internal_test","legacy_ghost"].includes(r.status));
  const allOffers=await offersForRows(unique);
  const results=unique.flatMap(row=>{
   const offer=rowOffer(row,allOffers),lead=toLead(row,offer,now);
+  if(filter==="ignored"?lead.listStatus!=="ignored":lead.listStatus==="ignored")return [];
   if(!lead.canSchedule||!row.request_id||(filter!=="ignored"&&!queueFor(row,offer,now).visible))return [];
   // Historical reached entries have no reliable stage: preserve dismissal without inventing outcomes.
   if(row.list_status==='reached'&&!row.stage&&row.source_at&&Date.parse(lead.sourceAt)<=Date.parse(row.source_at))return [];
@@ -81,7 +87,11 @@ export async function listVoiceHotLeads(filter:string,sort:string,offset:number,
    const created=berlinDate(new Date(row.created_at));
    if(lead.stage!==1||created>today||created<(filter==='inquiries'?today:shiftLeadDate(today,-3))||row.outcomes?.[1]||row.list_status==='not_reached'||row.last_confirmed_call)return [];
   }
-  if(filter==='offers_today'&&(!lead.latestSentAt||berlinDate(new Date(lead.latestSentAt))!==today))return [];
+  if(['offers_today','offers_3days','offers_7days'].includes(filter)){
+   const sentDay=lead.latestSentAt?berlinDate(new Date(lead.latestSentAt)):null;
+   const days=filter==='offers_today'?1:filter==='offers_3days'?3:7;
+   if(!sentDay||sentDay>today||sentDay<shiftLeadDate(today,1-days))return [];
+  }
   if(status!=="all"&&lead.stage!==({inquiry:1,offer:2,reminder:3} as Record<string,number>)[status])return [];
   if(score!=="all"&&(lead.score?.level??"unknown")!==score)return [];
   if(age!=="all"){

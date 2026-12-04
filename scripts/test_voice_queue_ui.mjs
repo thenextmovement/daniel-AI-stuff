@@ -38,6 +38,11 @@ for(const list of [inquiry,hot]){
 }
 fail=true;await inquiry.getByRole('button',{name:'Ignorieren',exact:true}).click();const failedConfirm=inquiry.getByRole('dialog',{name:'Vorgang ignorieren'});await failedConfirm.getByRole('button',{name:'Ja, ignorieren',exact:true}).click();await failedConfirm.getByRole('alert').waitFor();assert.equal(await failedConfirm.isVisible(),true);await failedConfirm.getByRole('button',{name:'Abbrechen',exact:true}).click();fail=false;
 await hot.locator('summary').first().click();await hot.getByRole('button',{name:'Heute verschickte Angebote',exact:true}).click();await page.waitForTimeout(100);assert.ok(queries.some(q=>new URLSearchParams(q).get('filter')==='offers_today'&&new URLSearchParams(q).get('sort')==='sent'));
+for(const [label,filter] of [['Versendet: letzte 3 Tage','offers_3days'],['Versendet: letzte 7 Tage','offers_7days'],['Alle','today']]){
+ await hot.locator('summary').first().click();
+ await Promise.all([page.waitForResponse(r=>new URL(r.url()).searchParams.get('filter')===filter),hot.getByRole('button',{name:label,exact:true}).click()]);
+ const q=new URLSearchParams(queries.at(-1));assert.equal(q.get('filter'),filter);assert.equal(q.get('status'),'all');assert.equal(q.get('age'),'all');
+}
 const planner=page.getByRole('region',{name:'Nächsten Anruf planen',exact:true});assert.equal(await planner.locator('details').getAttribute('open'),null);await planner.locator('summary').click();
 await planner.getByRole('button',{name:'Nicht erreicht',exact:true}).click();const popup=page.getByRole('dialog',{name:'Nicht erreicht – Wiedervorlage'});await popup.waitFor();assert.equal(writes.length,3);
 await popup.getByRole('button',{name:'Abbrechen'}).click();assert.equal(writes.length,3);
