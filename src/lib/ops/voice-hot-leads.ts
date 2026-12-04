@@ -49,20 +49,26 @@ function rowOffer(row:Candidate,all:Offer[]){
  const firstSent=matching.flatMap(o=>o.sentAt?[o.sentAt]:[]).sort((a,b)=>Date.parse(a)-Date.parse(b))[0]??null;
  return {...chosen,sentAt:firstSent,latestSentAt:matching.flatMap(o=>o.latestSentAt?[o.latestSentAt]:o.sentAt?[o.sentAt]:[]).sort((a,b)=>Date.parse(b)-Date.parse(a))[0]??null};
 }
+// A later confirmed send starts another offer call without rewriting the previous audit.
+function hasNewOfferCycle(row:Candidate,offer:Offer|undefined){
+ return row.list_status==='reached'&&row.stage!=null&&row.stage>=2&&Boolean(row.handled_at&&offer?.sentAt&&offer.latestSentAt&&Date.parse(offer.sentAt)<=Date.parse(row.handled_at)&&Date.parse(offer.latestSentAt)>Date.parse(row.handled_at));
+}
 // Only an inquiry dismissal predating the first confirmed offer is superseded.
 // This is a read projection: keep the original audit, revision and terminal gates.
 function effectiveListStatus(row:Candidate,offer:Offer|undefined):Candidate['list_status']{
+ if(hasNewOfferCycle(row,offer))return 'active';
  return row.list_status==='ignored'&&row.stage===1&&row.handled_at&&offer?.sentAt&&Date.parse(offer.sentAt)>Date.parse(row.handled_at)?'active':row.list_status;
 }
 function toLead(row:Candidate,offer:Offer|undefined,now=new Date()):VoiceHotLead{
  const queue=queueFor(row,offer,now);
- const sourceAt=[row.created_at,offer?.createdAt,offer?.sentAt].filter((x):x is string=>Boolean(x)).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
+ const sourceAt=[row.created_at,offer?.createdAt,offer?.sentAt,...(hasNewOfferCycle(row,offer)?[offer?.latestSentAt]:[])].filter((x):x is string=>Boolean(x)).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
  const phones=[...new Set([row.phone,...(row.additional_phones||[])].filter((p):p is string=>Boolean(p)))];
  const reasons=[...(row.due_date?["Wiedervorlage"]:[]),...(offer?.viewedAt?["Angebot angesehen"]:offer?["Angebot erstellt"]:["Neue Anfrage"])];
  return {...queue,canReceiveCallback:row.can_receive_callback===true,firstSentAt:offer?.sentAt??null,latestSentAt:offer?.latestSentAt??offer?.sentAt??null,score:offer?.priority??null,listStatus:effectiveListStatus(row,offer),capturedAt:now.toISOString(),canSchedule:!row.blocked&&!offer?.closed&&!["won","lost","closed","duplicate_closed","internal_test","legacy_ghost"].includes(row.status)&&!["won","lost","closed"].includes(row.deal_status||""),id:row.id,customerId:row.customer_id,requestId:row.request_id,displayName:row.name,company:row.company||row.company_name,email:row.email,phone:phones[0]||null,phoneNumbers:phones,requestTitle:row.title,requestCreatedAt:row.created_at,amount:offer?.totalGross??(row.estimated_amount==null?null:Number(row.estimated_amount)),currency:offer?.currency||"EUR",segment:contactSegment(row.email),sourceAt,offerNumber:offer?.offerNumber||null,reasons,priority:(row.due_date?100:0)+(offer?.viewedAt?40:offer?25:10),revision:row.revision,dueDate:queue.dueDate};
 }
 function queueFor(row:Candidate,offer:Offer|undefined,now:Date){
- return leadQueue(row.created_at,offer?.sentAt??null,{status:effectiveListStatus(row,offer),stage:row.stage??null,dueDate:row.due_date,dueAt:row.due_at??null,outcomes:row.outcomes??{},handledAt:row.handled_at},row.callback_at,now);
+ const fresh=hasNewOfferCycle(row,offer);
+ return leadQueue(row.created_at,(fresh?offer?.latestSentAt:offer?.sentAt)??null,{status:effectiveListStatus(row,offer),stage:fresh?2:row.stage??null,dueDate:fresh?null:row.due_date,dueAt:fresh?null:row.due_at??null,outcomes:fresh?(row.outcomes?.[1]?{1:row.outcomes[1]}:{}):row.outcomes??{},handledAt:row.handled_at},row.callback_at,now);
 }
 export async function listVoiceHotLeads(filter:string,sort:string,offset:number,now=new Date(),status="all",score="all",age="all"){
  if(!["all","1","3","5","7","14","30","60","90"].includes(age)||!["today","recent","inquiries","inquiries_overdue","offers_today","offers_3days","offers_7days","ignored"].includes(filter)||!["priority","amount","newest","overdue","sent"].includes(sort)||!Number.isSafeInteger(offset)||offset<0||offset>10000||!["all","inquiry","offer","reminder"].includes(status)||!["all","very_hot","hot","warm_plus","warm","cold","low_intent","problem","paused","unknown"].includes(score))throw invalid("Ungültiger Listenfilter.");
