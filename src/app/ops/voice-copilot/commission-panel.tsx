@@ -106,14 +106,11 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
        <div className={styles.goalRemaining}><span>Noch <b>{money(Math.max(0,data.nextGoal*100-data.signNetCents))}</b></span><b>{Math.round(progress)} %</b></div></>:<><strong className={styles.goalAmount}>Geschafft.</strong><p>Die höchste hinterlegte Zielmarke ist erreicht.</p></>}
      </section>
     </div>
-    <section className={styles.coverage} aria-label="Anrufquote im aktuellen Monat">
+    <section className={styles.coverage} aria-label="Anrufe im aktuellen Monat">
      <div className={styles.sectionHeading}><h3>Deine Anrufe · {month}</h3><span>{loading?"Wird aktualisiert …":"Automatisch alle 30 Sekunden aktualisiert"}</span></div>
      <strong className={styles.coverageCount}>{data.callCoverage.allCalledRequests} unterschiedliche Anfragen angerufen</strong>
-     <p>{data.callCoverage.calledRequests} neue Anfragen aus diesem Monat + {Math.max(0,data.callCoverage.allCalledRequests-data.callCoverage.calledRequests)} ältere Anfragen.</p>
-     <p><b>Von den {data.callCoverage.totalRequests} neu eingegangenen Anfragen dieses Monats hast du {data.callCoverage.calledRequests} angerufen.</b> Noch {Math.max(0,data.callCoverage.totalRequests-data.callCoverage.calledRequests)} ohne Anruf.</p>
-     <div className={styles.progress} role="progressbar" aria-label="Anrufquote" aria-valuenow={data.callCoverage.percent} aria-valuemin={0} aria-valuemax={100}><span style={{width:data.callCoverage.percent+"%"}}/></div>
-     <p>Jede Anfrage zählt einmal – auch wenn du mehrmals anrufst. Neue eingehende Anfragen erhöhen die Monatsgesamtzahl automatisch.</p>
-     {data.callCoverage.manuallyConfirmedRequests>0&&<p className={styles.manualConfirmation}>{data.callCoverage.manuallyConfirmedRequests} davon manuell bestätigt · Ausnahme vom 01.–03.12.2026</p>}
+     <p>Gezählt werden Anrufe aus diesem Monat – auch zu älteren Anfragen. Jede Anfrage zählt einmal. Testvorgänge sind ausgeschlossen.</p>
+     {data.callCoverage.manuallyConfirmedRequests>0&&<p className={styles.manualConfirmation}>{data.callCoverage.manuallyConfirmedRequests} davon manuell bestätigt</p>}
     </section>
     <dl className={styles.metrics}>
      <div><dt>Schildumsatz netto</dt><dd>{money(data.signNetCents)}</dd></div>
@@ -125,7 +122,7 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
     <details className={styles.rules}><summary>So wird die Provision berechnet<ChevronDown size={17} aria-hidden="true"/></summary><div>
      <p>Dezember 2026 ist der Testmonat. Es zählen Fabiennes bestätigte ausgehende Gespräche ab 1. Dezember: mindestens 10 Sekunden und eine Unterschrift innerhalb von 30 Tagen danach.</p>
      <p>Erfasste Ladenberatungen durch Fabienne zählen ebenfalls: Unterschreibt der Kunde nach dem Besuch, wird der Abschluss berücksichtigt – ohne zeitliche Begrenzung. Der Besuch wird mit Datum und Uhrzeit beim Vorgang gespeichert.</p>
-     <p>Einmalige Ausnahme: Rahims manuell bestätigte Anrufnotizen vom 01.–03.12.2026 zählen ohne gemessene Mindestdauer. Die Anrufquote zählt auch Wählversuche; diese allein begründen keine Provision.</p>
+     <p>Einmalige Ausnahme: Rahims manuell bestätigte Anrufnotizen zählen ohne gemessene Mindestdauer. Die Anrufübersicht zählt auch Wählversuche; diese allein begründen keine Provision.</p>
      <p>Ab 60.000 € Schildumsatz kommen 1 % auf Zubehör und Versand hinzu. Ein Abschluss wird einmal gezählt. Spätere Anrufe anderer Mitarbeiter ändern Fabiennes Zuordnung nicht.</p>
     </div></details>
    </>}

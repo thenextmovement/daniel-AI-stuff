@@ -15,10 +15,10 @@ await page.getByText("820,00 €",{exact:true}).waitFor();assert.equal(await pag
 assert.ok(await page.getByRole("dialog").evaluate(el=>el.scrollWidth<=el.clientWidth+1),"no horizontal overflow");assert.ok(await page.getByRole("dialog").evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth}),"dialog fits viewport");
 assert.equal(await page.locator("tbody tr").count(),0);
 assert.equal(await page.getByText("40 unterschiedliche Anfragen angerufen",{exact:true}).count(),1);
-assert.equal(await page.getByText("35 neue Anfragen aus diesem Monat + 5 ältere Anfragen.",{exact:true}).count(),1);
-assert.equal(await page.getByText("Von den 50 neu eingegangenen Anfragen dieses Monats hast du 35 angerufen.",{exact:true}).count(),1);
-assert.equal(await page.getByRole("progressbar",{name:"Anrufquote",exact:true}).getAttribute("aria-valuenow"),"70");
-assert.equal(await page.getByText("17 davon manuell bestätigt · Ausnahme vom 01.–03.12.2026",{exact:true}).count(),1);
+assert.equal(await page.getByRole("progressbar",{name:"Anrufquote",exact:true}).count(),0);
+assert.equal(await page.getByText(/Von den .* neu eingegangenen/).count(),0);
+assert.equal(await page.getByText(/neue Anfragen aus diesem Monat/).count(),0);
+assert.equal(await page.getByText("17 davon manuell bestätigt",{exact:true}).count(),1);
 assert.equal(await page.getByRole("region",{name:"Nächste Provisionsstufe",exact:true}).getByText("110.000,00 €",{exact:true}).count(),1);
 
 assert.equal(await page.getByText("Beispiel-Provision berechnen",{exact:true}).evaluate(el=>el.parentElement.open),false);
