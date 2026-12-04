@@ -7,7 +7,7 @@ const lead={id:'id',customerId:'customer',requestId:'request',canSchedule:true,s
 try{for(const width of [390,1440]){
 const page=await browser.newPage({viewport:{width,height:900}});const writes=[],queries=[],errors=[];let fail=false;
 page.on('pageerror',e=>errors.push(e.message));
-await page.route('**/api/**',r=>{const req=r.request(),url=new URL(req.url());if(req.method()==='PATCH'){writes.push(req.postDataJSON());return r.fulfill(fail?{status:409,json:{error:'Bitte aktualisieren'}}:{json:{ok:true,state:{revision:1}}});}queries.push(url.searchParams.toString());return r.fulfill({json:{ok:true,results:[lead],total:1,nextOffset:null}})});
+await page.route('**/api/**',r=>{const req=r.request(),url=new URL(req.url());if(req.method()==='PATCH'){writes.push(req.postDataJSON());return r.fulfill(fail?{status:409,json:{error:'Bitte aktualisieren'}}:{json:{ok:true,state:{revision:1}}});}if(url.pathname.endsWith("/hot-leads"))queries.push(url.searchParams.toString());return r.fulfill({json:{ok:true,results:[url.searchParams.get("filter")?.startsWith("inquiries")?lead:{...lead,offerNumber:"A/N TEST",firstSentAt:"2026-12-04T10:35:00Z",latestSentAt:"2026-12-04T11:35:00Z",reasons:["Erstes Angebot gesendet"],score:{score:55}}],total:1,nextOffset:null}})});
 await page.goto(`http://127.0.0.1:${server.address().port}`);
 const inquiry=page.getByRole('region',{name:'Anfragen',exact:true});await inquiry.getByRole('button',{name:'Ignorieren',exact:true}).waitFor();assert.equal(await inquiry.getByRole('button',{name:'Angerufen',exact:true}).count(),0);assert.equal(await inquiry.locator('time').innerText(),'29.11.2026');assert.equal(await inquiry.locator('time').count(),1);assert.equal(await inquiry.getByText('Anfrage eingegangen am 29.11.2026',{exact:true}).count(),1);assert.equal(await inquiry.locator('[aria-label="Score nicht verfügbar"]').count(),0);assert.equal(await inquiry.getByText('Anfrage vom:',{exact:true}).count(),0);
 await inquiry.screenshot({path:`/tmp/voice-inquiry-compact-${width}.png`});
@@ -15,6 +15,13 @@ assert.equal(await page.getByRole('checkbox',{name:'Überfällige Anfragen anzei
 await Promise.all([page.waitForResponse(r=>r.url().includes('inquiries_overdue')),page.getByRole('checkbox',{name:'Überfällige Anfragen anzeigen'}).check()]);
 
 const hot=page.getByRole('region',{name:'Hot-Leads',exact:true});
+await hot.getByText('Angebot gesendet am (04.12.2026, 12:35 Uhr)',{exact:true}).waitFor();
+assert.equal(await hot.getByText('AN gesendet am:',{exact:true}).count(),0);
+assert.equal(await hot.getByText('Erstes Angebot gesendet',{exact:true}).count(),0);
+const scoreBox=await hot.getByLabel('Angebots-Score 55 von 100',{exact:true}).boundingBox();
+const imageBox=await hot.getByLabel('Keine Angebotsvorschau',{exact:true}).locator('..').boundingBox();
+assert.ok(scoreBox.y>=imageBox.y+imageBox.height);assert.ok(Math.abs(scoreBox.x-imageBox.x)<2);
+await hot.screenshot({path:`/tmp/voice-compact-offer-${width}.png`});
 const menus=hot.locator('details'),summaries=hot.locator('summary');
 await summaries.nth(0).click();await summaries.nth(1).click();assert.equal(await hot.locator('details[open]').count(),1);
 assert.equal(await menus.nth(0).getAttribute('open'),null);
