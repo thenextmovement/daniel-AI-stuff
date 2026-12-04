@@ -17,8 +17,17 @@ export function LeadStages({lead}:{lead:VoiceHotLead}){
 export function LeadScore({lead}:{lead:VoiceHotLead}){return <span className={styles.leadScore} data-tone={!lead.score?'unknown':lead.score.score>=55?'green':lead.score.score>=22?'amber':'red'} aria-label={lead.score?`Angebots-Score ${lead.score.score} von 100`:'Score nicht verfügbar'} title={lead.score?`Angebots-Score: ${lead.score.score}/100. Grün ab 55, Gelb ab 22, Rot unter 22. Keine Abschlusswahrscheinlichkeit.`:'Score nicht verfügbar'}>{lead.score?lead.score.score:'–'}</span>;}
 export function LeadInfo({lead}:{lead:VoiceHotLead}){
  const info=lead.intelligence;
- return <details className={styles.leadInfo} onMouseEnter={e=>{e.currentTarget.open=true;}} onMouseLeave={e=>{if(!e.currentTarget.contains(document.activeElement))e.currentTarget.open=false;}} onFocus={e=>{e.currentTarget.open=true;}} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false;}} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}>
-  <summary onClick={e=>{e.preventDefault();e.currentTarget.parentElement?.setAttribute("open","");}} aria-label="Warum ist dieser Vorgang relevant?"><Info size={15} aria-hidden="true"/></summary>
+ const openInfo=(details:HTMLDetailsElement)=>{
+  const anchor=details.querySelector('summary')?.getBoundingClientRect(),panel=details.querySelector<HTMLElement>('div');
+  if(!anchor||!panel)return;
+  const width=Math.min(310,window.innerWidth-24),height=Math.min(260,window.innerHeight-24);
+  panel.style.width=`${width}px`;panel.style.maxHeight=`${height}px`;
+  panel.style.left=`${Math.max(12,Math.min(anchor.right-width,window.innerWidth-width-12))}px`;
+  panel.style.top=`${Math.max(12,Math.min(anchor.bottom+6,window.innerHeight-height-12))}px`;
+  details.open=true;
+ };
+ return <details className={styles.leadInfo} onMouseEnter={e=>openInfo(e.currentTarget)} onMouseLeave={e=>{if(!e.currentTarget.contains(document.activeElement))e.currentTarget.open=false;}} onFocus={e=>openInfo(e.currentTarget)} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false;}} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}>
+  <summary onClick={e=>{e.preventDefault();openInfo(e.currentTarget.parentElement as HTMLDetailsElement);}} aria-label="Warum ist dieser Vorgang relevant?"><Info size={15} aria-hidden="true"/></summary>
   <div className={styles.leadInfoPanel}>
    <strong>Warum dieser Vorgang?</strong>
    <p>{lead.dueAt||lead.listStatus==='scheduled'?'Manuell vereinbarter Rückruf: hat Vorrang in der empfohlenen Reihenfolge.':`${lead.overdueDays} Tage überfällig. Danach zählen bestätigtes Potenzial und Angebots-Score.`}</p>
