@@ -8,7 +8,8 @@ const js=built.outputFiles.find(f=>f.path.endsWith('.js')).text,css=built.output
 const server=createServer((req,res)=>{res.setHeader('content-type',req.url==='/app.js'?'application/javascript':'text/html');res.end(req.url==='/app.js'?js:'<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}'+css+'</style><div id="root"></div><script src="/app.js"></script>')});await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch();
 try{for(const width of [390,760,1100,1280,1440,1600]){
  const page=await browser.newPage({viewport:{width,height:1000}}),errors=[],writes=[];
- let lost=false,refreshes=0,queueReads=0,noteReads=0;
+ let lost=false,refreshes=0,queueReads=0,noteReads=0,failQueues=false;
+ const clockStart=new Date("2026-12-04T12:00:00Z"); await page.clock.install({time:clockStart});
  page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/*',async r=>{
   const u=new URL(r.request().url());if(u.hostname!=='127.0.0.1')return r.abort();
@@ -19,7 +20,7 @@ try{for(const width of [390,760,1100,1280,1440,1600]){
   }
   assert.equal(r.request().method(),'GET','No unrelated writes');
   let data={ok:true,results:[],entries:[],brief:[],notes:[],calls:[],nextOffset:null,total:0};
-  if(u.pathname.endsWith('/hot-leads')){if(u.searchParams.has('filter'))queueReads++;if(lost)refreshes++;data={...data,total:0};}
+  if(u.pathname.endsWith('/hot-leads')){if(u.searchParams.has('filter')){queueReads++;if(failQueues)return r.fulfill({status:503,json:{error:'Prüffehler'}});}if(lost)refreshes++;data={...data,total:0};}
   if(u.pathname.endsWith('/voice-phone'))data={ok:true,enabled:false,team:[],profile:null,browserCallingAvailable:false,mobileCallingAvailable:false};
   if(u.pathname.endsWith('/context')&&u.searchParams.get('overview')==='1')data={ok:true,context};
   if(u.pathname.endsWith('/notes')){noteReads++;data={notes:[{id:'note-test',note:noteReads>1?'Neue gemeinsame Notiz':'Vorherige Notiz',authorLabel:'Rahim • ops-session via example.test',createdAt:'2026-12-04T11:00:00Z'}]};}
@@ -31,12 +32,30 @@ try{for(const width of [390,760,1100,1280,1440,1600]){
  });
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.waitForTimeout(500);assert.deepEqual(errors,[]);
- for(const name of ['Hot-Leads','Anfragen','Telefonzentrale aktualisieren']){
-  const before=queueReads;
-  await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/hot-leads')),page.getByRole('button',{name,exact:true}).click()]);
-  assert.ok(queueReads>before,'Explicit reload: '+name);
+ const initialReads=queueReads;
+ for(const name of ['Hot-Leads','Anfragen','Hot-Leads','Anfragen']){
+  await page.getByRole('button',{name,exact:true}).click();
   await page.waitForTimeout(100);
+  assert.equal(queueReads,initialReads,'Tab switch must retain queues: '+name);
  }
+ for(const [minutes,label] of [[5,'Seit 5 Minuten'],[10,'Seit 10 Minuten'],[15,'Seit 15 Minuten'],[30,'Seit 30 Minuten'],[61,'Mehr als 1 Stunde']]){
+  await page.clock.setSystemTime(new Date(clockStart.getTime()+minutes*60_000+1000));
+  await page.clock.runFor(30_000);
+  await page.getByText(label+' nicht aktualisiert · Bitte aktualisieren',{exact:true}).waitFor();
+  assert.equal(queueReads,initialReads,'Age display must not fetch queues');
+ }
+ await page.screenshot({path:'/tmp/voice-refresh-age-'+width+'.png',fullPage:true});
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Age label overflow '+width);
+ failQueues=true;
+ await page.getByRole('button',{name:'Telefonzentrale aktualisieren',exact:true}).click();
+ await page.waitForTimeout(200);
+ await page.getByText('Mehr als 1 Stunde nicht aktualisiert · Bitte aktualisieren',{exact:true}).waitFor();
+ assert.equal(queueReads,initialReads+2,'Manual refresh requests both queues');
+ failQueues=false;
+ await page.getByRole('button',{name:'Telefonzentrale aktualisieren',exact:true}).click();
+ await page.waitForTimeout(200);
+ assert.equal(queueReads,initialReads+4,'Retry refresh requests both queues');
+ assert.equal(await page.getByText('Mehr als 1 Stunde nicht aktualisiert · Bitte aktualisieren',{exact:true}).count(),0,'Successful refresh resets age');
  const draft=page.getByRole('textbox',{name:'Gesprächsnotiz'});
  await draft.fill('Ungespeicherter Entwurf');
  const beforeCustomer=queueReads,beforeNotes=noteReads;
