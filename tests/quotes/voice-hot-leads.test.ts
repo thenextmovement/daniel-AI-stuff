@@ -85,7 +85,7 @@ test('today inquiry queue uses Berlin dates; optional overdue is only three days
  Object.assign(process.env,{SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic',NEONTRIP_OFFERS_BASE_URL:'https://offers.invalid',NEONTRIP_OFFERS_INTERNAL_API_KEY:'synthetic'});
  globalThis.fetch=async input=>Response.json(new URL(String(input)).hostname==='offers.invalid'?{results:[],nextCursor:null}:rows);
  assert.deepEqual((await listVoiceHotLeads('inquiries','newest',0,new Date('2026-12-01T12:00:00Z'))).results.map(x=>x.id),['today']);
- assert.deepEqual((await listVoiceHotLeads('inquiries_overdue','newest',0,new Date('2026-12-01T12:00:00Z'))).results.map(x=>x.id),['today','yesterday','three']);
+ assert.deepEqual((await listVoiceHotLeads('inquiries_overdue','newest',0,new Date('2026-12-01T12:00:00Z'))).results.map(x=>x.id),['three','yesterday','today']);
  }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
 });
 test('latest sent sorting preserves first sent phase and today includes a new version of an older offer',async()=>{

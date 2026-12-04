@@ -92,6 +92,7 @@ export type VoiceCustomerContext = {
     deliveryTime: string | null;
   };
   offer: {
+    activity?: {status: "ok" | "unavailable"; views: number; activeSeconds: number; lastActiveAt: string | null; pdfDownloads: number};
     thumbnailUrl?: string | null;
     source: "offers" | "archive";
     offerId: string | null;
@@ -784,13 +785,26 @@ function mergeVoiceOutlookMessages(messages: VoiceCustomerContext["outlook"]) {
     });
 }
 
-export async function getVoiceCustomerContext(requestIdInput: unknown, options?: { customerId?: string | null; mailQuestion?: string; overview?: boolean }): Promise<VoiceCustomerContext> {
+// Called only after resolveVoiceOffer has verified the selected request binding.
+export async function loadVoiceOfferActivity(offerId:string):Promise<NonNullable<NonNullable<VoiceCustomerContext["offer"]>["activity"]>> {
+  try {
+    const rows = await supabaseRequest<Array<{view_count:number;total_active_seconds:number;last_event_at:string|null;pdf_download_count:number}>>("offer_tracking_rollups", {signal:AbortSignal.timeout(3000)}, {
+      select:"view_count,total_active_seconds,last_event_at,pdf_download_count",offer_id:"eq."+offerId,limit:1,
+    });
+    const row=rows[0];
+    return {status:"ok",views:row?.view_count??0,activeSeconds:row?.total_active_seconds??0,lastActiveAt:row?.last_event_at??null,pdfDownloads:row?.pdf_download_count??0};
+  } catch { return {status:"unavailable",views:0,activeSeconds:0,lastActiveAt:null,pdfDownloads:0}; }
+}
+
+export async function getVoiceCustomerContext(requestIdInput: unknown, options?: { customerId?: string | null; mailQuestion?: string; overview?: boolean; activity?: boolean }): Promise<VoiceCustomerContext> {
   const requestId = requiredText(requestIdInput, "Request-ID", 160, 3);
   const record = await loadVoiceContextRecord(requestId, options?.customerId);
   if (record.requestId !== requestId) {
     throw new QuoteValidationError("Request-ID konnte nicht eindeutig gebunden werden.", ["request_binding_mismatch"], 409);
   }
   const boundOffer = await resolveVoiceOffer(record);
+  if (options?.activity && boundOffer.offer?.source === "offers" && boundOffer.offer.offerId)
+    boundOffer.offer.activity = await loadVoiceOfferActivity(boundOffer.offer.offerId);
   const mirrorOutlook = selectVoiceMirrorOutlook(record);
   const [archiveRows, liveOutlook] = await Promise.all([
     options?.overview ? [] : supabaseRpc<Array<{ direction: string; subject: string; preview: string; occurred_at: string }>>(

@@ -8096,6 +8096,7 @@
       "method": "GET",
       "pathParameters": [],
       "queryParameters": [
+        "activity",
         "channel",
         "customerId",
         "directory",
@@ -8117,7 +8118,7 @@
           "name": "getVoiceCustomerContext",
           "parameters": [
             "requestIdInput: unknown",
-            "options: { customerId?: string | null; mailQuestion?: string; overview?: boolean; } | undefined"
+            "options: { customerId?: string | null; mailQuestion?: string; overview?: boolean; activity?: boolean; } | undefined"
           ],
           "source": "src/lib/ops/voice-knowledge.ts"
         },
@@ -9927,7 +9928,7 @@
     },
     {
       "source": "src/app/api/ops/voice-copilot/context/route.ts",
-      "sha256": "e87faf236d18b794983c869ca49e6feb232738549a09a29f8e4b724a206c9c6f",
+      "sha256": "a8fc5901ad940f5088597f2b7acbf3f62e41e175f7e97de7e197285604e2ed91",
       "methods": [
         "GET"
       ],
@@ -10460,7 +10461,7 @@
     },
     {
       "source": "src/lib/ops/voice-knowledge.ts",
-      "sha256": "b622ce76c9d14393e9c61ca29861d211c0355cd47369f46e0b98170732e23afd"
+      "sha256": "f3d2c49a71aee66bed0e5a9c177dd6ba0569e4552d28de0c1e24505f94f5aef8"
     },
     {
       "source": "src/lib/ops/voice-platform-contract.ts",

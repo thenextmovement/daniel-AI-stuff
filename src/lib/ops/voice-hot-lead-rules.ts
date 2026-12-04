@@ -15,7 +15,8 @@ export function leadQueue(createdAt:string,sentAt:string|null,p:LeadProgress,cal
  const today=berlinDate(now);
  const stage:LeadStage=!sentAt?1:p.outcomes[2]||p.stage===3?3:2;
  const indicators:('open'|'skipped'|LeadOutcome)[]=[p.outcomes[1]??(sentAt?'skipped':'open'),p.outcomes[2]??'open',p.outcomes[3]??'open'];
- const scheduled=p.status==='scheduled'&&(p.stage===stage||p.stage===null);
+ // An explicit promise survives a later offer/stage transition.
+ const scheduled=p.status==='scheduled';
  const dueDate=scheduled&&p.dueDate?p.dueDate:berlinDate(new Date(stage===1?createdAt:stage===2?sentAt!:p.handledAt||sentAt!));
  const activeCallback=!scheduled&&callbackAt&&(!p.handledAt||Date.parse(callbackAt)>Date.parse(p.handledAt))?callbackAt:null;
  const callback=activeCallback?Date.parse(activeCallback):null;

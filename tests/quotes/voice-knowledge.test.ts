@@ -5,6 +5,7 @@ import { NextRequest } from "next/server";
 import { GET as getKnowledge } from "../../src/app/api/ops/voice-copilot/knowledge/route";
 import { buildVoiceCopilotInstructions } from "../../src/lib/ops/voice-copilot";
 import {
+  loadVoiceOfferActivity,
   buildVoiceKnowledgeQuery,
   chunkVoiceKnowledge,
   isVoiceOfferBoundToRecord,
@@ -360,4 +361,21 @@ test("bound offer exposes only documented gross price, currency and source date"
   assert.equal((await load({ ...offer, totals: { totalGross: 0 } }))?.price?.amount, 0);
   const foreign = await resolveVoiceOffer(record, { byId: async () => ({ ...offer, requestId: "OTHER", trelloCardId: "OTHER" }), byTrelloCardId: async () => { throw Error("unavailable"); } });
   assert.equal(foreign.offer, null);
+});
+
+
+test("selected offer activity is narrowly projected and a read failure is not reported as zero activity", async () => {
+ const original=globalThis.fetch,env={...process.env};
+ try {
+  Object.assign(process.env,{SUPABASE_URL:"https://db.invalid",SUPABASE_SERVICE_ROLE_KEY:"synthetic"});
+  globalThis.fetch=async input=>{
+   const url=new URL(String(input));
+   assert.equal(url.searchParams.get("offer_id"),"eq.offer-1");
+   assert.equal(url.searchParams.get("select"),"view_count,total_active_seconds,last_event_at,pdf_download_count");
+   return Response.json([{view_count:3,total_active_seconds:125,last_event_at:"2026-12-04T10:00:00Z",pdf_download_count:1,offer_public_token:"do-not-expose"}]);
+  };
+  assert.deepEqual(await loadVoiceOfferActivity("offer-1"),{status:"ok",views:3,activeSeconds:125,lastActiveAt:"2026-12-04T10:00:00Z",pdfDownloads:1});
+  globalThis.fetch=async()=>Response.json({error:"unavailable"},{status:503});
+  assert.equal((await loadVoiceOfferActivity("offer-1")).status,"unavailable");
+ } finally {globalThis.fetch=original;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
 });

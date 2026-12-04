@@ -30,6 +30,7 @@ export function CustomerLinks({customerId,requestId,context,lead}:{customerId:st
  const [failedImage,setFailedImage]=useState<string|null>(null);
  const boundOfferMatches=!links.offer || links.offer===context?.links?.offer;
  const sentAt=boundOfferMatches && lead?.offerNumber && lead.offerNumber===context?.offer?.offerNumber ? lead.firstSentAt : null;
+ const activity=boundOfferMatches?context?.offer?.activity:null;
  const price=boundOfferMatches?context?.offer?.price:null;
  return <section className={styles.customerLinks} aria-label="Kundenkarte">
  <div className={styles.customerLinkButtons}>
@@ -46,6 +47,10 @@ export function CustomerLinks({customerId,requestId,context,lead}:{customerId:st
   </div>;
  })}
  {price?<span className={styles.offerValue}><strong>{new Intl.NumberFormat("de-DE",{style:"currency",currency:price.currency}).format(price.amount)}</strong><small>{price.taxBasis==="gross"?"inkl. MwSt.":price.taxBasis==="net"?"zzgl. MwSt.":"Angebotswert"}</small>{sentAt&&<small><time dateTime={sentAt} title="Angebot gesendet am">({new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin"}).format(new Date(sentAt))})</time></small>}</span>:loaded&&!links.offer&&!context?.links?.offer&&<small className={styles.muted}>Kein Angebot vorhanden</small>}
+ {activity&&<small className={styles.muted} aria-label="Angebotsaktivität">{activity.status==="unavailable"?"Angebotsaktivität derzeit nicht verfügbar":<>
+ {activity.views} Aufrufe · {Math.floor(activity.activeSeconds/60)} Min. aktive Ansicht · {activity.pdfDownloads} PDF-Downloads
+ {activity.lastActiveAt&&<><br/>Zuletzt aktiv: <time dateTime={activity.lastActiveAt}>{new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin",dateStyle:"short",timeStyle:"short"}).format(new Date(activity.lastActiveAt))}</time></>}
+ </>}</small>}
  </div>
  {boundOfferMatches&&context?.offer?.thumbnailUrl&&failedImage!==context.offer.thumbnailUrl&&<div className={styles.offerPeek}>
   <button type="button" className={styles.offerPeekButton} aria-label="Angebotsbild vergrößern" onClick={()=>preview.current?.showModal()}><img src={context.offer.thumbnailUrl} alt={"Angebotsvorschau "+context.offer.label} onError={()=>setFailedImage(context.offer!.thumbnailUrl!)} referrerPolicy="no-referrer"/></button>
