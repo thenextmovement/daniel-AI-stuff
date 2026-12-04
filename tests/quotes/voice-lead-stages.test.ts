@@ -28,9 +28,9 @@ test('ignored/no-followup never resurrect on send or open; callbacks defer',()=>
  for(const status of ['ignored','no_followup'] as const)assert.equal(leadQueue(inquiry,sent,{...empty,status},null,now).visible,false);
  assert.equal(leadQueue(inquiry,sent,empty,'2026-11-24T10:00:00Z',now).visible,false);
 });
-test('a future retry of missed inquiry does not delay new offer stage',()=>{
+test('an explicitly scheduled missed-inquiry retry keeps its date after an offer is sent',()=>{
  const q=leadQueue(inquiry,sent,{...empty,status:'scheduled',stage:1,dueDate:'2026-11-25',outcomes:{'1':'not_reached'}},null,now);
- assert.equal(q.stage,2);assert.equal(q.visible,true);
+ assert.equal(q.stage,2);assert.equal(q.visible,false);assert.equal(q.dueDate,'2026-11-25');
 });
 test('new explicit schedule wins over an old cadence callback',()=>{
  const q=leadQueue(inquiry,sent,{...empty,status:'scheduled',stage:3,dueDate:'2026-11-26',outcomes:{2:'reached'}},'2026-11-22T10:00:00Z',now);
