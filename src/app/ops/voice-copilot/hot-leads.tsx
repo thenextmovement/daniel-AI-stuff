@@ -32,9 +32,10 @@ function LeadPreview({lead}:{lead:VoiceHotLead}){
  },[lead.customerId,lead.requestId,lead.offerNumber]);
  return lead.offerNumber?<span ref={ref} className={styles.leadThumbnail}>{url?<img src={url} alt="Angebotsvorschau" loading="lazy" onError={()=>setUrl(null)}/>:<span aria-label="Keine Angebotsvorschau">◇</span>}</span>:null;
 }
-export function HotLeads({staffId,onSelect,busy,revision,finishedCall,mode="leads",onChanged,overdue=false,onOverdueChange,onLoadingChange,onLoaded,onActionSaved}:{staffId?:string;onActionSaved?:(action:UndoableLeadAction)=>void;onLoadingChange?:(loading:boolean)=>void;onLoaded?:(loadedAt:number)=>void;overdue?:boolean;onOverdueChange?:(value:boolean)=>void;onChanged?:()=>void;mode?:"leads"|"inquiries";finishedCall:{customerId:string;requestId:string;callId:string}|null;onSelect:(contact:VoiceDirectoryContact)=>void;busy:boolean;revision:number}){
+export function HotLeads({staffId,onSelect,busy,revision,mode="leads",onChanged,overdue=false,onTotalChange,onOverdueChange,onLoadingChange,onLoaded,onActionSaved}:{staffId?:string;onActionSaved?:(action:UndoableLeadAction)=>void;onLoadingChange?:(loading:boolean)=>void;onLoaded?:(loadedAt:number)=>void;overdue?:boolean;onTotalChange?:(total:number|null)=>void;onOverdueChange?:(value:boolean)=>void;onChanged?:()=>void;mode?:"leads"|"inquiries";finishedCall?:{customerId:string;requestId:string;callId:string}|null;onSelect:(contact:VoiceDirectoryContact)=>void;busy:boolean;revision:number}){
  const [selectedStatus,setStatus]=useState("all"),[age,setAge]=useState("all"),[sort,setSort]=useState("priority"),[refresh,setRefresh]=useState(0),[offset,setOffset]=useState(0);
  const [data,setData]=useState<{results:VoiceHotLead[];nextOffset:number|null;total:number}|null>(null);
+ useEffect(()=>{onTotalChange?.(data?.total??null);},[data,onTotalChange]);
  const [loading,setLoading]=useState(false),[error,setError]=useState("");
  const [ignored,setIgnored]=useState(false),[savingId,setSavingId]=useState<string|null>(null);
  useEffect(()=>{onLoadingChange?.(loading);return()=>onLoadingChange?.(false);},[loading,onLoadingChange]);
@@ -54,15 +55,27 @@ export function HotLeads({staffId,onSelect,busy,revision,finishedCall,mode="lead
  useEffect(()=>{setOffset(0);},[staffId]);
  const title=mode==="inquiries"?"Anfragen":"Hot-Leads";
  useEffect(()=>{
-  const controller=new AbortController();setLoading(true);setError("");
-  if(calledToday&&!callStaffId){setData(null);setLoading(false);setError("Bitte einen Mitarbeiter auswählen.");return ()=>controller.abort();}
-  setData(null);
-  void fetch("/api/ops/voice-copilot/hot-leads?"+new URLSearchParams({filter:calledToday?"called_today":mode==="inquiries"?(overdue?"inquiries_overdue":"inquiries"):(ignored?"ignored":calledToday?"called_today":todayOffers?status:"today"),status:calledToday?"all":mode==="inquiries"?"inquiry":(ignored||todayOffers||calledToday?"all":status),sort:mode==="inquiries"?"newest":sort,age:mode==="inquiries"?"all":age,offset:String(offset),...(calledToday?{staffId:callStaffId!}:{})}),{cache:"no-store",signal:controller.signal})
-   .then(r=>readPhoneCentralResponse<NonNullable<typeof data>>(r,"Hot-Leads konnten nicht vollständig geladen werden. Bitte erneut versuchen."))
-   .then(result=>{if(!controller.signal.aborted){setData(result);onLoaded?.(Date.now());}})
-   .catch(e=>{if(!controller.signal.aborted){setData(null);setError(e.message);}}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
-  return ()=>controller.abort();
- },[status,sort,age,offset,refresh,revision,finishedCall,mode,overdue,todayOffers,ignored,calledToday,callStaffId,onLoaded]);
+  const controller=new AbortController();
+  let inFlight=false,lastLoadedDay=berlinDate(new Date());
+  async function load(background=false){
+   if(inFlight||controller.signal.aborted)return;
+   if(calledToday&&!callStaffId){setData(null);setLoading(false);setError("Bitte einen Mitarbeiter auswählen.");return;}
+   inFlight=true;
+   if(!background){setLoading(true);setData(null);setError("");}
+   try{
+    const response=await fetch("/api/ops/voice-copilot/hot-leads?"+new URLSearchParams({filter:calledToday?"called_today":mode==="inquiries"?(overdue?"inquiries_overdue":"inquiries"):(ignored?"ignored":calledToday?"called_today":todayOffers?status:"today"),status:calledToday?"all":mode==="inquiries"?"inquiry":(ignored||todayOffers||calledToday?"all":status),sort:mode==="inquiries"?"newest":sort,age:mode==="inquiries"?"all":age,offset:String(offset),...(calledToday?{staffId:callStaffId!}:{})}),{cache:"no-store",signal:controller.signal});
+    const result=await readPhoneCentralResponse<NonNullable<typeof data>>(response,"Liste konnte nicht aktualisiert werden. Bitte erneut versuchen.");
+    if(!controller.signal.aborted){setData(result);setError("");lastLoadedDay=berlinDate(new Date());onLoaded?.(Date.now());}
+   }catch(e){if(!controller.signal.aborted){if(!background)setData(null);setError(e instanceof Error?e.message:"Liste konnte nicht aktualisiert werden.");}}
+   finally{inFlight=false;if(!background&&!controller.signal.aborted)setLoading(false);}
+  }
+  void load();
+  // Refresh only this list: never reset the selected customer, notes or phone state.
+  const timer=setInterval(()=>{
+   if(mode==="inquiries"||berlinDate(new Date())!==lastLoadedDay)void load(true);
+  },mode==="inquiries"?600_000:60_000);
+  return ()=>{clearInterval(timer);controller.abort();};
+ },[status,sort,age,offset,refresh,revision,mode,overdue,todayOffers,ignored,calledToday,callStaffId,onLoaded]);
  const statusOptions=mode==="inquiries"?{all:"Offene Anfragen",called_today:"Heute angerufen",...(canViewFabienne?{fabienne_called_today:"Heute von Fabienne angerufen"}:{})}:{all:"Alle",inquiry:"Anfrage",offer:"Angebot",reminder:"Reminder",offers_today:"Heute verschickte Angebote",offers_3days:"Versendet: letzte 3 Tage",offers_7days:"Versendet: letzte 7 Tage",called_today:"Heute angerufen",...(canViewFabienne?{fabienne_called_today:"Heute von Fabienne angerufen"}:{}),ignored:"Ignorierte"};
  const sortOptions={priority:"Score",overdue:"Fälligkeit",amount:"Betrag",sent:"Angebotsversand"};
  async function complete(lead:VoiceHotLead,status:'ignored'|'active'){
