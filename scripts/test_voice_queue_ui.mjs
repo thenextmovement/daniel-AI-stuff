@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';import{createServer}from'node:http';import{chromium}from'playwright';
-const built=await build({stdin:{contents:`import React,{useState} from'react';import{createRoot}from'react-dom/client';import{HotLeads,LeadPlanner}from'./src/app/ops/voice-copilot/hot-leads';function App(){const[overdue,setOverdue]=useState(false);return <main><input aria-label="Überfällige Anfragen anzeigen" type="checkbox" checked={overdue} onChange={e=>setOverdue(e.target.checked)}/><HotLeads overdue={overdue} mode="inquiries" onSelect={()=>{}} busy={false} revision={0} finishedCall={null}/><HotLeads onSelect={()=>{}} busy={false} revision={0} finishedCall={null}/><LeadPlanner customerId="customer" requestId="request" revision={0} callStartedAt={null} onRecorded={()=>{}} onSaved={()=>{}}/></main>}createRoot(document.getElementById('root')).render(<App/>);`,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,outdir:'/tmp/queue-preview',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'}});
+const built=await build({stdin:{contents:`import React,{useState} from'react';import{createRoot}from'react-dom/client';import{HotLeads,LeadPlanner}from'./src/app/ops/voice-copilot/hot-leads';function App(){const[overdue,setOverdue]=useState(false);return <main><input aria-label="Überfällige Anfragen anzeigen" type="checkbox" checked={overdue} onChange={e=>setOverdue(e.target.checked)}/><HotLeads overdue={overdue} mode="inquiries" onSelect={()=>{}} busy={false} revision={0} finishedCall={null}/><HotLeads staffId='0f828912-0611-4c89-a8d5-89ff52a6c202' onSelect={()=>{}} busy={false} revision={0} finishedCall={null}/><LeadPlanner customerId="customer" requestId="request" revision={0} callStartedAt={null} onRecorded={()=>{}} onSaved={()=>{}}/></main>}createRoot(document.getElementById('root')).render(<App/>);`,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,outdir:'/tmp/queue-preview',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'}});
 const js=built.outputFiles.find(f=>f.path.endsWith('.js')).text,css=built.outputFiles.find(f=>f.path.endsWith('.css'))?.text||'';
 const server=createServer((req,res)=>{res.setHeader('content-type',req.url==='/app.js'?'application/javascript':'text/html');res.end(req.url==='/app.js'?js:`<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:16px;font-family:Arial}main{max-width:620px;margin:auto}${css}</style><div id="root"></div><script src="/app.js"></script>`)});await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch();
 const lead={id:'id',customerId:'customer',requestId:'request',canSchedule:true,stage:1,indicators:['open','open','open'],displayName:'Testkontakt',company:null,phone:'+4930123456',requestCreatedAt:'2026-11-29T10:00:00Z',sourceAt:'2026-12-01T10:00:00Z',revision:0,firstSentAt:null,latestSentAt:null,amount:null,score:null,reasons:["Anfrage eingegangen"],listStatus:null};
@@ -43,6 +43,17 @@ for(const [label,filter] of [['Versendet: letzte 3 Tage','offers_3days'],['Verse
  await Promise.all([page.waitForResponse(r=>new URL(r.url()).searchParams.get('filter')===filter),hot.getByRole('button',{name:label,exact:true}).click()]);
  const q=new URLSearchParams(queries.at(-1));assert.equal(q.get('filter'),filter);assert.equal(q.get('status'),'all');assert.equal(q.get('age'),'all');
 }
+await hot.locator('summary').first().click();
+await Promise.all([page.waitForResponse(r=>new URL(r.url()).searchParams.get('filter')==='called_today'),hot.getByRole('button',{name:'Heute angerufen',exact:true}).click()]);
+await hot.getByText('1 heute angerufene Vorgänge',{exact:true}).waitFor();
+assert.equal(new URLSearchParams(queries.at(-1)).get('staffId'),'0f828912-0611-4c89-a8d5-89ff52a6c202');
+assert.equal(await hot.locator('summary').count(),1);
+assert.equal(await hot.getByRole('button',{name:'Ignorieren',exact:true}).count(),0);
+assert.equal(await hot.getByText('Neueste Anrufe zuerst',{exact:true}).count(),1);
+await hot.screenshot({path:`/tmp/voice-called-today-${width}.png`});
+await hot.locator('summary').first().click();
+await Promise.all([page.waitForResponse(r=>new URL(r.url()).searchParams.get('filter')==='today'),hot.getByRole('button',{name:'Alle',exact:true}).click()]);
+assert.equal(new URLSearchParams(queries.at(-1)).get('sort'),'priority');
 const planner=page.getByRole('region',{name:'Nächsten Anruf planen',exact:true});assert.equal(await planner.locator('details').getAttribute('open'),null);await planner.locator('summary').click();
 await planner.getByRole('button',{name:'Nicht erreicht',exact:true}).click();const popup=page.getByRole('dialog',{name:'Nicht erreicht – Wiedervorlage'});await popup.waitFor();assert.equal(writes.length,3);
 await popup.getByRole('button',{name:'Abbrechen'}).click();assert.equal(writes.length,3);
