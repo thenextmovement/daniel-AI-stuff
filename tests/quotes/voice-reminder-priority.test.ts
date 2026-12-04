@@ -34,3 +34,12 @@ test('confirmed buyer role beats company name and product text; unapproved shado
  assert.equal(agency.highPotential,true);assert.equal(agency.confirmed,true);
  assert.equal(classifyReminder({...confirmed,segment:'NT-4',segmentSource:'shadow'}).highPotential,false);
 });
+
+test('industry labels describe explicit business roles, never names or email providers',()=>{
+ for(const company of ['Adeel Ahmed','EverAfter','Beispiel GmbH'])assert.equal(classifyReminder({company,email:'p@gmail.com'}).label,null);
+ for(const [company,label] of [['Muster Messebau GmbH','Messebauer'],['Muster Ladenbau','Ladenbauer'],['Arztpraxis Dr. Beispiel','Arztpraxis'],['Restaurant Sonne','Gastronomie']]){
+  const buyer=classifyReminder({company});assert.equal(buyer.label,label);assert.equal(buyer.category,'B2B');assert.equal(buyer.confirmed,false);assert.equal(buyer.highPotential,false);
+ }
+ const privateBuyer=classifyReminder({company:'Arztpraxis Beispiel',segment:'NT-8',segmentStatus:'accepted',segmentSource:'manual_ops',taxonomyVersion:'nt_taxonomy_v2_20260819_cx8'});
+ assert.equal(privateBuyer.category,'Privat');assert.equal(privateBuyer.label,null);
+});
