@@ -1230,9 +1230,6 @@
 .leadMenuOptions { width:max-content; max-width:100%; box-sizing:border-box; }
 .leadMenuOptions button { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
-.inquiryTab { display:flex; align-items:center; min-width:0; gap:4px; }
-.inquiryTab > button { flex:1; min-width:max-content; padding-inline:4px; }
-.inquiryTab .overdueToggle { padding:5px; }
 
 @media (min-width:1200px) and (max-width:1600px) {
  .titlebar .callhead { display:grid; grid-template-columns:minmax(185px,0.9fr) minmax(230px,1.15fr) minmax(190px,0.9fr); gap:12px; }
