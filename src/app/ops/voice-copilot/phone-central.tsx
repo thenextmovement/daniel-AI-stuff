@@ -209,7 +209,7 @@ export function PhoneCentral(props: Props) {
       return;
     }
     setContextLoading(true);
-    void fetch("/api/ops/voice-copilot/context?overview=1&requestId="+encodeURIComponent(receivedCall.requestId)+"&customerId="+encodeURIComponent(receivedCall.customerId),
+    void fetch("/api/ops/voice-copilot/context?overview=1&activity=1&requestId="+encodeURIComponent(receivedCall.requestId)+"&customerId="+encodeURIComponent(receivedCall.customerId),
       {cache:"no-store",signal:AbortSignal.timeout(20000)})
       .then(response=>readPhoneCentralResponse<{context:VoiceCustomerContext}>(response,"Die Kundenübersicht ist gerade nicht erreichbar."))
       .then(data=>{
@@ -235,7 +235,7 @@ export function PhoneCentral(props: Props) {
     if (!contact.requestId) return;
     try {
       const response = await fetch(
-        "/api/ops/voice-copilot/context?overview=1&requestId=" + encodeURIComponent(contact.requestId) + "&customerId=" + encodeURIComponent(contact.customerId),
+        "/api/ops/voice-copilot/context?overview=1&activity=1&requestId=" + encodeURIComponent(contact.requestId) + "&customerId=" + encodeURIComponent(contact.customerId),
         { cache: "no-store", signal: AbortSignal.timeout(20000) },
       );
       const data = await readPhoneCentralResponse<{context: VoiceCustomerContext}>(response,
@@ -257,7 +257,7 @@ export function PhoneCentral(props: Props) {
     setContextLoading(true);setContextError("");
     try {
       if(requestId){
-        const response=await fetch("/api/ops/voice-copilot/context?"+new URLSearchParams({overview:"1",requestId,customerId}),{cache:"no-store",signal:AbortSignal.timeout(20000)});
+        const response=await fetch("/api/ops/voice-copilot/context?"+new URLSearchParams({overview:"1",activity:"1",requestId,customerId}),{cache:"no-store",signal:AbortSignal.timeout(20000)});
         const data=await readPhoneCentralResponse<{context:VoiceCustomerContext}>(response,"Kundenakte konnte nicht aktualisiert werden.");
         if(current!==selection.current)return;
         if(data.context?.requestId!==requestId||data.context?.masterCustomerId!==customerId)throw Error("context_mismatch");
@@ -471,7 +471,7 @@ export function PhoneCentral(props: Props) {
           {panel === "contacts" ? <>
             <div className={`${styles.panelTabs} ${styles.contactTabs}`} aria-label="Kundenliste">
               <button type="button" aria-pressed={contactTab==="inquiries"} onClick={()=>setContactTab("inquiries")}>Anfragen <span>({inquiriesTotal??"…"})</span></button>
-              <button type="button" aria-pressed={contactTab==="leads"} onClick={()=>setContactTab("leads")}>Hot-Leads</button>
+              <button type="button" aria-pressed={contactTab==="leads"} onClick={()=>setContactTab("leads")}>Leads & Reminder</button>
               <button type="button" aria-label="Telefonbuch öffnen" title="Kundenverzeichnis" aria-pressed={contactTab==="directory"} onClick={()=>setContactTab("directory")}><BookUser size={18}/></button>
             </div>
             {(["inquiries","leads"] as const).map(mode=><div key={mode} hidden={contactTab!==mode}><HotLeads onTotalChange={mode==="inquiries"?setInquiriesTotal:undefined} staffId={phoneIdentity?.profile?.id} onLoadingChange={mode==="inquiries"?setInquiriesLoading:setLeadsLoading} onLoaded={mode==="inquiries"?setInquiriesLoadedAt:setLeadsLoadedAt} overdue={mode==="inquiries"&&overdue} onOverdueChange={mode==="inquiries"?setOverdue:undefined} mode={mode} busy={busy} revision={listRevision} onChanged={refreshLists} onActionSaved={leadActionSaved} onSelect={contact=>void select(contact)}/></div>)}{contactTab==="directory"?<>

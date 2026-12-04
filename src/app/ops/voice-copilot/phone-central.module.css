@@ -1253,3 +1253,6 @@
 
 .leadVisual { display:flex; flex-direction:column; align-items:flex-start; gap:8px; flex:0 0 64px; }
 .leadVisual .leadThumbnail { flex:none; }
+
+.leadAppointment {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;margin:10px 0;padding:9px 11px;border-left:3px solid #47755f;border-radius:4px;background:#edf5ef;color:#254d39;font-size:12px;line-height:1.5;}
+.leadAppointment time {font-variant-numeric:tabular-nums;}
