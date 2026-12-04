@@ -1199,10 +1199,10 @@
 }
 
 /* Shared queue controls and request/offer progress. */
-.centralHeading { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
-.centralHeading h1 { margin-right:auto; }
+.centralHeading { display:flex; flex-wrap:nowrap; align-items:center; gap:8px; min-height:44px; }
+.centralHeading h1 { margin-right:auto; white-space:nowrap; min-width:0; }
 .centralRefresh { display:flex; align-items:center; gap:8px; margin-left:auto; min-width:0; max-width:100%; }
-.centralRefresh > span { font-size:11px; color:#68766e; max-width:170px; }
+.centralRefresh > span { font-size:11px; color:#68766e; white-space:nowrap; }
 .centralRefresh > button { padding:9px; flex-shrink:0; }
 .refreshSpin { animation:centralRefreshSpin 1s linear infinite; }
 @keyframes centralRefreshSpin { to { transform:rotate(360deg); } }
