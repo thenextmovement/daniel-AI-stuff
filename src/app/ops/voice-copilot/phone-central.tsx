@@ -98,6 +98,7 @@ export function PhoneCentral(props: Props) {
   const [headerLead,setHeaderLead]=useState<VoiceHotLead|null>(null);
   const currentLead=headerLead && headerLead.customerId===briefCustomerId && (headerLead.requestId===briefRequestId||headerLead.id===briefRequestId)?headerLead:null;
   const [customerRevision,setCustomerRevision]=useState(0);
+  const [detailRevision,setDetailRevision]=useState(0);
   const [inquiriesLoading,setInquiriesLoading]=useState(false),[leadsLoading,setLeadsLoading]=useState(false),[customerLoading,setCustomerLoading]=useState(false);
   const refreshing=loading||inquiriesLoading||leadsLoading||customerLoading;
   const [contactDetails,setContactDetails]=useState<CustomerEditorData|null>(null);
@@ -240,6 +241,22 @@ export function PhoneCentral(props: Props) {
       if (current === selection.current) setContextLoading(false);
     }
   }
+  async function refreshCustomer() {
+    if (!briefCustomerId || contextLoading) return;
+    const customerId=briefCustomerId, requestId=briefRequestId, current=selection.current;
+    setContextLoading(true);setContextError("");
+    try {
+      if(requestId){
+        const response=await fetch("/api/ops/voice-copilot/context?"+new URLSearchParams({overview:"1",requestId,customerId}),{cache:"no-store",signal:AbortSignal.timeout(20000)});
+        const data=await readPhoneCentralResponse<{context:VoiceCustomerContext}>(response,"Kundenakte konnte nicht aktualisiert werden.");
+        if(current!==selection.current)return;
+        if(data.context?.requestId!==requestId||data.context?.masterCustomerId!==customerId)throw Error("context_mismatch");
+        props.onSelect(data.context);
+      }
+      if(current===selection.current){setCustomerRevision(n=>n+1);setDetailRevision(n=>n+1);}
+    }catch{if(current===selection.current)setContextError("Kundenakte konnte nicht aktualisiert werden. Der bisherige Stand bleibt geöffnet.");}
+    finally{if(current===selection.current)setContextLoading(false);}
+  }
   async function customerSaved(data: CustomerEditorData) {
     const id=data.customer.id;
     setContactDetails(data);
@@ -340,7 +357,7 @@ export function PhoneCentral(props: Props) {
                 {customer ? initials(name) : <Phone size={23} />}
               </span>
               <div className={styles.customerIdentity}>
-                <div className={styles.customerNameRow}><h2>{browserPhone.call && !customer ? browserPhone.call.phone : name}</h2>{briefCustomerId && <CustomerEditor key={briefCustomerId} customerId={briefCustomerId} disabled={busy} onSaved={customerSaved} onDial={callContact}/>}</div>
+                <div className={styles.customerNameRow}><h2>{browserPhone.call && !customer ? browserPhone.call.phone : name}</h2>{briefCustomerId && <CustomerEditor key={briefCustomerId} customerId={briefCustomerId} disabled={busy} onSaved={customerSaved} onDial={callContact}/>}{briefCustomerId && <button type="button" className={styles.button} aria-label="Kundenakte aktualisieren" title="Nur diese Kundenakte aktualisieren" disabled={contextLoading} onClick={()=>void refreshCustomer()}><RefreshCw size={18}/></button>}</div>
                 {!customer && <p>{browserPhone.call ? browserPhone.call.customerId ? "Kundenanruf · kein Vorgang geöffnet" : "Freier Anruf · ohne Kundenzuordnung" : "Kontakt auswählen oder links eine Nummer wählen."}</p>}
                 {contextLoading && <small role="status">Gesprächsübersicht wird geladen …</small>}
 
@@ -598,15 +615,15 @@ export function PhoneCentral(props: Props) {
 
                 </>
               ) : null}
-              {briefCustomerId && briefRequestId && <LeadPlanner compact={props.workspace === "prepare" && !!selected?.requestId} key={briefCustomerId+":"+briefRequestId} customerId={briefCustomerId} requestId={briefRequestId} revision={callHistoryRevision} callStartedAt={leadCallStart?.customerId===briefCustomerId&&leadCallStart.requestId===briefRequestId?leadCallStart.startedAt:null} onRecorded={()=>setLeadCallStart(null)} onSaved={refreshCallHistory} onActionSaved={setLastLeadAction} onLeadChange={setHeaderLead}/>}
-              {props.workspace === "prepare" && selected?.requestId && <CallNotes revision={callHistoryRevision} key={selected.requestId} requestId={selected.requestId} target={selectedNoteCall} onSaved={refreshCallHistory}/>}
+              {briefCustomerId && briefRequestId && <LeadPlanner compact={props.workspace === "prepare" && !!selected?.requestId} key={briefCustomerId+":"+briefRequestId} customerId={briefCustomerId} requestId={briefRequestId} revision={callHistoryRevision+detailRevision} callStartedAt={leadCallStart?.customerId===briefCustomerId&&leadCallStart.requestId===briefRequestId?leadCallStart.startedAt:null} onRecorded={()=>setLeadCallStart(null)} onSaved={refreshCallHistory} onActionSaved={setLastLeadAction} onLeadChange={setHeaderLead}/>}
+              {props.workspace === "prepare" && selected?.requestId && <CallNotes revision={callHistoryRevision+detailRevision} key={selected.requestId} requestId={selected.requestId} target={selectedNoteCall} onSaved={refreshCallHistory}/>}
               {props.children}
               {props.workspace === "prepare" && selected?.requestId && briefCustomerId && canViewFabienneCommission(phoneIdentity?.profile?.id) && <div className={styles.storeVisitAction}><StoreVisit key={selected.requestId} requestId={selected.requestId} customerId={briefCustomerId} staffId={phoneIdentity?.profile?.id} onSaved={refreshCallHistory}/></div>}
             </section>
             <aside className={styles.context} aria-label="Kundenübersicht">
               {!briefCustomerId && <RecentCalls busy={busy} onSelect={select} onNumber={phone=>{changeNumber(phone);setPanel("dial");}}/>}
               {briefCustomerId && <CustomerBrief key={briefCustomerId + ":" + briefRequestId}
-                id={briefCustomerId} requestId={briefRequestId} context={selected} revision={callHistoryRevision} onNoteTarget={(callId,time)=>{
+                id={briefCustomerId} requestId={briefRequestId} context={selected} revision={callHistoryRevision+detailRevision} onNoteTarget={(callId,time)=>{
                   selectNoteTarget(callId,time); document.getElementById("voice-call-note")?.focus();
                 }}/>}
               {selected && props.hints.length ? (

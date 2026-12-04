@@ -8,7 +8,7 @@ const js=built.outputFiles.find(f=>f.path.endsWith('.js')).text,css=built.output
 const server=createServer((req,res)=>{res.setHeader('content-type',req.url==='/app.js'?'application/javascript':'text/html');res.end(req.url==='/app.js'?js:'<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}'+css+'</style><div id="root"></div><script src="/app.js"></script>')});await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch();
 try{for(const width of [390,760,1100,1280,1440,1600]){
  const page=await browser.newPage({viewport:{width,height:1000}}),errors=[],writes=[];
- let lost=false,refreshes=0,queueReads=0;
+ let lost=false,refreshes=0,queueReads=0,noteReads=0;
  page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/*',async r=>{
   const u=new URL(r.request().url());if(u.hostname!=='127.0.0.1')return r.abort();
@@ -19,8 +19,10 @@ try{for(const width of [390,760,1100,1280,1440,1600]){
   }
   assert.equal(r.request().method(),'GET','No unrelated writes');
   let data={ok:true,results:[],entries:[],brief:[],notes:[],calls:[],nextOffset:null,total:0};
-  if(u.pathname.endsWith('/hot-leads')){queueReads++;if(lost)refreshes++;data={...data,total:0};}
+  if(u.pathname.endsWith('/hot-leads')){if(u.searchParams.has('filter'))queueReads++;if(lost)refreshes++;data={...data,total:0};}
   if(u.pathname.endsWith('/voice-phone'))data={ok:true,enabled:false,team:[],profile:null,browserCallingAvailable:false,mobileCallingAvailable:false};
+  if(u.pathname.endsWith('/context')&&u.searchParams.get('overview')==='1')data={ok:true,context};
+  if(u.pathname.endsWith('/notes')){noteReads++;data={notes:[{id:'note-test',note:noteReads>1?'Neue gemeinsame Notiz':'Vorherige Notiz',authorLabel:'Rahim • ops-session via example.test',createdAt:'2026-12-04T11:00:00Z'}]};}
   if(u.pathname.endsWith('/links'))data={links:{offer:'https://example.test/offer'}};
   if(u.pathname.endsWith('/orders'))data={count:0,totals:[],orders:[]};
   if(u.pathname.endsWith('/customer'))data={ok:true,customer:{customer_organization_id:'org',display_name:context.customer.displayName},organizations:[{id:'org',name:context.customer.company}],organizationManuallySet:false,emails:[],phones:[]};
@@ -35,6 +37,17 @@ try{for(const width of [390,760,1100,1280,1440,1600]){
   assert.ok(queueReads>before,'Explicit reload: '+name);
   await page.waitForTimeout(100);
  }
+ const draft=page.getByRole('textbox',{name:'Gesprächsnotiz'});
+ await draft.fill('Ungespeicherter Entwurf');
+ const beforeCustomer=queueReads,beforeNotes=noteReads;
+ await page.getByRole('button',{name:'Kundenakte aktualisieren',exact:true}).click();
+ await page.waitForFunction(()=>document.body.innerText.includes('Neue gemeinsame Notiz'));
+ await page.waitForTimeout(150);
+ assert.equal(queueReads,beforeCustomer,'Customer refresh must not reload queues');
+ assert.ok(noteReads>beforeNotes,'Customer refresh reloads notes');
+ assert.equal(await draft.inputValue(),'Ungespeicherter Entwurf','Draft survives refresh');
+ assert.ok(await page.getByRole('heading',{name:context.customer.displayName,exact:true}).count(),'Selected customer stays open');
+ await page.getByText('Rahim ·', {exact:false}).first().waitFor();
  const button=page.getByRole('button',{name:'Kunde hat abgesagt',exact:true});await button.waitFor();
  await page.waitForTimeout(600);
  await page.screenshot({path:'/tmp/voice-decline-frame-'+width+'.png',fullPage:true});

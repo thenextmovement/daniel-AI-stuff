@@ -6,7 +6,7 @@ import {requireVoiceUuid} from "./voice-platform-contract";
 import {berlinDate,shiftLeadDate,leadQueue,contactSegment,type HotLeadState,type LeadStage,type LeadProgress} from "./voice-hot-lead-rules";
 import type {VoiceDirectoryContact} from "./voice-directory";
 type Offer={id:string;trelloCardId:string|null;offerNumber:string|null;status:string;totalGross:number;currency:string;createdAt:string;sentAt:string|null;latestSentAt?:string|null;viewedAt:string|null;closed:boolean;priority?:{score:number;level:string;label:string;detail:string}|null};
-type Candidate={can_receive_callback?:boolean;stage?:LeadStage|null;due_at?:string|null;outcomes?:LeadProgress["outcomes"];offer_ids?:string[];id:string;request_id:string;customer_id:string;trello_card_id:string|null;title:string|null;created_at:string;status:string;deal_status:string|null;name:string|null;company:string|null;company_name:string|null;email:string|null;phone:string|null;additional_phones:string[];estimated_amount:number|null;list_status:LeadProgress["status"];source_at:string|null;handled_at:string|null;due_date:string|null;revision:number;last_confirmed_call:string|null;blocked:boolean;callback_at:string|null};
+type Candidate={alias_cards?:string[];can_receive_callback?:boolean;stage?:LeadStage|null;due_at?:string|null;outcomes?:LeadProgress["outcomes"];offer_ids?:string[];id:string;request_id:string;customer_id:string;trello_card_id:string|null;title:string|null;created_at:string;status:string;deal_status:string|null;name:string|null;company:string|null;company_name:string|null;email:string|null;phone:string|null;additional_phones:string[];estimated_amount:number|null;list_status:LeadProgress["status"];source_at:string|null;handled_at:string|null;due_date:string|null;revision:number;last_confirmed_call:string|null;blocked:boolean;callback_at:string|null};
 export type VoiceHotLead=VoiceDirectoryContact & {calledAt?:string;canReceiveCallback?:boolean;firstSentAt:string|null;latestSentAt?:string|null;stage:LeadStage;indicators:ReturnType<typeof leadQueue>["indicators"];overdueDays:number;needsPlanning:boolean;dueAt:string|null;listStatus:LeadProgress["status"];score:Offer["priority"]|null;capturedAt:string;canSchedule:boolean;id:string;amount:number|null;currency:string;segment:"B2B"|"Privat"|null;sourceAt:string;offerNumber:string|null;reasons:string[];priority:number;revision:number;dueDate:string|null};
 const invalid=(message:string)=>new QuoteValidationError(message,["invalid_hot_lead"],422);
 async function candidates(filter:Record<string,string>){
@@ -14,10 +14,22 @@ async function candidates(filter:Record<string,string>){
  for(let offset=0;offset<10000;offset+=500){
   const page=await supabaseRequest<Candidate[]>("voice_hot_lead_candidates",{signal:AbortSignal.timeout(15000)},{select:"*",...filter,order:"id.asc",offset,limit:500});
   if(!Array.isArray(page))throw Error("Invalid lead response");
-  all.push(...page);if(page.length<500)return all;
+  all.push(...page);if(page.length<500)return withOfferAliases(all);
  }
  throw Error("Lead result exceeds safe paging limit");
 }
+async function withOfferAliases(rows:Candidate[]){
+ const refs=[...new Set(rows.map(r=>r.request_id))].filter(id=>/^[a-f0-9-]{36}$/i.test(id));
+ const byRequest=new Map<string,string[]>();
+ for(let i=0;i<refs.length;i+=100){
+  const aliases=await supabaseRequest<Array<{request_id:string;alias_trello_card_id:string}>>("trello_card_aliases",{signal:AbortSignal.timeout(15000)},{select:"request_id,alias_trello_card_id",request_id:"in.("+refs.slice(i,i+100).join(",")+")",limit:10000});
+  for(const a of aliases)if(refs.includes(a.request_id)&&/^[a-f0-9]{24}$/.test(a.alias_trello_card_id)){
+   byRequest.set(a.request_id,[...(byRequest.get(a.request_id)||[]),a.alias_trello_card_id]);
+  }
+ }
+ return rows.map(row=>({...row,alias_cards:byRequest.get(row.request_id)||[]}));
+}
+function offerCards(row:Candidate){return [...(row.trello_card_id?[row.trello_card_id]:[]),...(row.alias_cards||[])];}
 async function offers(filter:{since:string}|{cardIds:string}|{ids:string}){
  const base=process.env.NEONTRIP_OFFERS_BASE_URL?.replace(/\/+$/,"");
  const key=process.env.NEONTRIP_OFFERS_INTERNAL_API_KEY;
@@ -35,7 +47,7 @@ async function offers(filter:{since:string}|{cardIds:string}|{ids:string}){
  throw Error("Offers feed exceeds safe paging limit");
 }
 async function offersForRows(rows:Candidate[]){
- const cards=[...new Set(rows.flatMap(r=>r.trello_card_id?[r.trello_card_id]:[]))].filter(x=>/^[a-f0-9]{24}$/.test(x));
+ const cards=[...new Set(rows.flatMap(offerCards))].filter(x=>/^[a-f0-9]{24}$/.test(x));
  const ids=[...new Set(rows.flatMap(r=>r.offer_ids||[]))].filter(x=>/^[a-zA-Z0-9_-]{1,100}$/.test(x));
  const all:Offer[]=[];
  for(let i=0;i<cards.length;i+=100)all.push(...await offers({cardIds:cards.slice(i,i+100).join(",")}));
@@ -44,7 +56,7 @@ async function offersForRows(rows:Candidate[]){
  return [...new Map(all.map(o=>[o.id,o])).values()];
 }
 function rowOffer(row:Candidate,all:Offer[]){
- const matching=all.filter(o=>row.offer_ids?.includes(o.id)||(row.trello_card_id&&o.trelloCardId===row.trello_card_id));
+ const matching=all.filter(o=>row.offer_ids?.includes(o.id)||(o.trelloCardId&&offerCards(row).includes(o.trelloCardId)));
  const chosen=matching.sort((a,b)=>Number(b.closed)-Number(a.closed)||Date.parse(b.createdAt)-Date.parse(a.createdAt))[0];
  if(!chosen)return undefined;
  const firstSent=matching.flatMap(o=>o.sentAt?[o.sentAt]:[]).sort((a,b)=>Date.parse(a)-Date.parse(b))[0]??null;

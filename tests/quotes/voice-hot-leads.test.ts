@@ -247,3 +247,23 @@ test('new confirmed send after an earlier reached offer opens a fresh offer call
   const lead=data.results[0];assert.equal(lead.stage,2);assert.deepEqual(lead.indicators,['reached','open','open']);assert.equal(lead.listStatus,'active');assert.equal(lead.sourceAt,latest);assert.equal(lead.firstSentAt,first);assert.equal(lead.revision,7);
  }finally{globalThis.fetch=oldFetch;for(const key of Object.keys(process.env))if(!(key in env))delete process.env[key];Object.assign(process.env,env);}
 });
+
+test("confirmed Trello alias links an existing offer to the inquiry phase",async()=>{
+ const original=globalThis.fetch,env={...process.env};
+ const requestId="11111111-1111-4111-8111-111111111111",card="aaaaaaaaaaaaaaaaaaaaaaaa",alias="bbbbbbbbbbbbbbbbbbbbbbbb";
+ const row={id:requestId,request_id:requestId,customer_id:"22222222-2222-4222-8222-222222222222",trello_card_id:card,offer_ids:[],created_at:"2026-11-18T10:00:00Z",status:"new",deal_status:"open",list_status:"reached",stage:1,outcomes:{1:"reached"},handled_at:"2026-12-04T11:00:00Z",additional_phones:[],revision:1,blocked:false};
+ const offer={id:"alias_offer",trelloCardId:alias,offerNumber:"TEST",status:"SENT",totalGross:100,currency:"EUR",createdAt:"2026-11-19T10:00:00Z",sentAt:"2026-11-20T10:00:00Z",viewedAt:null,closed:false};
+ try{
+  Object.assign(process.env,{SUPABASE_URL:"https://db.invalid",SUPABASE_SERVICE_ROLE_KEY:"test",NEONTRIP_OFFERS_BASE_URL:"https://offers.invalid",NEONTRIP_OFFERS_INTERNAL_API_KEY:"test"});
+  globalThis.fetch=async input=>{
+   const url=new URL(String(input));
+   if(url.pathname.endsWith("/trello_card_aliases"))return Response.json([{request_id:requestId,alias_trello_card_id:alias},{request_id:"foreign",alias_trello_card_id:"cccccccccccccccccccccccc"}]);
+   if(url.hostname==="offers.invalid")return Response.json({results:url.searchParams.get("cardIds")?.includes(alias)?[offer]:[],nextCursor:null});
+   return Response.json([row]);
+  };
+  const data=await listVoiceHotLeads("today","priority",0,new Date("2026-12-04T12:00:00Z"));
+  assert.equal(data.results[0].stage,2);
+  assert.equal(data.results[0].offerNumber,"TEST");
+  assert.equal(data.results[0].firstSentAt,offer.sentAt);
+ }finally{globalThis.fetch=original;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
+});
