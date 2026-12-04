@@ -1162,6 +1162,7 @@
 .leadConfirm .leadActions button {flex:1 0 110px;min-height:42px;}
 
 .contactTabs { grid-template-columns:auto minmax(0,1fr) 34px; }
+.contactTabs button { font-size:12px; padding-inline:4px; white-space:nowrap; }
 
 /* Compact content cards within the existing layout. */
 .detailgrid[data-compact-panels="true"] { gap:12px; padding:16px; align-items:start; }
