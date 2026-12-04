@@ -1,7 +1,7 @@
 "use client";
 import {COMMISSION_STAFF,canViewFabienneCommission} from "@/lib/ops/voice-commission";
 import {useEffect,useRef,useState} from "react";
-import {ChevronDown,SlidersHorizontal,ArrowDownWideNarrow} from "lucide-react";
+import {ChevronDown,SlidersHorizontal,ArrowDownWideNarrow,Info} from "lucide-react";
 import {Temporal} from "@js-temporal/polyfill";
 import type {VoiceDirectoryContact} from "@/lib/ops/voice-directory";
 import type {VoiceHotLead} from "@/lib/ops/voice-hot-leads";
@@ -18,11 +18,11 @@ export function LeadScore({lead}:{lead:VoiceHotLead}){return <span className={st
 export function LeadInfo({lead}:{lead:VoiceHotLead}){
  const info=lead.intelligence;
  return <details className={styles.leadInfo} onMouseEnter={e=>{e.currentTarget.open=true;}} onMouseLeave={e=>{if(!e.currentTarget.contains(document.activeElement))e.currentTarget.open=false;}} onFocus={e=>{e.currentTarget.open=true;}} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false;}} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}>
-  <summary onClick={e=>{e.preventDefault();e.currentTarget.parentElement?.setAttribute("open","");}} aria-label="Warum ist dieser Vorgang relevant?">ⓘ</summary>
+  <summary onClick={e=>{e.preventDefault();e.currentTarget.parentElement?.setAttribute("open","");}} aria-label="Warum ist dieser Vorgang relevant?"><Info size={15} aria-hidden="true"/></summary>
   <div className={styles.leadInfoPanel}>
    <strong>Warum dieser Vorgang?</strong>
    <p>{lead.dueAt||lead.listStatus==='scheduled'?'Manuell vereinbarter Rückruf: hat Vorrang in der empfohlenen Reihenfolge.':`${lead.overdueDays} Tage überfällig. Danach zählen bestätigtes Potenzial und Angebots-Score.`}</p>
-   <p>{lead.score?`Angebots-Score ${lead.score.score}/100: ${lead.score.detail}`:'Kein Angebots-Score vorhanden.'}</p>
+   <p>{lead.score?`Angebots-Score ${lead.score.score}/100: ${lead.score.detail||lead.score.label||"Keine zusätzliche Begründung vorhanden."}`:'Kein Angebots-Score vorhanden.'}</p>
    <p>{info?.previousOrders==null?'Bestellhistorie nicht verfügbar.':info.previousOrders>0?`${info.previousOrders} frühere Bestellung(en) dieses Kunden vor dieser Anfrage. Tests und Stornos ausgeschlossen.`:'Keine frühere Bestellung in der verknüpften Kundenhistorie gefunden.'} {info?.previousRequests!=null?`${info.previousRequests} frühere Anfrage(n).`:''}</p>
    <p>{info?.researchStatus||'Noch keine Recherche verfügbar'}. {info?.reason|| (lead.buyer?.label?'Branchenhinweis aus der vorhandenen Kundeneinordnung.':'Branche noch nicht belegt.')}</p>
    {info?.sources.map(url=><a key={url} href={url} target="_blank" rel="noreferrer">{new URL(url).hostname}</a>)}
