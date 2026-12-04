@@ -35,6 +35,7 @@ try{for(const width of [390,760,1100,1280,1440,1600]){
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.waitForTimeout(500);assert.deepEqual(errors,[]);
  const initialReads=queueReads,initialOverviewReads=overviewReads;
+ assert.equal(initialReads,2,"Initial staff identity must not restart the two queues");
  const headingBefore=await page.getByRole("heading",{name:"Telefonzentrale",exact:true}).boundingBox();
  const refreshBefore=await page.getByRole("button",{name:"Telefonzentrale aktualisieren",exact:true}).boundingBox();
  for(const name of ['Hot-Leads','Anfragen','Hot-Leads','Anfragen']){

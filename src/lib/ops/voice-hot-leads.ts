@@ -9,23 +9,32 @@ type Offer={id:string;trelloCardId:string|null;offerNumber:string|null;status:st
 type Candidate={alias_cards?:string[];can_receive_callback?:boolean;stage?:LeadStage|null;due_at?:string|null;outcomes?:LeadProgress["outcomes"];offer_ids?:string[];id:string;request_id:string;customer_id:string;trello_card_id:string|null;title:string|null;created_at:string;status:string;deal_status:string|null;name:string|null;company:string|null;company_name:string|null;email:string|null;phone:string|null;additional_phones:string[];estimated_amount:number|null;list_status:LeadProgress["status"];source_at:string|null;handled_at:string|null;due_date:string|null;revision:number;last_confirmed_call:string|null;blocked:boolean;callback_at:string|null};
 export type VoiceHotLead=VoiceDirectoryContact & {calledAt?:string;canReceiveCallback?:boolean;firstSentAt:string|null;latestSentAt?:string|null;stage:LeadStage;indicators:ReturnType<typeof leadQueue>["indicators"];overdueDays:number;needsPlanning:boolean;dueAt:string|null;listStatus:LeadProgress["status"];score:Offer["priority"]|null;capturedAt:string;canSchedule:boolean;id:string;amount:number|null;currency:string;segment:"B2B"|"Privat"|null;sourceAt:string;offerNumber:string|null;reasons:string[];priority:number;revision:number;dueDate:string|null};
 const invalid=(message:string)=>new QuoteValidationError(message,["invalid_hot_lead"],422);
-async function candidates(filter:Record<string,string>){
+// Keep independent batches concurrent, with a fixed limit and stable result order.
+async function inBatches<T,R>(items:T[],read:(batch:T[])=>Promise<R[]>){
+ const results:R[]=[];
+ for(let i=0;i<items.length;i+=400){
+  const pending:Promise<R[]>[]=[];
+  for(let j=i;j<Math.min(i+400,items.length);j+=100)pending.push(read(items.slice(j,j+100)));
+  const settled=await Promise.allSettled(pending);
+  for(const result of settled){if(result.status==='rejected')throw result.reason;results.push(...result.value);}
+ }
+ return results;
+}
+async function candidates(filter:Record<string,string>,includeAliases=true):Promise<Candidate[]>{
  const all:Candidate[]=[];
  for(let offset=0;offset<10000;offset+=500){
   const page=await supabaseRequest<Candidate[]>("voice_hot_lead_candidates",{signal:AbortSignal.timeout(15000)},{select:"*",...filter,order:"id.asc",offset,limit:500});
   if(!Array.isArray(page))throw Error("Invalid lead response");
-  all.push(...page);if(page.length<500)return withOfferAliases(all);
+  all.push(...page);if(page.length<500)return includeAliases?withOfferAliases(all):all;
  }
  throw Error("Lead result exceeds safe paging limit");
 }
 async function withOfferAliases(rows:Candidate[]){
  const refs=[...new Set(rows.map(r=>r.request_id))].filter(id=>/^[a-f0-9-]{36}$/i.test(id));
  const byRequest=new Map<string,string[]>();
- for(let i=0;i<refs.length;i+=100){
-  const aliases=await supabaseRequest<Array<{request_id:string;alias_trello_card_id:string}>>("trello_card_aliases",{signal:AbortSignal.timeout(15000)},{select:"request_id,alias_trello_card_id",request_id:"in.("+refs.slice(i,i+100).join(",")+")",limit:10000});
-  for(const a of aliases)if(refs.includes(a.request_id)&&/^[a-f0-9]{24}$/.test(a.alias_trello_card_id)){
-   byRequest.set(a.request_id,[...(byRequest.get(a.request_id)||[]),a.alias_trello_card_id]);
-  }
+ const aliases=await inBatches(refs,batch=>supabaseRequest<Array<{request_id:string;alias_trello_card_id:string}>>("trello_card_aliases",{signal:AbortSignal.timeout(15000)},{select:"request_id,alias_trello_card_id",request_id:"in.("+batch.join(",")+")",limit:10000}));
+ for(const a of aliases)if(refs.includes(a.request_id)&&/^[a-f0-9]{24}$/.test(a.alias_trello_card_id)){
+  byRequest.set(a.request_id,[...(byRequest.get(a.request_id)||[]),a.alias_trello_card_id]);
  }
  return rows.map(row=>({...row,alias_cards:byRequest.get(row.request_id)||[]}));
 }
@@ -49,10 +58,9 @@ async function offers(filter:{since:string}|{cardIds:string}|{ids:string}){
 async function offersForRows(rows:Candidate[]){
  const cards=[...new Set(rows.flatMap(offerCards))].filter(x=>/^[a-f0-9]{24}$/.test(x));
  const ids=[...new Set(rows.flatMap(r=>r.offer_ids||[]))].filter(x=>/^[a-zA-Z0-9_-]{1,100}$/.test(x));
- const all:Offer[]=[];
- for(let i=0;i<cards.length;i+=100)all.push(...await offers({cardIds:cards.slice(i,i+100).join(",")}));
+ const all=await inBatches(cards,batch=>offers({cardIds:batch.join(",")}));
  const missing=ids.filter(id=>!all.some(o=>o.id===id));
- for(let i=0;i<missing.length;i+=100)all.push(...await offers({ids:missing.slice(i,i+100).join(",")}));
+ all.push(...await inBatches(missing,batch=>offers({ids:batch.join(",")})));
  return [...new Map(all.map(o=>[o.id,o])).values()];
 }
 function rowOffer(row:Candidate,all:Offer[]){
@@ -89,13 +97,18 @@ export async function listVoiceHotLeads(filter:string,sort:string,offset:number,
  const today=berlinDate(now);
  // Fixed rollout baseline: preserve the existing three-week workset, never age out its overdue items.
  const since="2026-11-02T00:00:00+01:00";
- const rows=await candidates({or:`(created_at.gte.${since},list_status.not.is.null)`});
- const recentOffers=await offers({since});
+ const [candidateResult,offerResult]=await Promise.allSettled([
+  candidates({or:`(created_at.gte.${since},list_status.not.is.null)`},false),
+  offers({since}),
+ ]);
+ if(candidateResult.status==='rejected')throw candidateResult.reason;
+ if(offerResult.status==='rejected')throw offerResult.reason;
+ const rows=candidateResult.value,recentOffers=offerResult.value;
  const cards=[...new Set(recentOffers.flatMap(o=>o.trelloCardId&&/^[a-f0-9]{24}$/.test(o.trelloCardId)?[o.trelloCardId]:[]))];
- for(let i=0;i<cards.length;i+=100)rows.push(...await candidates({trello_card_id:"in.("+cards.slice(i,i+100).join(",")+")"}));
+ rows.push(...await inBatches(cards,batch=>candidates({trello_card_id:"in.("+batch.join(",")+")"},false)));
  const ids=recentOffers.map(o=>o.id);
- for(let i=0;i<ids.length;i+=100)rows.push(...await candidates({offer_ids:"ov.{"+ids.slice(i,i+100).join(",")+"}"}));
- const unique=[...new Map(rows.map(r=>[r.id,r])).values()].filter(r=>!r.blocked&&r.list_status!=="no_followup"&&!["won","lost","closed","duplicate_closed","internal_test","legacy_ghost"].includes(r.status));
+ rows.push(...await inBatches(ids,batch=>candidates({offer_ids:"ov.{"+batch.join(",")+"}"},false)));
+ const unique=await withOfferAliases([...new Map(rows.map(r=>[r.id,r])).values()].filter(r=>!r.blocked&&r.list_status!=="no_followup"&&!["won","lost","closed","duplicate_closed","internal_test","legacy_ghost"].includes(r.status)));
  const allOffers=await offersForRows(unique);
  const results=unique.flatMap(row=>{
   const offer=rowOffer(row,allOffers),lead=toLead(row,offer,now);
