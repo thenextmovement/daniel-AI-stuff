@@ -1,3 +1,4 @@
+import {Temporal} from "@js-temporal/polyfill";
 import {getOfferById} from "./offers";
 import {supabaseRequest,supabaseRpc,SupabaseRestError} from "@/lib/quotes/supabase-rest";
 import {QuoteValidationError} from "@/lib/quotes/validation";
@@ -6,7 +7,7 @@ import {berlinDate,shiftLeadDate,leadQueue,contactSegment,type HotLeadState,type
 import type {VoiceDirectoryContact} from "./voice-directory";
 type Offer={id:string;trelloCardId:string|null;offerNumber:string|null;status:string;totalGross:number;currency:string;createdAt:string;sentAt:string|null;latestSentAt?:string|null;viewedAt:string|null;closed:boolean;priority?:{score:number;level:string;label:string;detail:string}|null};
 type Candidate={can_receive_callback?:boolean;stage?:LeadStage|null;due_at?:string|null;outcomes?:LeadProgress["outcomes"];offer_ids?:string[];id:string;request_id:string;customer_id:string;trello_card_id:string|null;title:string|null;created_at:string;status:string;deal_status:string|null;name:string|null;company:string|null;company_name:string|null;email:string|null;phone:string|null;additional_phones:string[];estimated_amount:number|null;list_status:LeadProgress["status"];source_at:string|null;handled_at:string|null;due_date:string|null;revision:number;last_confirmed_call:string|null;blocked:boolean;callback_at:string|null};
-export type VoiceHotLead=VoiceDirectoryContact & {canReceiveCallback?:boolean;firstSentAt:string|null;latestSentAt?:string|null;stage:LeadStage;indicators:ReturnType<typeof leadQueue>["indicators"];overdueDays:number;needsPlanning:boolean;dueAt:string|null;listStatus:LeadProgress["status"];score:Offer["priority"]|null;capturedAt:string;canSchedule:boolean;id:string;amount:number|null;currency:string;segment:"B2B"|"Privat"|null;sourceAt:string;offerNumber:string|null;reasons:string[];priority:number;revision:number;dueDate:string|null};
+export type VoiceHotLead=VoiceDirectoryContact & {calledAt?:string;canReceiveCallback?:boolean;firstSentAt:string|null;latestSentAt?:string|null;stage:LeadStage;indicators:ReturnType<typeof leadQueue>["indicators"];overdueDays:number;needsPlanning:boolean;dueAt:string|null;listStatus:LeadProgress["status"];score:Offer["priority"]|null;capturedAt:string;canSchedule:boolean;id:string;amount:number|null;currency:string;segment:"B2B"|"Privat"|null;sourceAt:string;offerNumber:string|null;reasons:string[];priority:number;revision:number;dueDate:string|null};
 const invalid=(message:string)=>new QuoteValidationError(message,["invalid_hot_lead"],422);
 async function candidates(filter:Record<string,string>){
  const all:Candidate[]=[];
@@ -70,8 +71,9 @@ function queueFor(row:Candidate,offer:Offer|undefined,now:Date){
  const fresh=hasNewOfferCycle(row,offer);
  return leadQueue(row.created_at,(fresh?offer?.latestSentAt:offer?.sentAt)??null,{status:effectiveListStatus(row,offer),stage:fresh?2:row.stage??null,dueDate:fresh?null:row.due_date,dueAt:fresh?null:row.due_at??null,outcomes:fresh?(row.outcomes?.[1]?{1:row.outcomes[1]}:{}):row.outcomes??{},handledAt:row.handled_at},row.callback_at,now);
 }
-export async function listVoiceHotLeads(filter:string,sort:string,offset:number,now=new Date(),status="all",score="all",age="all"){
- if(!["all","1","3","5","7","14","30","60","90"].includes(age)||!["today","recent","inquiries","inquiries_overdue","offers_today","offers_3days","offers_7days","ignored"].includes(filter)||!["priority","amount","newest","overdue","sent"].includes(sort)||!Number.isSafeInteger(offset)||offset<0||offset>10000||!["all","inquiry","offer","reminder"].includes(status)||!["all","very_hot","hot","warm_plus","warm","cold","low_intent","problem","paused","unknown"].includes(score))throw invalid("Ungültiger Listenfilter.");
+export async function listVoiceHotLeads(filter:string,sort:string,offset:number,now=new Date(),status="all",score="all",age="all",staffId=""){
+ if(!["all","1","3","5","7","14","30","60","90"].includes(age)||!["called_today","today","recent","inquiries","inquiries_overdue","offers_today","offers_3days","offers_7days","ignored"].includes(filter)||!["priority","amount","newest","overdue","sent"].includes(sort)||!Number.isSafeInteger(offset)||offset<0||offset>10000||!["all","inquiry","offer","reminder"].includes(status)||!["all","very_hot","hot","warm_plus","warm","cold","low_intent","problem","paused","unknown"].includes(score))throw invalid("Ungültiger Listenfilter.");
+ if(filter==="called_today")return listCalledToday(staffId,offset,now);
  const today=berlinDate(now);
  // Fixed rollout baseline: preserve the existing three-week workset, never age out its overdue items.
  const since="2026-11-02T00:00:00+01:00";
@@ -108,6 +110,39 @@ export async function listVoiceHotLeads(filter:string,sort:string,offset:number,
   return [lead];
  });
  results.sort((a,b)=>(sort==="amount"?(b.currency==="EUR"?b.amount??-1:-1)-(a.currency==="EUR"?a.amount??-1:-1):sort==="priority"?(b.score?.score??-1)-(a.score?.score??-1):sort==="overdue"?b.overdueDays-a.overdueDays:sort==="sent"?Date.parse(b.latestSentAt||"1970-01-01")-Date.parse(a.latestSentAt||"1970-01-01"):Date.parse(b.sourceAt)-Date.parse(a.sourceAt))||b.overdueDays-a.overdueDays||a.id.localeCompare(b.id));
+ return {results:results.slice(offset,offset+30),nextOffset:results.length>offset+30?offset+30:null,total:results.length,today};
+}
+// Call history deliberately includes handled/closed requests; it is not the active work queue.
+async function listCalledToday(staffId:string,offset:number,now:Date){
+ requireVoiceUuid(staffId,"Mitarbeiter");
+ const today=berlinDate(now),start=Temporal.ZonedDateTime.from(`${today}T00:00[Europe/Berlin]`);
+ const from=start.toInstant().toString(),until=start.add({days:1}).toInstant().toString();
+ type Evidence={request_id:string|null;customer_id:string|null;called_at?:string;created_at?:string;dialed_at?:string;voice_call_sessions?:{bound_request_id:string|null;context_snapshot:{placetel_customer_id?:string}|null}};
+ async function evidence(table:string,time:string,select:string,extra:Record<string,string>,order:string){
+  const all:Evidence[]=[];
+  for(let page=0;page<10000;page+=500){
+   const rows=await supabaseRequest<Evidence[]>(table,{signal:AbortSignal.timeout(15000)},{select,staff_id:'eq.'+staffId,and:`(${time}.gte.${from},${time}.lt.${until})`,...extra,order,offset:page,limit:500});
+   if(!Array.isArray(rows))throw Error('Invalid call history response');
+   all.push(...rows);if(rows.length<500)return all;
+  }
+  throw Error('Call history exceeds safe paging limit');
+ }
+ const sources=await Promise.all([
+  evidence('voice_manual_call_confirmations','called_at','request_id,customer_id,called_at',{revoked_at:'is.null'},'called_at.desc,id.asc'),
+  evidence('voice_pilot_calls','created_at','request_id,customer_id,created_at',{direction:'eq.outbound',revision:'gt.0',or:'(answered_at.not.is.null,tracking_snapshot->>agentChannel.not.is.null)'},'created_at.desc,id.asc'),
+  evidence('voice_phone_calls','created_at','request_id,customer_id,created_at',{direction:'eq.outbound',or:'(customer_status_rank.gt.0,customer_joined.eq.true)'},'created_at.desc,id.asc'),
+  evidence('voice_placetel_calls','dialed_at','dialed_at,voice_call_sessions!inner(bound_request_id,context_snapshot)',{dispatch_status:'neq.rejected'},'dialed_at.desc,session_id.asc'),
+ ]);
+ const calls=sources.flat().map(c=>({requestId:c.request_id??c.voice_call_sessions?.bound_request_id,customerId:c.customer_id??c.voice_call_sessions?.context_snapshot?.placetel_customer_id,time:c.called_at??c.dialed_at??c.created_at}));
+ const customerIds=[...new Set(calls.flatMap(c=>c.customerId&&/^[a-f0-9-]{36}$/i.test(c.customerId)?[c.customerId]:[]))];
+ const rows:Candidate[]=[];
+ for(let i=0;i<customerIds.length;i+=100)rows.push(...await candidates({customer_id:'in.('+customerIds.slice(i,i+100).join(',')+')'}));
+ const matched=rows.flatMap(row=>{
+  const call=calls.filter(c=>c.customerId===row.customer_id&&(c.requestId===row.request_id||c.requestId===row.id)&&c.time).sort((a,b)=>Date.parse(b.time!)-Date.parse(a.time!))[0];
+  return call?[{row,time:call.time!}]:[];
+ });
+ const allOffers=await offersForRows(matched.map(x=>x.row));
+ const results=matched.map(({row,time})=>({...toLead(row,rowOffer(row,allOffers),now),calledAt:time})).sort((a,b)=>Date.parse(b.calledAt)-Date.parse(a.calledAt)||a.id.localeCompare(b.id));
  return {results:results.slice(offset,offset+30),nextOffset:results.length>offset+30?offset+30:null,total:results.length,today};
 }
 export async function voiceDirectoryAmounts(customerIds:string[]){
