@@ -86,7 +86,7 @@ export async function POST(request: NextRequest) {
       },
       {
         host,
-        ...(body.callId ? {operatorName:(await currentPhoneDevice())?.staff.display_name} : {}),
+        operatorName:(await currentPhoneDevice())?.staff.display_name,
         mode: isOpsPortalBypassed(host) ? "local_bypass" : "ops_session",
         userAgent: request.headers.get("user-agent"),
       },

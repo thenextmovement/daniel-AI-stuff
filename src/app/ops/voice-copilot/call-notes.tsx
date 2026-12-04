@@ -52,7 +52,7 @@ export function CallNotes({ requestId, target, onSaved, revision=0 }: { revision
     </form>
     {error && <p role="alert">{error} <button className={styles.link} onClick={() => { setError(""); setRetry(n => n + 1); }}>Notizen neu laden</button></p>}
     {notes.map(note => <article key={note.id} className={styles.callNote}>
-      <small>{note.createdAt && new Date(note.createdAt).toLocaleString("de-DE")}</small>
+      <small>{note.authorLabel?.split(" • ")[0] && !/^(ops-session|lokal|automation)( via |$)/.test(note.authorLabel) ? note.authorLabel.split(" • ")[0] : "Verfasser nicht erfasst"} · {note.createdAt && new Date(note.createdAt).toLocaleString("de-DE")}</small>
       <p>{note.note}</p>
     </article>)}
   </section>;
