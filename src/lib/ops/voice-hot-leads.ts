@@ -15,7 +15,8 @@ async function inBatches<T,R>(items:T[],read:(batch:T[])=>Promise<R[]>){
  for(let i=0;i<items.length;i+=400){
   const pending:Promise<R[]>[]=[];
   for(let j=i;j<Math.min(i+400,items.length);j+=100)pending.push(read(items.slice(j,j+100)));
-  results.push(...(await Promise.all(pending)).flat());
+  const settled=await Promise.allSettled(pending);
+  for(const result of settled){if(result.status==='rejected')throw result.reason;results.push(...result.value);}
  }
  return results;
 }
@@ -96,10 +97,13 @@ export async function listVoiceHotLeads(filter:string,sort:string,offset:number,
  const today=berlinDate(now);
  // Fixed rollout baseline: preserve the existing three-week workset, never age out its overdue items.
  const since="2026-11-02T00:00:00+01:00";
- const [rows,recentOffers]=await Promise.all([
+ const [candidateResult,offerResult]=await Promise.allSettled([
   candidates({or:`(created_at.gte.${since},list_status.not.is.null)`},false),
   offers({since}),
  ]);
+ if(candidateResult.status==='rejected')throw candidateResult.reason;
+ if(offerResult.status==='rejected')throw offerResult.reason;
+ const rows=candidateResult.value,recentOffers=offerResult.value;
  const cards=[...new Set(recentOffers.flatMap(o=>o.trelloCardId&&/^[a-f0-9]{24}$/.test(o.trelloCardId)?[o.trelloCardId]:[]))];
  rows.push(...await inBatches(cards,batch=>candidates({trello_card_id:"in.("+batch.join(",")+")"},false)));
  const ids=recentOffers.map(o=>o.id);
