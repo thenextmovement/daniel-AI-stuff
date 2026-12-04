@@ -43,6 +43,7 @@ try{for(const width of [390,760,1100,1280,1440,1600]){
   await page.waitForTimeout(100);
   assert.equal(queueReads,initialReads,'Tab switch must retain queues: '+name);
  }
+ await page.getByText('3 Tage',{exact:true}).waitFor();
  for(const [minutes,label] of [[5,'Vor 5 Min.'],[10,'Vor 10 Min.'],[15,'Vor 15 Min.'],[30,'Vor 30 Min.'],[61,'Über 1 Std.']]){
   await page.clock.setSystemTime(new Date(clockStart.getTime()+minutes*60_000+1000));
   await page.clock.runFor(30_000);
