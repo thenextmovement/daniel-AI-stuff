@@ -232,3 +232,18 @@ test('recent sent filters use latest confirmed resend and inclusive Berlin calen
  assert.equal((await listVoiceHotLeads('offers_today','sent',0,now)).results[0].firstSentAt,'2026-11-21T10:00:00Z');
  }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
 });
+
+test('new confirmed send after an earlier reached offer opens a fresh offer call, preserving protected states',async()=>{
+ const oldFetch=globalThis.fetch,env={...process.env};
+ const first='2026-12-02T09:00:00Z',handled='2026-12-03T12:00:00Z',latest='2026-12-04T10:46:00Z';
+ const base={request_id:'request',customer_id:'customer',trello_card_id:null,offer_ids:['offer'],title:'Synthetic',created_at:first,status:'new',deal_status:'open',name:'Test',company:null,company_name:null,email:null,phone:null,additional_phones:[],estimated_amount:null,list_status:'reached',stage:3,outcomes:{1:'reached',2:'not_reached',3:'reached'},source_at:first,handled_at:handled,due_date:null,revision:7,blocked:false,callback_at:null};
+ const rows=[{...base,id:'new-cycle'},{...base,id:'already-called',handled_at:'2026-12-04T11:00:00Z'},...['ignored','no_followup','scheduled'].map(s=>({...base,id:s,list_status:s,due_date:'2026-12-05'})),{...base,id:'closed',deal_status:'won'},{...base,id:'blocked',blocked:true},{...base,id:'callback',callback_at:'2026-12-05T10:00:00Z'}];
+ const offer={id:'offer',trelloCardId:null,offerNumber:'16405',status:'SENT',totalGross:100,currency:'EUR',createdAt:first,sentAt:first,latestSentAt:latest,viewedAt:null,closed:false};
+ try{
+  process.env.SUPABASE_URL='https://db.invalid';process.env.SUPABASE_SERVICE_ROLE_KEY='synthetic';process.env.NEONTRIP_OFFERS_BASE_URL='https://offers.invalid';process.env.NEONTRIP_OFFERS_INTERNAL_API_KEY='synthetic';
+  globalThis.fetch=async input=>Response.json(new URL(String(input)).hostname==='offers.invalid'?{results:[offer],nextCursor:null}:rows);
+  const data=await listVoiceHotLeads('offers_today','sent',0,new Date('2026-12-04T12:00:00Z'));
+  assert.deepEqual(data.results.map(x=>x.id),['new-cycle']);
+  const lead=data.results[0];assert.equal(lead.stage,2);assert.deepEqual(lead.indicators,['reached','open','open']);assert.equal(lead.listStatus,'active');assert.equal(lead.sourceAt,latest);assert.equal(lead.firstSentAt,first);assert.equal(lead.revision,7);
+ }finally{globalThis.fetch=oldFetch;for(const key of Object.keys(process.env))if(!(key in env))delete process.env[key];Object.assign(process.env,env);}
+});
