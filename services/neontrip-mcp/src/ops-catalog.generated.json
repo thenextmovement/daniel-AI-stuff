@@ -9956,7 +9956,7 @@
     },
     {
       "source": "src/app/api/ops/voice-copilot/hot-leads/route.ts",
-      "sha256": "bf9a346016620b2ee01070e1182f15d5cde3fa746a8d3b9269500726d3520e18",
+      "sha256": "7e1ccb384780aa186ec308f6f12e3e1eb83d1b932a8ad74e46853a2745d3b21d",
       "methods": [
         "GET",
         "PATCH"
