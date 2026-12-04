@@ -267,3 +267,34 @@ test("confirmed Trello alias links an existing offer to the inquiry phase",async
   assert.equal(data.results[0].firstSentAt,offer.sentAt);
  }finally{globalThis.fetch=original;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
 });
+
+test("queue batches stay complete and bounded, hydrate aliases once, and reject partial failures",async()=>{
+ const oldFetch=globalThis.fetch,env={...process.env};
+ const now=new Date("2026-12-04T12:00:00Z");
+ const rows=Array.from({length:401},(_,i)=>({id:String(i),request_id:`11111111-1111-4111-8111-${String(i).padStart(12,'0')}`,customer_id:"customer",trello_card_id:i.toString(16).padStart(24,'0'),offer_ids:[`offer_${i}`],title:"Synthetic",created_at:"2026-12-04T09:00:00Z",status:"new",deal_status:"open",name:"Test",company:null,company_name:null,email:null,phone:null,additional_phones:[],estimated_amount:null,list_status:null,source_at:null,handled_at:null,due_date:null,revision:0,last_confirmed_call:null,blocked:false,callback_at:null}));
+ const feed=rows.map((r,i)=>({id:`offer_${i}`,trelloCardId:r.trello_card_id,offerNumber:String(i),status:"SENT",totalGross:i,currency:"EUR",createdAt:r.created_at,sentAt:r.created_at,viewedAt:null,closed:false}));
+ let active=0,peak=0,aliasReads=0,fail=false;
+ try{
+  process.env.SUPABASE_URL="https://db.invalid";process.env.SUPABASE_SERVICE_ROLE_KEY="synthetic";process.env.NEONTRIP_OFFERS_BASE_URL="https://offers.invalid";process.env.NEONTRIP_OFFERS_INTERNAL_API_KEY="synthetic";
+  globalThis.fetch=async input=>{
+   const u=new URL(String(input)),q=u.searchParams;active++;peak=Math.max(peak,active);
+   try{
+    await new Promise(resolve=>setTimeout(resolve,2));
+    if(u.hostname==='offers.invalid'){
+     const selected=q.has('cardIds')?feed.filter(o=>q.get('cardIds')!.split(',').includes(o.trelloCardId)):feed;
+     return Response.json({results:selected,nextCursor:null});
+    }
+    if(u.pathname.endsWith('/trello_card_aliases')){aliasReads++;return Response.json([]);}
+    if(fail&&q.has('offer_ids'))return new Response('unavailable',{status:503});
+    const selected=q.has('trello_card_id')?rows.filter(r=>q.get('trello_card_id')!.includes(r.trello_card_id)):q.has('offer_ids')?rows.filter(r=>q.get('offer_ids')!.slice(4,-1).split(',').includes(r.offer_ids[0])):rows;
+    return Response.json(selected);
+   }finally{active--;}
+  };
+  const result=await listVoiceHotLeads('offers_today','amount',0,now);
+  assert.equal(result.total,401);assert.equal(result.nextOffset,30);
+  assert.deepEqual(result.results.map(r=>r.amount),Array.from({length:30},(_,i)=>400-i));
+  assert.equal(aliasReads,5,'Each unique request is hydrated once, after candidate deduplication');
+  assert.equal(peak,4,'Independent lookups overlap with at most four requests');
+  fail=true;await assert.rejects(()=>listVoiceHotLeads('offers_today','amount',0,now));
+ }finally{globalThis.fetch=oldFetch;for(const key of Object.keys(process.env))if(!(key in env))delete process.env[key];Object.assign(process.env,env);}
+});
