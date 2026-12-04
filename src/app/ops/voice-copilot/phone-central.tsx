@@ -466,11 +466,11 @@ export function PhoneCentral(props: Props) {
           </div>
           {panel === "contacts" ? <>
             <div className={`${styles.panelTabs} ${styles.contactTabs}`} aria-label="Kundenliste">
-              <div className={styles.inquiryTab}><button type="button" aria-pressed={contactTab==="inquiries"} onClick={()=>setContactTab("inquiries")}>Anfragen</button>{contactTab==="inquiries"&&<label className={styles.overdueToggle} title="Letzte 3 Tage zusätzlich"><input type="checkbox" aria-label="Überfällige Anfragen anzeigen" checked={overdue} onChange={e=>setOverdue(e.target.checked)}/><span>3 Tage</span></label>}</div>
+              <button type="button" aria-pressed={contactTab==="inquiries"} onClick={()=>setContactTab("inquiries")}>Anfragen</button>
               <button type="button" aria-pressed={contactTab==="leads"} onClick={()=>setContactTab("leads")}>Hot-Leads</button>
               <button type="button" aria-label="Telefonbuch öffnen" title="Kundenverzeichnis" aria-pressed={contactTab==="directory"} onClick={()=>setContactTab("directory")}><BookUser size={18}/></button>
             </div>
-            {(["inquiries","leads"] as const).map(mode=><div key={mode} hidden={contactTab!==mode}><HotLeads staffId={phoneIdentity?.profile?.id} onLoadingChange={mode==="inquiries"?setInquiriesLoading:setLeadsLoading} onLoaded={mode==="inquiries"?setInquiriesLoadedAt:setLeadsLoadedAt} overdue={mode==="inquiries"&&overdue} mode={mode} busy={busy} finishedCall={finishedLeadCall} revision={callHistoryRevision} onChanged={refreshCallHistory} onActionSaved={setLastLeadAction} onSelect={contact=>void select(contact)}/></div>)}{contactTab==="directory"?<>
+            {(["inquiries","leads"] as const).map(mode=><div key={mode} hidden={contactTab!==mode}><HotLeads staffId={phoneIdentity?.profile?.id} onLoadingChange={mode==="inquiries"?setInquiriesLoading:setLeadsLoading} onLoaded={mode==="inquiries"?setInquiriesLoadedAt:setLeadsLoadedAt} overdue={mode==="inquiries"&&overdue} onOverdueChange={mode==="inquiries"?setOverdue:undefined} mode={mode} busy={busy} finishedCall={finishedLeadCall} revision={callHistoryRevision} onChanged={refreshCallHistory} onActionSaved={setLastLeadAction} onSelect={contact=>void select(contact)}/></div>)}{contactTab==="directory"?<>
             <h2 className={styles.leftTitle}>Kundenverzeichnis</h2>
             <label className={styles.search}>
               <Search size={18} />
