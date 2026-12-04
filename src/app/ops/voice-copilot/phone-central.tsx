@@ -381,7 +381,7 @@ export function PhoneCentral(props: Props) {
                 <Bot size={13} />
                 KI-Sprachtest
               </button>
-              {briefCustomerId&&briefRequestId&&selected?.offer?.offerId&&<CustomerDeclined key={briefCustomerId+":"+briefRequestId+":"+selected.offer.offerId} customerId={briefCustomerId} requestId={briefRequestId} offerId={selected.offer.offerId} disabled={busy||contextLoading} onSaved={()=>{setLastLeadAction(null);refreshCallHistory();setCustomerRevision(n=>n+1);setRetry(n=>n+1);}}/>}
+              {briefCustomerId&&briefRequestId&&selected?.offer?.offerId&&<CustomerDeclined key={briefCustomerId+":"+briefRequestId+":"+selected.offer.offerId} customerId={briefCustomerId} requestId={briefRequestId} offerId={selected.offer.offerId} disabled={contextLoading} onSaved={()=>{setLastLeadAction(null);refreshCallHistory();setCustomerRevision(n=>n+1);setRetry(n=>n+1);}}/>}
               </div>
 
             </div>
@@ -443,8 +443,8 @@ export function PhoneCentral(props: Props) {
           </div>
           {panel === "contacts" ? <>
             <div className={`${styles.panelTabs} ${styles.contactTabs}`} aria-label="Kundenliste">
-              <div className={styles.inquiryTab}><button type="button" aria-pressed={contactTab==="inquiries"} onClick={()=>setContactTab("inquiries")}>Anfragen</button>{contactTab==="inquiries"&&<label className={styles.overdueToggle} title="Letzte 3 Tage zusätzlich"><input type="checkbox" aria-label="Überfällige Anfragen anzeigen" checked={overdue} onChange={e=>setOverdue(e.target.checked)}/><span className={styles.srOnly}>Überfällige</span></label>}</div>
-              <button type="button" aria-pressed={contactTab==="leads"} onClick={()=>setContactTab("leads")}>Hot-Leads</button>
+              <div className={styles.inquiryTab}><button type="button" aria-pressed={contactTab==="inquiries"} onClick={()=>{setContactTab("inquiries");refreshCallHistory();}}>Anfragen</button>{contactTab==="inquiries"&&<label className={styles.overdueToggle} title="Letzte 3 Tage zusätzlich"><input type="checkbox" aria-label="Überfällige Anfragen anzeigen" checked={overdue} onChange={e=>setOverdue(e.target.checked)}/><span className={styles.srOnly}>Überfällige</span></label>}</div>
+              <button type="button" aria-pressed={contactTab==="leads"} onClick={()=>{setContactTab("leads");refreshCallHistory();}}>Hot-Leads</button>
               <button type="button" aria-label="Telefonbuch öffnen" title="Kundenverzeichnis" aria-pressed={contactTab==="directory"} onClick={()=>setContactTab("directory")}><BookUser size={18}/></button>
             </div>
             {(["inquiries","leads"] as const).map(mode=><div key={mode} hidden={contactTab!==mode}><HotLeads staffId={phoneIdentity?.profile?.id} onLoadingChange={mode==="inquiries"?setInquiriesLoading:setLeadsLoading} overdue={mode==="inquiries"&&overdue} mode={mode} busy={busy} finishedCall={finishedLeadCall} revision={callHistoryRevision} onChanged={refreshCallHistory} onActionSaved={setLastLeadAction} onSelect={contact=>void select(contact)}/></div>)}{contactTab==="directory"?<>
