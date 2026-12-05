@@ -31,10 +31,13 @@ export function LeadInfo({lead}:{lead:VoiceHotLead}){
    <div className={styles.leadInfoBody}>
    <p className={styles.leadInfoReason} data-tone={agreed?'agreed':planned?'retry':'normal'}>{reason}</p>
    {opportunity?.days.length?<section aria-label="Geschätzte Verkaufschance">
-    <h4>Wie wahrscheinlich ist eine Bestellung?</h4>
+    <h4>Kaufabsicht</h4>
+    <p><strong>{opportunity.purchaseIntent?.label||'Kaufabsicht wird geprüft'}</strong></p>
+    <p>{opportunity.purchaseIntent?.explanation||communication?.summary}</p>
+    <h4>Wann kommt die Bestellung?</h4>
     <div className={styles.opportunityWindows}>{opportunity.days.map(window=><div key={window.days}><small>{window.days===1?'In den nächsten 24 Stunden':`In den nächsten ${window.days} Tagen`}</small><strong>{new Intl.NumberFormat('de-DE',{style:'percent',maximumFractionDigits:1}).format(window.probability)}</strong></div>)}</div>
     <p>{opportunity.explanation}</p>
-    <p className={styles.leadPlanningHint}>Die Prozentzahl schätzt, ob dieser noch offene Vorgang bis dahin bestellt wird – nicht, ob der nächste Anruf erfolgreich ist. 3 und 5 Tage enthalten die kürzeren Zeiträume. Modellgestützte Schätzung, keine Zusage.</p>
+    <p className={styles.leadPlanningHint}>Eine Kaufzusage bedeutet noch keinen festen Bestelltermin. Die Prozentzahl schätzt, ob dieser noch offene Vorgang bis dahin bestellt wird – nicht, ob der nächste Anruf erfolgreich ist. 3 und 5 Tage enthalten die kürzeren Zeiträume. Modellgestützte Schätzung, keine Zusage.</p>
    </section>:null}
    <section aria-label="Kundenkommunikation">
     <h4>Was sagt der Kunde?</h4>

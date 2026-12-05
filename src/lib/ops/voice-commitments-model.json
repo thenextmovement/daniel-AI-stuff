@@ -1,0 +1,19 @@
+{
+  "version": "2026-12-05-commitments-v1",
+  "baselineVersion": "2026-12-05-v1",
+  "cutoff": "2026-12-05T00:00:00Z",
+  "cases": 20,
+  "closes": 16,
+  "personDays": 133,
+  "logOddsLift": 3.663564181694152,
+  "penalty": 1,
+  "sourceSha256": "f58250f24d77cd747537bc032232f671741961989f3b343f8d215d7875bec15f",
+  "method": "Single ridge log-odds lift on fixed baseline; day-level survival to 30 days after evidenced purchase intent; incomplete non-event days censored; existing 30-day signal decay retained.",
+  "limitations": [
+    "Small manually adjudicated email-preview cohort, not an independent calibration or complete purchase history.",
+    "Only exact offer-number and sender-to-recipient matches; one first signal per request; post-acceptance messages excluded.",
+    "Tracked offer acceptance is the endpoint; off-system purchases may be missing.",
+    "No reliable segment, amount or phone-specific commitment effect can be learned from this sample.",
+    "No causal claim about calls; confidence and view-count adjustments remain heuristic."
+  ]
+}

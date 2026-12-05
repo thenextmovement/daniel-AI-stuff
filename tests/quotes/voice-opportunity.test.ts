@@ -115,3 +115,20 @@ test('current offer activity changes chances; invalid or missing communication s
   assert.ok(result.days[0].probability<=result.days[1].probability&&result.days[1].probability<=result.days[2].probability);
  }
 });
+
+test('historical commitments receive materially more weight without confusing intent and timing',()=>{
+ const communication:CommunicationAssessment={status:'ready',intent:'buying',summary:'Kunde nimmt das Angebot; Montagefrage offen.',confidence:.95,horizon:null,evidence:[{source:'E-Mail',at:now.toISOString(),quote:'Das Angebot nehmen wir.'}],assessedAt:now.toISOString(),limited:true};
+ const base=salesOpportunity(input,now),buy=salesOpportunity({...input,communication},now);
+ assert.ok(buy.days[0].probability>base.days[0].probability*3);
+ assert.match(buy.purchaseIntent.label,/Kaufzusage/);
+ assert.match(buy.purchaseIntent.explanation,/Montagefrage/);
+ assert.match(buy.explanation!,/24 Stunden/);
+ assert.ok(buy.purchaseIntent.historicalCases>=10);
+ assert.equal(buy.rank,buy.days[0].probability*.5+buy.days[1].probability*.3+buy.days[2].probability*.2);
+ for(const invalid of [{...communication,status:'pending' as const},{...communication,evidence:[{...communication.evidence[0],at:'2027-01-01'}]},{...communication,evidence:[{...communication.evidence[0],at:'2025-01-01'}]}]){
+  assert.doesNotMatch(salesOpportunity({...input,communication:invalid},now).purchaseIntent.label,/Kaufzusage/);
+ }
+ const declined=salesOpportunity({...input,communication:{...communication,intent:'declined'}},now);
+ assert.ok(declined.rank<base.rank);
+ assert.doesNotMatch(declined.purchaseIntent.label,/Kaufzusage/);
+});
