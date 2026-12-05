@@ -76,6 +76,18 @@ begin
  c:=pg_temp.fixture();update billing_jobs set payload=payload||'{"manualSettlement":{"sourceTask":"approved","settlementType":"SKONTO","invoiceGrossCents":10000,"receivedCents":9700,"skontoCents":300}}';
  ctx:=paid_queue_context('123');p:=jsonb_set(pg_temp.proof(),'{invoice,paidCents}','9700')||'{"basis":"APPROVED_SETTLEMENT"}';
  assert close_confirmed_paid_queue(ctx,p)->>'status'='CLOSED';
+ -- Approved discount reflected in Shopify is a matching settlement, not an unpaid difference.
+ c:=pg_temp.fixture();update billing_jobs set payload=payload||'{"manualSettlement":{"sourceTask":"approved","settlementType":"SKONTO","invoiceGrossCents":10000,"receivedCents":9700,"skontoCents":300}}';
+ ctx:=paid_queue_context('123');p:=jsonb_set(jsonb_set(pg_temp.proof(),'{invoice,paidCents}','9700'),'{shopify,amountCents}','9700')||'{"basis":"APPROVED_SETTLEMENT"}';
+ begin perform close_confirmed_paid_queue(ctx,jsonb_set(p,'{shopify,amountCents}','9600'));raise exception 'expected rejection';exception when others then assert SQLERRM='PAID_CLOSURE_SHOPIFY_AMOUNT_NOT_CONFIRMED';end;
+ begin perform close_confirmed_paid_queue(ctx,jsonb_set(p,'{shopify,amountCents}','null'));raise exception 'expected rejection';exception when others then assert SQLERRM='PAID_CLOSURE_SHOPIFY_AMOUNT_NOT_CONFIRMED';end;
+ assert close_confirmed_paid_queue(ctx,p)->>'status'='CLOSED';
+ update billing_jobs set idempotency_key='billing:'||c||':reconcile:manual-shopify-paid:v1';
+ admitted:=billing_manual_paid_claim(jsonb_set(req,'{candidates,0,amountCents}','9700'));
+ assert admitted#>>'{intake,0,result}'='FRESH_REUSED','adjusted settled Shopify total remains terminal';
+ admitted:=billing_manual_paid_claim(req);
+ assert admitted#>>'{intake,0,result}'='FRESH_REUSED','original approved gross representation also remains terminal';
+ assert (select status='DONE' from billing_jobs);
  -- Fee-only residual closes from complete ledger; other negative entries don't.
  c:=pg_temp.fixture();ctx:=paid_queue_context('123');
  p:=jsonb_set(pg_temp.proof(),'{invoice,paidCents}','9500')||'{"basis":"BOOKED_PRINCIPAL","payments":[{"id":"1","documentId":"456","amount":10000,"isOverdueFee":false},{"id":"2","documentId":"456","amount":-500,"isOverdueFee":true}]}';

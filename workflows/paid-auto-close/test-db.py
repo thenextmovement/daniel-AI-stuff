@@ -21,7 +21,7 @@ try:
  create table workflow_audit_log(id uuid primary key default gen_random_uuid(),document_id text,workflow_name text,action text,status text,metadata jsonb,created_at timestamptz default now());
  create table dunning_status(shopify_order_number text primary key,mahnstufe int default 0,last_sent_at timestamptz,next_due_at timestamptz,paused boolean default false,note text,updated_by text,updated_at timestamptz default now());""")
  sql((ROOT/'supabase/migrations/20260909143000_add_dunning_pause_controls.sql').read_text())
- for f in ['20261205230000_paid_queue_auto_close.sql','20261205230100_paid_queue_reentry_guard.sql','20261205232500_paid_queue_batch_budget.sql']:sql((ROOT/'supabase/migrations'/f).read_text())
+ for f in ['20261205230000_paid_queue_auto_close.sql','20261205230100_paid_queue_reentry_guard.sql','20261205232500_paid_queue_batch_budget.sql','20261205234000_paid_queue_adjusted_settlement.sql']:sql((ROOT/'supabase/migrations'/f).read_text())
  sql((ROOT/'workflows/paid-auto-close/closure.test.sql').read_text())
  print('PASS isolated PostgreSQL integration')
 finally:subprocess.run(['docker','rm','-f',NAME],capture_output=True)

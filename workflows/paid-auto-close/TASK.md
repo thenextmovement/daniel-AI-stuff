@@ -20,3 +20,7 @@ Beide Anbieter live verifiziert; keine bloße Spiegelbestätigung. Mahn-/Altfall
 - Erster Live-Lauf14962307: Easybill429 bei109 gebuendelten Rechnungsreads; kein Abschluss geschrieben. Neuen Triggerzweig temporaer abgekoppelt, Originalworkflow aktiv erhalten.
 - Folgezweig codex/ticket-20261205-paid-auto-close-rate, Basis67cba562c8a2ac49a59c9d442532bb5419655f90, eigener bestehender Worktree.
 - Pakete100 statt200, Easybill-Abstand2000ms, kein Journalabruf bei bereits voll bezahlter Rechnung (derselbe strenge Provider-Proof bleibt).
+
+## Dokumentierter Skonto mit angepasstem Shopify-Betrag
+- Erster korrigierter Lauf14963644 erfolgreich:18 automatische Abschluesse, keine Mailknoten. NEONT4632 bleibt wegen bereits auf110580 reduzierten Shopify-Betrags bei114000 Rechnungsbetrag ausgeschlossen, obwohl genau3420 Skonto dokumentiert sind.
+- Folgebranch codex/ticket-20261205-paid-auto-close-settlement, Basis341bf46fedff9ebec3dc2150e0c43e0e7b39ad56 im eigenen Worktree. Anerkennung ausschliesslich anhand bestehendem genehmigtem Settlement und exakten Live-Betraegen; Wiederaufnahmeschutz beruecksichtigt denselben Fall. Keine Geld-/Rechnungsaenderung.
