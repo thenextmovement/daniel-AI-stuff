@@ -23,7 +23,7 @@ export function LeadInfo({lead}:{lead:VoiceHotLead}){
  const popup=useRef<HTMLDialogElement>(null);
  const planned=lead.listStatus==='scheduled'||!!lead.dueAt;
  const agreed=planned&&lead.callbackKind==='agreed';
- const reason=agreed?'Der mit dem Kunden vereinbarte Rückruf ist fällig und hat Vorrang.':opportunity?.days.length?'Die Reihenfolge richtet sich nach der geschätzten Verkaufschance in den nächsten Tagen, ergänzt durch Kundenkommunikation und aktuelle Angebotsaufrufe.':lead.stage===1?'Diese Anfrage wartet auf ihren ersten Anruf.':'Für diesen Vorgang fehlen noch Daten für eine Abschlussprognose.';
+ const reason=agreed?'Der mit dem Kunden vereinbarte Rückruf ist fällig und hat Vorrang.':opportunity?.days.length?'Die angezeigten Abschlusschancen bestimmen die Reihenfolge; Kundenkommunikation und Angebotsaufrufe sind darin bereits berücksichtigt.':lead.stage===1?'Diese Anfrage wartet auf ihren ersten Anruf.':'Für diesen Vorgang fehlen noch Daten für eine Abschlussprognose.';
  return <span className={styles.leadInfo}>
   <button type="button" className={styles.leadInfoTrigger} onClick={()=>popup.current?.showModal()} aria-label="Warum ist dieser Vorgang relevant?"><Info size={17} aria-hidden="true"/></button>
   <dialog ref={popup} className={styles.leadInfoDialog} aria-label="Warum dieser Vorgang?" onClick={e=>{if(e.target===e.currentTarget){const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.currentTarget.close();}}}>
@@ -31,9 +31,10 @@ export function LeadInfo({lead}:{lead:VoiceHotLead}){
    <div className={styles.leadInfoBody}>
    <p className={styles.leadInfoReason} data-tone={agreed?'agreed':planned?'retry':'normal'}>{reason}</p>
    {opportunity?.days.length?<section aria-label="Geschätzte Verkaufschance">
-    <h4>Abschluss ab heute</h4>
-    <div className={styles.opportunityWindows}>{opportunity.days.map(window=><div key={window.days}><small>Innerhalb von {window.days} {window.days===1?'Tag':'Tagen'}</small><strong>{new Intl.NumberFormat('de-DE',{style:'percent',maximumFractionDigits:1}).format(window.probability)}</strong></div>)}</div>
-    <p className={styles.leadPlanningHint}>Schätzung aus historischen Vorgängen, keine Zusage. Die Zeitfenster schließen sich ein.</p>
+    <h4>Wie wahrscheinlich ist eine Bestellung?</h4>
+    <div className={styles.opportunityWindows}>{opportunity.days.map(window=><div key={window.days}><small>{window.days===1?'In den nächsten 24 Stunden':`In den nächsten ${window.days} Tagen`}</small><strong>{new Intl.NumberFormat('de-DE',{style:'percent',maximumFractionDigits:1}).format(window.probability)}</strong></div>)}</div>
+    <p>{opportunity.explanation}</p>
+    <p className={styles.leadPlanningHint}>Die Prozentzahl schätzt, ob dieser noch offene Vorgang bis dahin bestellt wird – nicht, ob der nächste Anruf erfolgreich ist. 3 und 5 Tage enthalten die kürzeren Zeiträume. Modellgestützte Schätzung, keine Zusage.</p>
    </section>:null}
    <section aria-label="Kundenkommunikation">
     <h4>Was sagt der Kunde?</h4>

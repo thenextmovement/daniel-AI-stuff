@@ -17,10 +17,11 @@ test('unknown and future observations never invent a forecast or future interest
  assert.deepEqual(salesOpportunity({...input,firstViewedAt:'2026-12-06T12:00:00Z'},now).days,salesOpportunity(input,now).days);
  assert.ok(Number.isFinite(salesOpportunity({...input,amount:null,group:null,previousOrders:null},now).rank));
 });
-test('evidenced customer intent changes ranking, not uncalibrated displayed probabilities',()=>{
+test('evidenced customer intent changes displayed chances and ranking together',()=>{
  const communication:CommunicationAssessment={status:'ready',intent:'buying',summary:'Kunde möchte freigeben.',confidence:.9,horizon:1,evidence:[{source:'E-Mail',at:now.toISOString(),quote:'Ich möchte heute freigeben.'}],assessedAt:now.toISOString(),limited:true};
  const base=salesOpportunity(input,now),buy=salesOpportunity({...input,communication},now),no=salesOpportunity({...input,communication:{...communication,intent:'declined'}},now);
- assert.ok(buy.rank>base.rank);assert.ok(no.rank<base.rank);assert.deepEqual(buy.days,base.days);
+ assert.ok(buy.rank>base.rank);assert.ok(no.rank<base.rank);assert.ok(buy.days.every((d,i)=>d.probability>base.days[i].probability));assert.ok(no.days.every((d,i)=>d.probability<base.days[i].probability));
+ assert.equal(buy.rank,buy.days[0].probability*.5+buy.days[1].probability*.3+buy.days[2].probability*.2);
  assert.equal(salesOpportunity({...input,communication:{...communication,evidence:[]}},now).rank,base.rank);
  const stale=salesOpportunity({...input,communication:{...communication,evidence:[{...communication.evidence[0],at:'2026-01-01T12:00:00Z'}]}},now);
  assert.ok(stale.rank<buy.rank);
@@ -100,4 +101,17 @@ test('one evidence repair may save only a fully validated response; repeated err
   await refreshLeadAssessments([target]);assert.equal(calls,2);assert.equal(writes[0].status,'ready');
   repair=false;calls=0;await refreshLeadAssessments([target]);assert.equal(calls,2);assert.equal(writes[1].status,'failed');assert.equal(writes[1].assessment.errorCode,'ungrounded_communication_assessment_quote');
  }finally{globalThis.fetch=originalFetch;for(const k of keys){if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k];}}
+});
+
+test('current offer activity changes chances; invalid or missing communication stays neutral',()=>{
+ const base=salesOpportunity(input,now);
+ const active=salesOpportunity({...input,offerViews:10,lastViewedAt:now.toISOString()},now);
+ assert.ok(active.days.every((d,i)=>d.probability>base.days[i].probability));
+ const c:CommunicationAssessment={status:'ready',intent:'buying',summary:'Freigabe.',confidence:.9,horizon:null,evidence:[{source:'Telefon',at:now.toISOString(),quote:'Bitte bestellen.'}],assessedAt:now.toISOString(),limited:true};
+ for(const communication of [{...c,status:'pending' as const},{...c,confidence:.3},{...c,evidence:[]},{...c,evidence:[{...c.evidence[0],at:'2027-01-01'}]}])assert.deepEqual(salesOpportunity({...input,communication},now).days,base.days);
+ for(const intent of ['buying','interested','neutral','objection','later','declined','unknown'] as const){
+  const result=salesOpportunity({...input,offerViews:10000,lastViewedAt:now.toISOString(),communication:{...c,intent}},now);
+  assert.ok(result.days.every(d=>Number.isFinite(d.probability)&&d.probability>=0&&d.probability<=1));
+  assert.ok(result.days[0].probability<=result.days[1].probability&&result.days[1].probability<=result.days[2].probability);
+ }
 });
