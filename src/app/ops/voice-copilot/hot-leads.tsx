@@ -19,21 +19,25 @@ export function LeadInfo({lead}:{lead:VoiceHotLead}){
  const info=lead.intelligence,timing=lead.reminderTiming;
  const days=(n:number)=>new Intl.NumberFormat('de-DE',{maximumFractionDigits:1}).format(n);
  const date=(at:string)=>new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(at));
- const openInfo=(details:HTMLDetailsElement)=>{
-  const anchor=details.querySelector('summary')?.getBoundingClientRect(),panel=details.querySelector<HTMLElement>('div');
-  if(!anchor||!panel)return;
-  const width=Math.min(310,window.innerWidth-24),height=Math.min(260,window.innerHeight-24);
-  panel.style.width=`${width}px`;panel.style.maxHeight=`${height}px`;
-  panel.style.left=`${Math.max(12,Math.min(anchor.right-width,window.innerWidth-width-12))}px`;
-  panel.style.top=`${Math.max(12,Math.min(anchor.bottom+6,window.innerHeight-height-12))}px`;
-  document.querySelectorAll<HTMLDetailsElement>('details[data-lead-info][open]').forEach(other=>{if(other!==details)other.open=false;});
-  details.open=true;
- };
- return <details data-lead-info className={styles.leadInfo} onMouseEnter={e=>openInfo(e.currentTarget)} onMouseLeave={e=>{if(!e.currentTarget.contains(document.activeElement))e.currentTarget.open=false;}} onFocus={e=>openInfo(e.currentTarget)} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false;}} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}>
-  <summary onClick={e=>{e.preventDefault();openInfo(e.currentTarget.parentElement as HTMLDetailsElement);}} aria-label="Warum ist dieser Vorgang relevant?"><Info size={15} aria-hidden="true"/></summary>
-  <div className={styles.leadInfoPanel}>
-   <strong>Warum dieser Vorgang?</strong>
-   <p>{lead.dueAt||lead.listStatus==='scheduled'?`Ein Rückruf ist geplant und hat bei Fälligkeit Vorrang. ${lead.callbackSource||'Herkunft nicht verfügbar'}. Ob der Termin per E-Mail oder Telefon vereinbart wurde, ist im Planungseintrag nicht hinterlegt.`:timing?`Das Angebot wartet auf Nachfassen. ${timing.overdueDays>0?`Das erste Vergleichsdatum liegt ${timing.overdueDays} Tage zurück.`:'Das erste Vergleichsdatum ist noch nicht überschritten.'} Die Termine orientieren sich an früheren Käufen mit ähnlicher Branche und ähnlichem Betrag.`:lead.stage===1?'Diese Anfrage wartet noch auf ihren ersten Anruf.':`Das Angebot wurde verschickt und wartet auf den Angebotsanruf.${lead.overdueDays>0?` Seit ${lead.overdueDays} Tagen fällig.`:''}`}</p>
+ const popup=useRef<HTMLDialogElement>(null);
+ const planned=lead.listStatus==='scheduled'||!!lead.dueAt;
+ const agreed=planned&&lead.callbackKind==='agreed';
+ const reason=agreed?'Der mit dem Kunden vereinbarte Rückruf ist fällig und hat Vorrang.':planned&&lead.callbackKind==='retry'?'Der Kunde wurde nicht erreicht. Der erneute Versuch ist wieder fällig; die normale Bewertung bleibt unverändert.':planned?'Eine Wiedervorlage ist fällig. Ohne belegte Kundenabsprache erhält sie keinen Vorrang.':timing?(timing.window==='before'?'Das Angebot liegt noch vor dem üblichen Nachfassfenster vergleichbarer Abschlüsse.':'Das Angebot ist im Nachfassfenster vergleichbarer früherer Abschlüsse.'):lead.stage===1?'Diese Anfrage wartet auf ihren ersten Anruf.':'Das versendete Angebot wartet auf den Angebotsanruf.';
+ return <span className={styles.leadInfo}>
+  <button type="button" className={styles.leadInfoTrigger} onClick={()=>popup.current?.showModal()} aria-label="Warum ist dieser Vorgang relevant?"><Info size={17} aria-hidden="true"/></button>
+  <dialog ref={popup} className={styles.leadInfoDialog} aria-label="Warum dieser Vorgang?" onClick={e=>{if(e.target===e.currentTarget){const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.currentTarget.close();}}}>
+   <header className={styles.leadInfoHeader}><div><small>Einordnung & Priorität</small><h3>Warum dieser Vorgang?</h3></div><button type="button" autoFocus aria-label="Info schließen" onClick={()=>popup.current?.close()}>×</button></header>
+   <div className={styles.leadInfoBody}>
+   <p className={styles.leadInfoReason} data-tone={agreed?'agreed':planned?'retry':'normal'}>{reason}</p>
+   <dl className={styles.leadInfoCriteria}>
+    <div><dt>Termin</dt><dd>{planned?appointmentText(lead):'Kein vereinbarter Rückruf'}</dd></div>
+    {planned?<div><dt>Grund / Quelle</dt><dd>{lead.callbackSource||'Anlass nicht dokumentiert'}{lead.callbackEvidence?<p>{lead.callbackEvidence}</p>:null}</dd></div>:null}
+    <div><dt>Branche</dt><dd>{info?.industry||'Noch nicht belegt'}<small>{info?.researchStatus}</small></dd></div>
+    <div><dt>Angebot</dt><dd>{leadAmount(lead)||'Betrag nicht verfügbar'}{lead.firstSentAt?<small>Versendet am {date(lead.firstSentAt)}</small>:null}</dd></div>
+    <div><dt>Interesse</dt><dd>{lead.offerViews==null?'Aufrufe nicht verfügbar':lead.offerViews+'× Angebot geöffnet'}<small>{lead.score?'Angebots-Score '+lead.score.score+'/100':'Noch kein Angebots-Score'}</small></dd></div>
+    <div><dt>Historie</dt><dd>{info?.previousOrders?info.previousOrders+' frühere Bestellung(en)':info?.previousOrders===0?'Keine frühere Bestellung gefunden':'Noch nicht verfügbar'}{info?.previousRequests?<small>{info.previousRequests} frühere Anfrage(n)</small>:null}</dd></div>
+   </dl>
+   <details className={styles.leadInfoDetails}><summary>Bewertung, Details & Quellen</summary>
    {timing?<section aria-label="Zeitmarken für den Reminder">
     <strong>Wann nachfassen?</strong>
     <p>{timing.group||'Allgemeiner Vergleich'}{timing.valueBand?` · ${timing.valueBand}`:''}. {timing.n} vergleichbare Abschlüsse.</p>
@@ -47,8 +51,20 @@ export function LeadInfo({lead}:{lead:VoiceHotLead}){
    <p>{info?.previousOrders==null?'Bestellhistorie nicht verfügbar.':info.previousOrders>0?`${info.previousOrders} frühere Bestellung(en) dieses Kunden vor dieser Anfrage. Tests und Stornos ausgeschlossen.`:'Keine frühere Bestellung in der verknüpften Kundenhistorie gefunden.'} {info?.previousRequests!=null?`${info.previousRequests} frühere Anfrage(n).`:''}</p>
    <p>{info?.researchStatus||'Noch keine Recherche verfügbar'}. {info?.reason|| (lead.buyer?.label?'Branchenhinweis aus der vorhandenen Kundeneinordnung.':'Branche noch nicht belegt.')}</p>
    {info?.sources.map(url=><a key={url} href={url} target="_blank" rel="noreferrer">{new URL(url).hostname}</a>)}
-  </div>
- </details>;
+   </details></div>
+  </dialog>
+ </span>;
+}
+export function appointmentText(lead:VoiceHotLead){
+ const day=(at:string)=>new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin"}).format(new Date(at));
+ const due=lead.dueAt?new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin",day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}).format(new Date(lead.dueAt))+" Uhr":lead.dueDate===berlinDate()?"heute":lead.dueDate?day(lead.dueDate+"T12:00:00+01:00"):"Termin prüfen";
+ if(lead.callbackKind==="agreed")return "Rückruf vereinbart · "+due+" ("+(lead.callbackSource||"Quelle prüfen")+")";
+ if(lead.callbackKind==="retry"){
+  const missed=lead.missedAt?berlinDate(new Date(lead.missedAt)):null;
+  const when=missed===shiftLeadDate(berlinDate(),-1)?"Gestern":missed===berlinDate()?"Heute":lead.missedAt?"Am "+day(lead.missedAt):"";
+  return (when?when+" nicht erreicht":"Nicht erreicht")+" · auf "+due+" verschoben";
+ }
+ return "Wiedervorlage · "+due+" (Anlass nicht dokumentiert)";
 }
 function LeadPreview({lead}:{lead:VoiceHotLead}){
  const ref=useRef<HTMLSpanElement>(null),[url,setUrl]=useState<string|null>(null);
@@ -143,9 +159,9 @@ export function HotLeads({staffId,onSelect,busy,revision,mode="leads",onChanged,
    <LeadStages lead={lead}/>
    <div className={styles.result}>{mode==="leads"?<span className={styles.leadVisual}><LeadPreview lead={lead}/><LeadScore lead={lead}/></span>:<LeadPreview lead={lead}/>}<div className={styles.resultContent}><button type="button" className={styles.leadContact} disabled={busy} onClick={()=>onSelect(lead)}><span className={styles.leadHeading}><strong>{lead.displayName||lead.company||"Kontakt"}</strong>{lead.segment?<small className={styles.leadBadge}>{lead.segment}</small>:null}</span>{lead.company&&lead.company!==lead.displayName?<span>{lead.company}</span>:null}<span>{lead.requestTitle}</span><span>{lead.phone||"Rufnummer fehlt"}</span><span>{lead.email}</span></button><div className={styles.leadAmountInfo}>{leadAmount(lead)?<strong>{lead.offerNumber?"Angebot "+lead.offerNumber+": ":"Anfrage: "}{leadAmount(lead)}</strong>:<span>Einordnung</span>}<LeadInfo lead={lead}/></div>{mode==="inquiries"?<><span>Anfrage eingegangen{lead.requestCreatedAt?<> am <time dateTime={lead.requestCreatedAt}>{new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin"}).format(new Date(lead.requestCreatedAt))}</time></>:null}</span>{lead.reasons.filter(reason=>reason!=="Anfrage eingegangen").length?<span>{lead.reasons.filter(reason=>reason!=="Anfrage eingegangen").join(" · ")}</span>:null}</>:<>{lead.latestSentAt||lead.firstSentAt?<span>Angebot gesendet am (<time dateTime={lead.latestSentAt||lead.firstSentAt!}>{new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin",day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(lead.latestSentAt||lead.firstSentAt!))} Uhr</time>)</span>:lead.requestCreatedAt?<span>Anfrage vom <time dateTime={lead.requestCreatedAt}>{new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin"}).format(new Date(lead.requestCreatedAt))}</time></span>:null}{lead.reasons.filter(reason=>reason!=="Erstes Angebot gesendet").length?<span>{lead.reasons.filter(reason=>reason!=="Erstes Angebot gesendet").join(" · ")}</span>:null}</>}</div></div>
    {calledToday&&lead.calledAt?<p className={styles.leadPlanningHint}>Angerufen um <time dateTime={lead.calledAt}>{new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin",hour:"2-digit",minute:"2-digit"}).format(new Date(lead.calledAt))}</time></p>:null}
-   {lead.listStatus==='scheduled'||lead.dueAt?<p className={styles.leadAppointment}><strong>Rückruf geplant <small>({lead.callbackSource||'Herkunft nicht verfügbar'})</small></strong><time dateTime={lead.dueAt||lead.dueDate||undefined}>{lead.dueAt?new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}).format(new Date(lead.dueAt))+" Uhr":lead.dueDate?new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin"}).format(new Date(lead.dueDate+"T12:00:00+01:00")):"Termin prüfen"}</time></p>:null}
+   {lead.listStatus==='scheduled'||lead.dueAt?<p className={styles.leadAppointment} data-kind={lead.callbackKind||'unknown'}>{appointmentText(lead)}</p>:null}
    {calledToday?null:ignored?<div className={styles.leadActions}><button type="button" disabled={busy||savingId!==null} onClick={()=>void complete(lead,'active')}>Wieder aufnehmen</button></div>:<div className={styles.leadActions}><button type="button" disabled={busy||savingId!==null} onClick={()=>{setPendingIgnore(lead);setError('');ignoreDialog.current?.showModal();}}>Ignorieren</button></div>}
-   {lead.intelligence?.industry||lead.intelligence?.previousOrders||lead.intelligence?.previousRequests||lead.buyer?.label||lead.buyer?.highPotential?<div className={styles.leadLabels} aria-label="Kundeneinordnung">{lead.intelligence?.industry?<span className={styles.leadLabel} title={lead.intelligence.researchStatus==="Manuell bestätigt"?"Manuell bestätigte Branche":"KI-Einordnung aus Domain-Recherche; Belege im Info-Icon"}>{lead.intelligence.industry}</span>:lead.buyer?.label?<span className={styles.leadLabel} title={lead.buyer.confirmed?"Bestätigte Kundeneinordnung":"Branchenhinweis aus dem Firmennamen; nicht bestätigt"}>{lead.buyer.label}</span>:null}{(lead.intelligence?.previousOrders||0)>0?<span className={styles.leadLabel}>Wiederkäufer</span>:(lead.intelligence?.previousRequests||0)>0?<span className={styles.leadLabel}>Schon angefragt</span>:null}{lead.buyer?.highPotential?<span className={styles.leadLabel}>Folgegeschäft-Potenzial</span>:null}</div>:null}
+   {lead.offerViews!=null||lead.intelligence?.industry||lead.intelligence?.previousOrders||lead.intelligence?.previousRequests||lead.buyer?.label||lead.buyer?.highPotential?<div className={styles.leadLabels} aria-label="Kundeneinordnung">{lead.offerViews!=null?<span className={styles.leadLabel}>{lead.offerViews}× Angebot geöffnet</span>:null}{lead.intelligence?.industry?<span className={styles.leadLabel} title={lead.intelligence.researchStatus==="Manuell bestätigt"?"Manuell bestätigte Branche":"KI-Einordnung aus Domain-Recherche; Belege im Info-Icon"}>{lead.intelligence.industry}</span>:lead.buyer?.label?<span className={styles.leadLabel} title={lead.buyer.confirmed?"Bestätigte Kundeneinordnung":"Branchenhinweis aus dem Firmennamen; nicht bestätigt"}>{lead.buyer.label}</span>:null}{(lead.intelligence?.previousOrders||0)>0?<span className={styles.leadLabel}>Wiederkäufer</span>:(lead.intelligence?.previousRequests||0)>0?<span className={styles.leadLabel}>Schon angefragt</span>:null}{lead.buyer?.highPotential?<span className={styles.leadLabel}>Folgegeschäft-Potenzial</span>:null}</div>:null}
   </article>)}</div>
   {data&&data.total>30?<div className={styles.leadActions}><button type="button" disabled={loading||offset===0} onClick={()=>setOffset(Math.max(0,offset-30))}>Zurück</button><button type="button" disabled={loading||data.nextOffset===null} onClick={()=>setOffset(data.nextOffset!)}>Weitere Leads</button></div>:null}
   {calledToday?<p className={styles.leadPlanningHint}>{fabienneCalledToday?"Anrufe von Fabienne":"Anrufe des ausgewählten Mitarbeiters"} · neueste zuerst. Manuell bestätigte Handy-Anrufe sind enthalten.</p>:null}
@@ -162,11 +178,11 @@ export function HotLeads({staffId,onSelect,busy,revision,mode="leads",onChanged,
 export function LeadPlanner({customerId,requestId,revision,callStartedAt,onRecorded,onSaved,onLeadChange,compact=false,onActionSaved}:{onActionSaved?:(action:UndoableLeadAction)=>void;compact?:boolean;customerId:string;requestId:string;revision:number;callStartedAt:string|null;onRecorded:()=>void;onSaved:()=>void;onLeadChange?:(lead:VoiceHotLead|null)=>void}){
  const [lead,setLead]=useState<VoiceHotLead|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[saving,setSaving]=useState(false),[refresh,setRefresh]=useState(0);
  useEffect(()=>{onLeadChange?.(lead);},[lead,onLeadChange]);
- const [date,setDate]=useState(''),[time,setTime]=useState('');
+ const [date,setDate]=useState(''),[time,setTime]=useState(''),[agreementChannel,setAgreementChannel]=useState(''),[agreementEvidence,setAgreementEvidence]=useState('');
  const frozen=useRef<(Pick<VoiceHotLead,'stage'|'capturedAt'> & {baseline:VoiceHotLead['stage']})|null>(null);
  const confirm=useRef<HTMLDialogElement>(null),ignoreMissed=useRef(false);
  const missed=useRef<HTMLDialogElement>(null),callbackDialog=useRef<HTMLDialogElement>(null);
- useEffect(()=>{setLead(null);frozen.current=null;setError('');setNotice('');callbackDialog.current?.close();missed.current?.close();confirm.current?.close();},[customerId,requestId]);
+ useEffect(()=>{setLead(null);setAgreementChannel('');setAgreementEvidence('');frozen.current=null;setError('');setNotice('');callbackDialog.current?.close();missed.current?.close();confirm.current?.close();},[customerId,requestId]);
  useEffect(()=>{if(callStartedAt&&lead){const baseline=frozen.current?.capturedAt===callStartedAt?frozen.current.baseline:lead.stage;frozen.current={stage:stageAtCallStart(baseline,lead.firstSentAt,callStartedAt),baseline,capturedAt:callStartedAt};}},[callStartedAt,lead]);
  useEffect(()=>{
   const controller=new AbortController();
@@ -176,13 +192,13 @@ export function LeadPlanner({customerId,requestId,revision,callStartedAt,onRecor
    .catch(e=>{if(!controller.signal.aborted){setLead(null);setError(e.message);}});
   return()=>controller.abort();
  },[customerId,requestId,revision,refresh]);
- async function save(status:'reached'|'not_reached'|'scheduled'|'ignored'|'no_followup'|'active',day:string|null=null,clock='',followup?:'scheduled'|'ignored',callback=false){
+ async function save(status:'reached'|'not_reached'|'scheduled'|'ignored'|'no_followup'|'active',day:string|null=null,clock='',followup?:'scheduled'|'ignored',callback=false,agreement=false){
   if(!lead||saving)return;setSaving(true);setError('');setNotice('');
   const actionId=crypto.randomUUID();
   try{
    const captured=!callback&&(status==='reached'||status==='not_reached')?frozen.current:null;
    const dueAt=day&&clock?Temporal.ZonedDateTime.from(`${day}T${clock}[Europe/Berlin]`,{disambiguation:'reject'}).toInstant().toString():null;
-   const result=await readPhoneCentralResponse<{state?:{alreadySaved?:boolean;status?:string}}>(await fetch('/api/ops/voice-copilot/hot-leads',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({...(callback?{action:'received_callback'}:{}),id:lead.id,customerId:lead.customerId,status,sourceAt:lead.sourceAt,revision:lead.revision,stage:captured?.stage??lead.stage,capturedAt:captured?.capturedAt??new Date().toISOString(),actionId,followup,dueDate:day,dueAt})}),'Speichern fehlgeschlagen. Bitte aktualisieren.');
+   const result=await readPhoneCentralResponse<{state?:{alreadySaved?:boolean;status?:string}}>(await fetch('/api/ops/voice-copilot/hot-leads',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({...(agreement&&agreementChannel?{agreementChannel,agreementEvidence}:{}),...(callback?{action:'received_callback'}:{}),id:lead.id,customerId:lead.customerId,status,sourceAt:lead.sourceAt,revision:lead.revision,stage:captured?.stage??lead.stage,capturedAt:captured?.capturedAt??new Date().toISOString(),actionId,followup,dueDate:day,dueAt})}),'Speichern fehlgeschlagen. Bitte aktualisieren.');
    if(!result.state?.alreadySaved)onActionSaved?.({actionId,customer:lead.company||lead.displayName||'Kontakt'});
    if(['reached','not_reached','ignored','no_followup'].includes(status)){frozen.current=null;onRecorded();}
    missed.current?.close();confirm.current?.close();callbackDialog.current?.close();
@@ -199,8 +215,9 @@ export function LeadPlanner({customerId,requestId,revision,callStartedAt,onRecor
  {removed?<button type="button" className={styles.button} disabled={saving} onClick={()=>void save('active')}>Wieder in Leads & Reminder aufnehmen</button>:<>
  {!compact && outcomes}
  {lead.needsPlanning?<p className={styles.leadPlanningHint}>Nächsten Versuch planen:</p>:null}
- <div className={`${styles.leadActions} ${styles.leadQuickDays}`} aria-label="Wiedervorlage in Kalendertagen"><small>In Tagen</small>{[1,2,3,4,5,6,7].map(n=><button key={n} type="button" title={n===1?"Morgen (Europe/Berlin)":`In ${n} Kalendertagen (Europe/Berlin)`} disabled={saving} onClick={()=>void save('scheduled',shiftLeadDate(berlinDate(),n))}>+{n}</button>)}</div>
- <form className={styles.leadCalendar} onSubmit={e=>{e.preventDefault();void save('scheduled',date,time);}}><label>Datum<input type="date" required min={berlinDate()} value={date} onChange={e=>setDate(e.target.value)}/></label><label>Uhrzeit (optional)<input type="time" value={time} onChange={e=>setTime(e.target.value)}/></label><button className={styles.button} disabled={saving||!date}>Planen</button></form>
+ <div className={`${styles.leadActions} ${styles.leadQuickDays}`} aria-label="Wiedervorlage in Kalendertagen"><small>Ohne Kundenabsprache · in Tagen</small>{[1,2,3,4,5,6,7].map(n=><button key={n} type="button" title={n===1?"Morgen (Europe/Berlin)":`In ${n} Kalendertagen (Europe/Berlin)`} disabled={saving} onClick={()=>void save('scheduled',shiftLeadDate(berlinDate(),n))}>+{n}</button>)}</div>
+ <div className={styles.leadAgreement}><label>Art der Planung<select value={agreementChannel} onChange={e=>setAgreementChannel(e.target.value)}><option value="">Wiedervorlage ohne Kundenabsprache</option><option value="phone">Rückruf vereinbart · Telefon</option><option value="email">Rückruf vereinbart · E-Mail</option><option value="note">Rückruf vereinbart · Notiz</option></select></label>{agreementChannel?<label>Kundenabsprache dokumentieren<textarea required minLength={5} maxLength={1000} value={agreementEvidence} onChange={e=>setAgreementEvidence(e.target.value)} placeholder="Wann und was wurde vereinbart? Bei E-Mail oder Notiz bitte Datum und Bezug angeben."/></label>:null}</div>
+ <form className={styles.leadCalendar} onSubmit={e=>{e.preventDefault();void save('scheduled',date,time,undefined,false,true);}}><label>Datum<input type="date" required min={berlinDate()} value={date} onChange={e=>setDate(e.target.value)}/></label><label>Uhrzeit (optional)<input type="time" value={time} onChange={e=>setTime(e.target.value)}/></label><button className={styles.button} disabled={saving||!date||!!agreementChannel&&agreementEvidence.trim().length<5}>Planen</button></form>
  <div className={`${styles.leadActions} ${styles.leadDismissActions}`}><button type="button" disabled={saving} onClick={()=>void save('no_followup')}>Kein weiterer Anruf</button><button type="button" disabled={saving} onClick={()=>{ignoreMissed.current=false;confirm.current?.showModal();}}>Ignorieren</button></div>
 
  </>}

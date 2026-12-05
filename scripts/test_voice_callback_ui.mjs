@@ -11,6 +11,7 @@ try{for(const width of [390,1440]){
   const req=r.request(),url=new URL(req.url());
   if(req.method()==='PATCH'){
    const data=req.postDataJSON();writes.push(data);
+   if(data.status!=='reached')return r.fulfill({json:{ok:true,state:{status:data.status}}});
    assert.equal(data.action,'received_callback');assert.equal(data.status,'reached');assert.equal(data.customerId,'one');
    if(conflict)return r.fulfill({status:409,json:{error:'Dieser Eintrag wurde inzwischen geändert. Bitte aktualisieren.'}});
    missed=false;version++;return r.fulfill({json:{ok:true,state:{status:'reached',revision:version}}});
@@ -38,5 +39,23 @@ try{for(const width of [390,1440]){
  await popup.waitFor({state:'hidden'});await button.waitFor({state:'hidden'});
  await page.reload();await page.getByRole('button',{name:'Erreicht',exact:true}).waitFor();assert.equal(await button.count(),0);
  assert.equal(writes.length,2);assert.deepEqual(errors,[]);
+ await page.getByText('Nächsten Anruf planen',{exact:true}).click();
+ await page.getByLabel('Art der Planung').selectOption('email');
+ const plan=page.getByRole('button',{name:'Planen',exact:true});
+ await page.getByLabel('Datum',{exact:true}).fill(new Date(Date.now()+2*86400000).toISOString().slice(0,10));
+ assert.equal(await plan.isDisabled(),true);
+ await page.getByLabel('Kundenabsprache dokumentieren').fill('Kunde hat per E-Mail den Termin bestätigt.');
+ await plan.click();
+ await page.getByRole('status').waitFor();
+ assert.equal(writes.at(-1).agreementChannel,'email');
+ assert.equal(writes.at(-1).status,'scheduled');
+ await page.getByRole('button',{name:'Nicht erreicht',exact:true}).click();
+ await page.getByRole('dialog',{name:'Nicht erreicht – Wiedervorlage'}).getByRole('button',{name:'In 1 Tag',exact:true}).click();
+ await page.getByRole('dialog',{name:'Nicht erreicht – Wiedervorlage'}).waitFor({state:'hidden'});
+ assert.equal(writes.at(-1).status,'not_reached');
+ assert.equal(writes.at(-1).followup,'scheduled');
+ assert.equal(Object.hasOwn(writes.at(-1),'agreementChannel'),false);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+ assert.deepEqual(errors,[]);
  await page.close();console.log('PASS callback persistence, customer switch, confirmation, cancel, conflict and success',width);
 }}finally{await browser.close();await new Promise(r=>server.close(r));}

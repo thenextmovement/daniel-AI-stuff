@@ -1281,3 +1281,29 @@
 .dealTimeline li {display:flex;flex-direction:column;gap:4px;padding:8px 0 14px;border-bottom:1px solid #dce4df;overflow-wrap:anywhere;}
 .dealTimeline time,.dealTimeline small {font-size:13px;color:#58665f;}
 .dealTimeline .timelineElapsed {color:#356c53;padding:4px 0 10px;}
+
+/* Lead explanations use the top layer so cards and sidebars cannot clip them. */
+.leadInfoTrigger { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; padding:4px; border:1px solid #d5ded9; border-radius:50%; background:#fff; color:#486559; cursor:pointer; }
+.leadInfoDialog { box-sizing:border-box; width:min(600px,calc(100vw - 32px)); max-height:calc(100dvh - 48px); padding:0; border:1px solid #d8e1db; border-radius:18px; color:#25372f; background:#fff; overflow:auto; box-shadow:0 20px 70px #142b2633; }
+.leadInfoDialog::backdrop { background:#15251f66; }
+.leadInfoHeader { position:sticky; top:0; z-index:1; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:20px 24px; background:#fff; border-bottom:1px solid #e4e9e6; }
+.leadInfoHeader small { color:#65756c; font-size:12px; }
+.leadInfoHeader h3 { margin:5px 0 0; font-size:21px; }
+.leadInfoHeader button { flex-shrink:0; width:36px; height:36px; border:1px solid #d8e1db; border-radius:50%; background:#fff; font-size:25px; cursor:pointer; }
+.leadInfoBody { padding:0 24px 24px; font-size:14px; line-height:1.55; overflow-wrap:anywhere; }
+.leadInfoReason { padding:14px 16px; border-radius:10px; background:#f0f4f2; font-weight:600; }
+.leadInfoReason[data-tone=agreed] { background:#e5f3e9; border-left:3px solid #39815a; }
+.leadInfoCriteria { margin:20px 0; }
+.leadInfoCriteria>div { display:grid; grid-template-columns:125px minmax(0,1fr); gap:16px; padding:11px 0; border-bottom:1px solid #edf0ee; }
+.leadInfoCriteria dt { color:#66766d; }
+.leadInfoCriteria dd { margin:0; font-weight:500; }
+.leadInfoCriteria small { display:block; font-size:12px; font-weight:400; color:#63736a; }
+.leadInfoCriteria p { margin:5px 0 0; font-weight:400; }
+.leadInfoDetails>summary { cursor:pointer; font-weight:600; padding:8px 0; }
+.leadInfoDetails a { display:block; }
+.leadAppointment[data-kind=retry],.leadAppointment[data-kind=unknown] { background:#f1f3f2; border-left-color:#acb6b0; color:#53635a; font-size:13px; font-weight:400; }
+.leadAgreement { display:grid; gap:10px; margin:12px 0; }
+.leadAgreement label { display:grid; gap:5px; font-size:13px; }
+.leadAgreement select,.leadAgreement textarea { width:100%; min-width:0; box-sizing:border-box; padding:10px; border:1px solid #cdd7d1; border-radius:8px; background:#fff; color:inherit; font:inherit; }
+.leadAgreement textarea { min-height:80px; resize:vertical; }
+@media(max-width:480px) { .leadInfoHeader {padding:16px;} .leadInfoBody {padding:0 16px 16px;} .leadInfoCriteria>div {grid-template-columns:90px minmax(0,1fr);gap:10px;} }

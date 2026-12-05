@@ -37,10 +37,10 @@ test('only confirmed buyer roles or evidenced industry choose a historical group
  assert.equal(reminderGroup(undefined,'Arztpraxis'),'Gesundheit, Fitness & Beauty');
  for(const label of ['Adeel Ahmed','EverAfter','Beispiel GmbH','Design'])assert.equal(reminderGroup(undefined,label),null);
 });
-test('manual callbacks outrank statistical reminders; inquiry/offer priorities keep their previous meaning',()=>{
+test('evidenced callbacks outrank statistical reminders; inquiry/offer priorities keep their previous meaning',()=>{
  const timing=reminderTiming({group:agency,totalNet:1500,currency:'EUR',sentAt:sent},now)!;
  const base={id:'a',stage:3,listStatus:'active',dueAt:null,overdueDays:0,reminderTiming:timing} as VoiceHotLead;
- const manual={...base,id:'manual',listStatus:'scheduled',dueDate:'2026-12-05',dueAt:'2026-12-05T09:00:00Z'} as VoiceHotLead;
+ const manual={...base,id:'manual',callbackKind:'agreed',listStatus:'scheduled',dueDate:'2026-12-05',dueAt:'2026-12-05T09:00:00Z'} as VoiceHotLead;
  assert.ok(compareLeadPriority(manual,base)<0);
  const young={...base,id:'b',reminderTiming:reminderTiming({group:agency,totalNet:1500,currency:'EUR',sentAt:'2026-12-05T09:59:00Z'},now)!};
  assert.ok(compareLeadPriority(base,young)<0);
