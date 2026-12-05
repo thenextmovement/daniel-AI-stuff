@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {supabaseRequest,supabaseRpc} from '@/lib/quotes/supabase-rest';
+import {supabaseRequest} from '@/lib/quotes/supabase-rest';
 import {getVoiceOpenAiApiKey,getVoiceCopilotExtractionModel} from './voice-openai-config';
 import {extractOpenAiResponseText} from './voice-copilot';
 import {currentEmailReply} from './voice-email-reply';
@@ -51,11 +51,11 @@ async function assess(target:AssessmentTarget){
  if(running.has(target.id))return;running.add(target.id);
  const lease=randomUUID();
  try{
-  if(!await supabaseRpc('claim_voice_lead_assessment',{p_request:target.id,p_customer:target.customerId,p_lease:lease}))return;
-  const brief=await supabaseRpc<Brief>('voice_customer_brief_input',{p_customer:target.customerId});
+  if(!await supabaseRequest<boolean>('rpc/claim_voice_lead_assessment',{method:'POST',signal:AbortSignal.timeout(15000),body:JSON.stringify({p_request:target.id,p_customer:target.customerId,p_lease:lease})}))return;
+  const brief=await supabaseRequest<Brief>('rpc/voice_customer_brief_input',{method:'POST',signal:AbortSignal.timeout(20000),body:JSON.stringify({p_customer:target.customerId})});
   const sources=assessmentSources(target,brief).filter(s=>Date.parse(s.at)<=Date.now());
   const hash=createHash('sha256').update('lead-intent-v1'+JSON.stringify({target,sources})).digest('hex');
-  const previous=(await supabaseRequest<Array<{source_hash:string;assessment:CommunicationAssessment|null}>>('voice_lead_assessments',{}, {select:'source_hash,assessment',request_id:'eq.'+target.id,limit:1}))[0];
+  const previous=(await supabaseRequest<Array<{source_hash:string;assessment:CommunicationAssessment|null}>>('voice_lead_assessments',{signal:AbortSignal.timeout(10000)}, {select:'source_hash,assessment',request_id:'eq.'+target.id,limit:1}))[0];
   const at=new Date().toISOString();
   let assessment=previous?.source_hash===hash?previous.assessment:null;
   let model=getVoiceCopilotExtractionModel()||'gpt-4.1-mini';
@@ -71,11 +71,11 @@ async function assess(target:AssessmentTarget){
    const body=await response.json();if(body.status!=='completed')throw Error(body.incomplete_details?.reason==='max_output_tokens'?'lead_intent_token_limit':'lead_intent_incomplete');
    assessment=validateAssessment(JSON.parse(extractOpenAiResponseText(body)),sources,at);
   }
-  await supabaseRequest('voice_lead_assessments',{method:'PATCH',body:JSON.stringify({status:'ready',source_hash:hash,assessment,model,assessed_at:at,updated_at:at,lease_until:new Date(Date.now()+10*60000).toISOString()})},{request_id:'eq.'+target.id,lease_id:'eq.'+lease});
+  await supabaseRequest('voice_lead_assessments',{method:'PATCH',signal:AbortSignal.timeout(10000),body:JSON.stringify({status:'ready',source_hash:hash,assessment,model,assessed_at:at,updated_at:at,lease_until:new Date(Date.now()+10*60000).toISOString()})},{request_id:'eq.'+target.id,lease_id:'eq.'+lease});
  }catch(error){
   const code=error instanceof Error&&/^(lead_intent_[a-z_0-9]+|invalid_communication_assessment|ungrounded_communication_assessment|missing_communication_evidence|assessment_customer_mismatch)$/.test(error.message)?error.message:error instanceof Error&&error.name==='TimeoutError'?'lead_intent_timeout':'lead_intent_unavailable';
   console.error('ops_voice_internal_alert',code,'Kommunikationsbewertung fehlgeschlagen; technische Verbindung und Quellen prüfen.');
-  await supabaseRequest('voice_lead_assessments',{method:'PATCH',body:JSON.stringify({status:'failed',lease_until:new Date(Date.now()+10*60000).toISOString(),updated_at:new Date().toISOString()})},{request_id:'eq.'+target.id,lease_id:'eq.'+lease}).catch(()=>{});
+  await supabaseRequest('voice_lead_assessments',{method:'PATCH',signal:AbortSignal.timeout(10000),body:JSON.stringify({status:'failed',assessment:{status:'unavailable',errorCode:code},lease_until:new Date(Date.now()+10*60000).toISOString(),updated_at:new Date().toISOString()})},{request_id:'eq.'+target.id,lease_id:'eq.'+lease}).catch(()=>{});
  }finally{running.delete(target.id);}
 }
 export async function refreshLeadAssessments(targets:AssessmentTarget[]){
