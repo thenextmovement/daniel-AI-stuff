@@ -57,7 +57,7 @@ async function assess(target:AssessmentTarget){
   const hash=createHash('sha256').update('lead-intent-v1'+JSON.stringify({target,sources})).digest('hex');
   const previous=(await supabaseRequest<Array<{source_hash:string;assessment:CommunicationAssessment|null}>>('voice_lead_assessments',{signal:AbortSignal.timeout(10000)}, {select:'source_hash,assessment',request_id:'eq.'+target.id,limit:1}))[0];
   const at=new Date().toISOString();
-  let assessment=previous?.source_hash===hash?previous.assessment:null;
+  let assessment=previous?.source_hash===hash&&previous.assessment?.status==="ready"?previous.assessment:null;
   let model=getVoiceCopilotExtractionModel()||'gpt-4.1-mini';
   if(!assessment&&sources.every(s=>s.kind==='outbound')){
    assessment={status:'ready',intent:'unknown',summary:'Keine eindeutig diesem Vorgang zugeordnete Kundenantwort oder Gesprächsaussage vorhanden.',confidence:0,horizon:null,evidence:[],assessedAt:at,limited:true};
