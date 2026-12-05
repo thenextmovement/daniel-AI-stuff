@@ -70,3 +70,34 @@ test('background assessment bounds requests, saves grounded output and records s
   assert.equal(writes[1].status,'failed');assert.equal((writes[1].assessment as {errorCode:string}).errorCode,'lead_intent_http_429');
  }finally{globalThis.fetch=originalFetch;for(const k of keys){if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k];}}
 });
+
+test('evidence failures identify the cause without retaining customer text',()=>{
+ const sources=[{id:'one',kind:'inbound',at:now.toISOString(),text:'Wir möchten das Angebot freigeben.'},{id:'out',kind:'outbound',at:now.toISOString(),text:'Bitte jetzt kaufen.'}];
+ const value={intent:'buying',summary:'Freigabe.',confidence:.9,horizon:null};
+ for(const [item,reason] of [[null,'shape'],[{sourceId:'missing',quote:'Kaufen'},'source'],[{sourceId:'out',quote:'Bitte jetzt kaufen.'},'outbound'],[{sourceId:'one',quote:'x'.repeat(241)},'length'],[{sourceId:'one',quote:'Wir kaufen morgen.'},'quote']] as const){
+  assert.throws(()=>validateAssessment({...value,evidence:[item]},sources,now.toISOString()),new RegExp('^Error: ungrounded_communication_assessment_'+reason+'$'));
+ }
+});
+test('one evidence repair may save only a fully validated response; repeated errors stay excluded',async()=>{
+ const originalFetch=globalThis.fetch;
+ const keys=['SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','OPS_OPENAI_API_KEY','VOICE_COPILOT_EXTRACTION_MODEL'] as const;
+ const old=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
+ Object.assign(process.env,{SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture',OPS_OPENAI_API_KEY:'fixture',VOICE_COPILOT_EXTRACTION_MODEL:'gpt-5'});
+ let calls=0,repair=true;const writes:Array<Record<string,any>>=[];
+ globalThis.fetch=async(url,init)=>{
+  const path=String(url),body=init?.body?JSON.parse(String(init.body)):{};
+  if(path.includes('claim_voice'))return Response.json(true);
+  if(path.includes('voice_customer_brief_input'))return Response.json({customerId:target.customerId,sources:{kommunikation:[{kind:'inbound',occurred_at:'2026-01-01T10:00:00Z',subject:'',detail:'Wir möchten das Angebot freigeben.',request_ref:target.requestId}]}});
+  if(path.includes('api.openai.com')){
+   calls++;
+   if(calls===2)assert.match(body.input,/ungrounded_communication_assessment_quote/);
+   return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({intent:'buying',summary:'Freigabe.',confidence:.9,horizon:null,evidence:[{sourceId:'communication:0',quote:calls===2&&repair?'Angebot freigeben':'Wir kaufen morgen.'}]})}]}]});
+  }
+  if(init?.method==='PATCH'){writes.push(body);return new Response(null,{status:204});}
+  return Response.json([]);
+ };
+ try{
+  await refreshLeadAssessments([target]);assert.equal(calls,2);assert.equal(writes[0].status,'ready');
+  repair=false;calls=0;await refreshLeadAssessments([target]);assert.equal(calls,2);assert.equal(writes[1].status,'failed');assert.equal(writes[1].assessment.errorCode,'ungrounded_communication_assessment_quote');
+ }finally{globalThis.fetch=originalFetch;for(const k of keys){if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k];}}
+});
