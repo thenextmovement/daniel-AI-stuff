@@ -26,9 +26,10 @@ export function LeadInfo({lead}:{lead:VoiceHotLead}){
   panel.style.width=`${width}px`;panel.style.maxHeight=`${height}px`;
   panel.style.left=`${Math.max(12,Math.min(anchor.right-width,window.innerWidth-width-12))}px`;
   panel.style.top=`${Math.max(12,Math.min(anchor.bottom+6,window.innerHeight-height-12))}px`;
+  document.querySelectorAll<HTMLDetailsElement>('details[data-lead-info][open]').forEach(other=>{if(other!==details)other.open=false;});
   details.open=true;
  };
- return <details className={styles.leadInfo} onMouseEnter={e=>openInfo(e.currentTarget)} onMouseLeave={e=>{if(!e.currentTarget.contains(document.activeElement))e.currentTarget.open=false;}} onFocus={e=>openInfo(e.currentTarget)} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false;}} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}>
+ return <details data-lead-info className={styles.leadInfo} onMouseEnter={e=>openInfo(e.currentTarget)} onMouseLeave={e=>{if(!e.currentTarget.contains(document.activeElement))e.currentTarget.open=false;}} onFocus={e=>openInfo(e.currentTarget)} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false;}} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}>
   <summary onClick={e=>{e.preventDefault();openInfo(e.currentTarget.parentElement as HTMLDetailsElement);}} aria-label="Warum ist dieser Vorgang relevant?"><Info size={15} aria-hidden="true"/></summary>
   <div className={styles.leadInfoPanel}>
    <strong>Warum dieser Vorgang?</strong>

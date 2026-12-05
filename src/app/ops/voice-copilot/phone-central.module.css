@@ -1271,7 +1271,7 @@
 .leadInfo summary::-webkit-details-marker {display:none;}
 .leadInfo summary:focus-visible {outline:2px solid #6d5988;outline-offset:2px;}
 .leadInfo .leadInfoPanel {display:none;position:fixed;z-index:100;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;width:min(310px,70vw);padding:14px;background:#fff;border:1px solid #d5dfd9;border-radius:10px;box-shadow:0 6px 24px #172a2426;color:#293d32;font-size:12px;line-height:1.5;}
-.leadInfo:hover .leadInfoPanel,.leadInfo:focus-within .leadInfoPanel,.leadInfo[open] .leadInfoPanel {display:block;}
+.leadInfo[open] .leadInfoPanel {display:block;}
 .leadInfoPanel p {margin:8px 0;}
 .leadInfoPanel a {display:block;overflow-wrap:anywhere;text-decoration:underline;}
 
