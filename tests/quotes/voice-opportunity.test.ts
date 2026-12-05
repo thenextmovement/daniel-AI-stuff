@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {salesOpportunity,type OpportunityInput,type CommunicationAssessment} from '../../src/lib/ops/voice-opportunity';
-import {assessmentSources,validateAssessment} from '../../src/lib/ops/voice-lead-assessment';
+import {assessmentSources,validateAssessment,refreshLeadAssessments} from '../../src/lib/ops/voice-lead-assessment';
 const now=new Date('2026-12-05T12:00:00Z');
 const input:OpportunityInput={firstSentAt:'2026-12-03T12:00:00Z',requestCreatedAt:'2026-12-01T12:00:00Z',amount:1200,currency:'EUR',segment:'B2B',group:'Gesundheit, Fitness & Beauty',previousOrders:0,previousRequests:0,offerViews:0};
 test('conditional horizons are finite, ordered and old offers do not dominate',()=>{
@@ -42,4 +42,31 @@ test('AI statements must cite exact customer evidence, never outgoing mail or in
  assert.throws(()=>validateAssessment({...value,evidence:[{sourceId:'two',quote:'Bitte jetzt kaufen.'}]},sources,now.toISOString()),/ungrounded/);
  assert.throws(()=>validateAssessment({...value,evidence:[{sourceId:'one',quote:'Morgen kaufen wir garantiert.'}]},sources,now.toISOString()),/ungrounded/);
  assert.throws(()=>validateAssessment({...value,evidence:[]},sources,now.toISOString()),/missing/);
+});
+
+test('background assessment bounds requests, saves grounded output and records safe failures',async()=>{
+ const originalFetch=globalThis.fetch;
+ const keys=['SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','OPS_OPENAI_API_KEY','VOICE_COPILOT_EXTRACTION_MODEL'] as const;
+ const old=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
+ Object.assign(process.env,{SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture',OPS_OPENAI_API_KEY:'fixture',VOICE_COPILOT_EXTRACTION_MODEL:'gpt-5'});
+ const writes:Array<Record<string,unknown>>=[];let fail=false;
+ globalThis.fetch=async(url,init)=>{
+  assert.ok(init?.signal,'Every external request has a deadline');
+  const path=String(url),body=init?.body?JSON.parse(String(init.body)):{};
+  if(path.includes('claim_voice'))return Response.json(true);
+  if(path.includes('voice_customer_brief_input'))return Response.json({customerId:target.customerId,sources:{kommunikation:[{kind:'inbound',occurred_at:'2026-01-01T10:00:00Z',subject:'',detail:'Wir möchten das Angebot freigeben.',request_ref:target.requestId}]}});
+  if(path.includes('api.openai.com')){
+   assert.equal(body.max_output_tokens,6000);assert.deepEqual(body.reasoning,{effort:'low'});
+   if(fail)return new Response('Do not log customer or token data',{status:429});
+   return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({intent:'buying',summary:'Kunde möchte freigeben.',confidence:.9,horizon:null,evidence:[{sourceId:'communication:0',quote:'Angebot freigeben'}]})}]}]});
+  }
+  if(init?.method==='PATCH'){writes.push(body);return new Response(null,{status:204});}
+  return Response.json([]);
+ };
+ try{
+  await refreshLeadAssessments([target]);
+  assert.equal(writes[0].status,'ready');assert.equal((writes[0].assessment as CommunicationAssessment).intent,'buying');
+  fail=true;await refreshLeadAssessments([target]);
+  assert.equal(writes[1].status,'failed');assert.equal((writes[1].assessment as {errorCode:string}).errorCode,'lead_intent_http_429');
+ }finally{globalThis.fetch=originalFetch;for(const k of keys){if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k];}}
 });
