@@ -47,6 +47,14 @@ begin
  update billing_cases set current_revision=current_revision+1 where id=c;
  admitted:=billing_manual_paid_claim(req||'{"executionId":"1000"}');
  assert (select status='PENDING' from billing_jobs),'changed invoice context rechecked';
+ -- Historical DONE jobs also receive a live proof, so stale handoffs cannot reopen them.
+ c:=pg_temp.fixture();update billing_jobs set status='DONE';
+ update dunning_status set paused=true,pause_mode='manual',pause_reason='paid',paused_by='Rahim',paused_at=now(),next_due_at=null;
+ update workflow_audit_log set action='legacy_candidate_closed_paid';
+ assert jsonb_array_length(paid_queue_candidates('','{}')->'candidates')=1,'old DONE must gain terminal proof';
+ ctx:=paid_queue_context('123');assert close_confirmed_paid_queue(ctx,pg_temp.proof())->>'status'='CLOSED';
+ assert (select status='DONE' and payload->'autoPaidClosure' is not null from billing_jobs);
+ assert jsonb_array_length(paid_queue_candidates('','{}')->'candidates')=0;
  -- Busy claim and concurrent state change are not overwritten.
  c:=pg_temp.fixture();update billing_jobs set status='PROCESSING';ctx:=paid_queue_context('123');
  assert close_confirmed_paid_queue(ctx,pg_temp.proof())->>'status'='BUSY';
