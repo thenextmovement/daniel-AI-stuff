@@ -24,7 +24,7 @@ test("feed binds exact request, sorts globally and excludes closed, blocked and 
   const data=await listVoiceHotLeads("today","amount",0,new Date("2026-11-22T12:00:00Z"));
   assert.deepEqual(data.results.map(x=>x.id),["expensive","called","eligible","old-due"]);
   assert.equal(data.results[0].phone,"+4930123456");
-  assert.ok(calls.every(p=>["/api/internal/offers/voice-leads","/rest/v1/voice_hot_lead_candidates","/rest/v1/request_segmentation_latest_classification","/rest/v1/master_requests","/rest/v1/customer_linked_shopify_orders"].includes(p)));
+  assert.ok(calls.every(p=>["/api/internal/offers/voice-leads","/rest/v1/voice_hot_lead_candidates","/rest/v1/request_segmentation_latest_classification","/rest/v1/master_requests","/rest/v1/master_customers","/rest/v1/customer_linked_shopify_orders"].includes(p)));
   assert.equal(data.results[0].intelligence?.previousOrders,0);
   assert.equal(data.results[0].intelligence?.researchStatus,"Noch keine Recherche verfügbar");
   globalThis.fetch=async()=>new Response("failure",{status:502});
@@ -296,7 +296,7 @@ test("queue batches stay complete and bounded, hydrate aliases once, and reject 
   assert.equal(result.total,401);assert.equal(result.nextOffset,30);
   assert.deepEqual(result.results.map(r=>r.amount),Array.from({length:30},(_,i)=>400-i));
   assert.equal(aliasReads,5,'Each unique request is hydrated once, after candidate deduplication');
-  assert.equal(peak,4,'Independent lookups overlap with at most four requests');
+  assert.ok(peak>=4&&peak<=8,'Two independent batch readers overlap, each capped at four requests');
   fail=true;await assert.rejects(()=>listVoiceHotLeads('offers_today','amount',0,now));
  }finally{globalThis.fetch=oldFetch;for(const key of Object.keys(process.env))if(!(key in env))delete process.env[key];Object.assign(process.env,env);}
 });

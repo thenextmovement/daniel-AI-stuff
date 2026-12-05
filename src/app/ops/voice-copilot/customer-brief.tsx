@@ -5,6 +5,7 @@ import {currentEmailReply} from "@/lib/ops/voice-email-reply";
 import { fetchPhoneRead } from "./phone-central-data";
 import styles from "./phone-central.module.css";
 
+import {DealAnalysisPanel} from "./deal-analysis";
 import { VoiceHistoryPanel } from "./voice-history-panel";
 
 import type { CustomerOpsNote } from "@/lib/ops/customer-records";
@@ -47,7 +48,7 @@ function phoneEntry(entry:Entry) {
   return {label:"Wählversuch",subject:"Ausgehender Wählversuch",detail,transcript:false};
 }
 export function CustomerBrief({id,requestId,context,revision,onNoteTarget}:{revision:number;onNoteTarget:(callId:string,time:string)=>void;id:string;requestId:string;context:VoiceCustomerContext|null}) {
-  const [summaryTab,setSummaryTab]=useState<"latest"|"overall">("overall");
+  const [summaryTab,setSummaryTab]=useState<"latest"|"overall"|"analysis">("overall");
   const [latest,setLatest]=useState<LatestCall|null>(null);
   const [latestLoading,setLatestLoading]=useState(true),[latestFailed,setLatestFailed]=useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -104,9 +105,10 @@ export function CustomerBrief({id,requestId,context,revision,onNoteTarget}:{revi
     <div className={styles.historyTabs} role="group" aria-label="Zusammenfassung auswählen">
       <button type="button" aria-pressed={summaryTab==="latest"} onClick={()=>setSummaryTab("latest")}>Letztes Gespräch</button>
       <button type="button" aria-pressed={summaryTab==="overall"} onClick={()=>setSummaryTab("overall")}>Gesamtzusammenfassung</button>
+      <button type="button" aria-pressed={summaryTab==="analysis"} onClick={()=>setSummaryTab("analysis")}>Analyse</button>
     </div>
-    <section className={styles.currentBrief} aria-label={summaryTab==="latest"?"Zusammenfassung des letzten Gesprächs":"Gesamtzusammenfassung"}>
-    {summaryTab==="overall" ? <>
+    <section className={styles.currentBrief} aria-label={summaryTab==="analysis"?"Vorgangsanalyse":summaryTab==="latest"?"Zusammenfassung des letzten Gesprächs":"Gesamtzusammenfassung"}>
+    {summaryTab==="analysis" ? <DealAnalysisPanel key={id+":"+requestId} customerId={id} requestId={requestId} revision={revision}/> : summaryTab==="overall" ? <>
       {summaryFailed && !summary ? <p>Zusammenfassung derzeit nicht verfügbar. <button className={styles.link} onClick={()=>setRetry(n=>n+1)}>Erneut versuchen</button></p>
         : summary ? <ul className={styles.briefBullets}>{summary.split(/\n+/).map(line=>line.replace(/^\s*[-•*]\s*/, "").trim()).filter(Boolean).map((line,i)=><li key={i}>{line}</li>)}</ul> : <p>KI-Zusammenfassung wird erstellt …</p>}
       {summary && summaryLoading && <small>Gespeicherter Stand · Aktualisierung läuft …</small>}

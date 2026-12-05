@@ -8,7 +8,7 @@ import {QuoteValidationError} from "@/lib/quotes/validation";
 export const dynamic="force-dynamic";
 export async function GET(request:NextRequest){
  const denied=await authorizeVoiceCopilotApi(request);if(denied)return denied;
- try{return NextResponse.json({ok:true,...await readCustomerEditor(requireVoiceUuid(request.nextUrl.searchParams.get("customerId"),"Kunde"))},{headers:{"cache-control":"no-store"}});}
+ try{return NextResponse.json({ok:true,...await readCustomerEditor(requireVoiceUuid(request.nextUrl.searchParams.get("customerId"),"Kunde"),request.nextUrl.searchParams.get("requestId")?requireVoiceUuid(request.nextUrl.searchParams.get("requestId"),"Vorgang"):undefined)},{headers:{"cache-control":"no-store"}});}
  catch(error){return voiceCopilotApiFailure(error,"customer-edit-read");}
 }
 export async function PATCH(request:NextRequest){

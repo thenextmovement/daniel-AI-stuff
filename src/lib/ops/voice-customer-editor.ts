@@ -1,11 +1,13 @@
+import {requireVoiceUuid} from "./voice-platform-contract";
+import {readIndustry,validateIndustry} from "./voice-industry";
 import {supabaseRequest,supabaseRpc,SupabaseRestError} from "@/lib/quotes/supabase-rest";
 import {QuoteValidationError} from "@/lib/quotes/validation";
 import {customerPhone} from "./voice-customer-phones";
 export type CustomerEditorRecord={
- id:string; first_name:string|null;last_name:string|null;email:string;phone:string|null;
+ voice_industry?:string|null;id:string; first_name:string|null;last_name:string|null;email:string;phone:string|null;
  updated_at:string;customer_organization_id:string|null;organization_id:string;
 };
-export type CustomerEditorData={customer:CustomerEditorRecord;emails:string[];phones:string[];organizations:{id:string;name:string}[];organizationManuallySet:boolean};
+export type CustomerEditorData={industry?:string|null;industrySource?:string|null;customer:CustomerEditorRecord;emails:string[];phones:string[];organizations:{id:string;name:string}[];organizationManuallySet:boolean};
 const invalid=(message:string)=>new QuoteValidationError(message,["invalid_customer_contact"],422);
 export function validateCustomerEditor(input:Record<string,unknown>,primary?:Pick<CustomerEditorRecord,"email"|"phone">){
  const text=(key:string,max:number)=>{const v=input[key];if(typeof v!=="string"||v.length>max||/[\u0000-\u001f]/.test(v))throw invalid("Bitte prüfe die Kontaktdaten.");return v.trim();};
@@ -25,24 +27,27 @@ export function validateCustomerEditor(input:Record<string,unknown>,primary?:Pic
  if(organizationId&&newOrganizationName)throw invalid("Wähle eine bestehende oder eine neue Organisation.");
  return {firstName:text("firstName",120),lastName:text("lastName",120),email:primaryEmail,phone:editPhone?primaryPhone:primary!.phone,emails,phones,organizationId,newOrganizationName,expectedUpdatedAt};
 }
-export async function readCustomerEditor(id:string):Promise<CustomerEditorData>{
+export async function readCustomerEditor(id:string,requestId?:string):Promise<CustomerEditorData>{
  const [tenant]=await supabaseRequest<{id:string}[]>("crm_organizations",{},{select:"id",slug:"eq.neontrip",limit:1});
  if(!tenant)throw Error("neontrip_tenant_missing");
- const [customer]=await supabaseRequest<CustomerEditorRecord[]>("master_customers",{},{select:"id,first_name,last_name,email,phone,updated_at,customer_organization_id,organization_id",id:"eq."+id,organization_id:"eq."+tenant.id,limit:1});
+ const [customer]=await supabaseRequest<CustomerEditorRecord[]>("master_customers",{},{select:"id,first_name,last_name,email,phone,updated_at,customer_organization_id,organization_id,voice_industry",id:"eq."+id,organization_id:"eq."+tenant.id,limit:1});
  if(!customer)throw new QuoteValidationError("Kunde nicht gefunden.",["customer_not_found"],404);
  const [contacts,legacy,organizations,manual]=await Promise.all([
  supabaseRequest<{kind:string;value:string}[]>("customer_contact_points",{},{select:"kind,value",customer_id:"eq."+id,order:"kind.asc,slot.asc"}),
  supabaseRequest<{phone:string}[]>("voice_customer_phone_numbers",{},{select:"phone",customer_id:"eq."+id,order:"created_at.asc"}),
  supabaseRequest<{id:string;name:string}[]>("customer_organizations",{},{select:"id,name",organization_id:"eq."+tenant.id,order:"name.asc",limit:1000}),
  supabaseRequest<{fields:string[]}[]>("customer_manual_contact_fields",{},{select:"fields",customer_id:"eq."+id,limit:1})]);
- return {customer,emails:contacts.filter(x=>x.kind==="email").map(x=>x.value),phones:[...new Set([...contacts.filter(x=>x.kind==="phone").map(x=>x.value),...legacy.map(x=>x.phone)])].filter(x=>x!==customer.phone),organizations,organizationManuallySet:manual[0]?.fields.includes("customer_organization_id")||false};
+ return {...await readIndustry(customer,requestId),customer,emails:contacts.filter(x=>x.kind==="email").map(x=>x.value),phones:[...new Set([...contacts.filter(x=>x.kind==="phone").map(x=>x.value),...legacy.map(x=>x.phone)])].filter(x=>x!==customer.phone),organizations,organizationManuallySet:manual[0]?.fields.includes("customer_organization_id")||false};
 }
 export async function saveCustomerEditor(id:string,input:Record<string,unknown>,actor:string|null){
+ if(input.requestId!==undefined)requireVoiceUuid(input.requestId,"Vorgang");
  const {customer}=await readCustomerEditor(id);
  // Only explicitly confirmed fields may change; preserve other legacy values verbatim.
  const values=validateCustomerEditor(input,customer);
  try{
- await supabaseRpc("save_voice_customer_v2",{p_customer_id:id,p_tenant_id:customer.organization_id,p_expected_updated_at:values.expectedUpdatedAt,p_first_name:values.firstName,p_last_name:values.lastName,p_email:values.email,p_phone:values.phone,p_confirm_email:input.confirmPrimaryEmail===true,p_confirm_phone:input.confirmPrimaryPhone===true,p_emails:values.emails,p_phones:values.phones,p_customer_organization_id:values.organizationId,p_new_organization_name:values.newOrganizationName||null,p_actor:actor});
+ const industryChanged=Object.hasOwn(input,"industry");
+ const industry=industryChanged?validateIndustry(input.industry):undefined;
+ await supabaseRpc(industryChanged?"save_voice_customer_v3":"save_voice_customer_v2",{...(industryChanged?{p_industry:industry,p_request_id:typeof input.requestId==="string"?input.requestId:null}:{}),p_customer_id:id,p_tenant_id:customer.organization_id,p_expected_updated_at:values.expectedUpdatedAt,p_first_name:values.firstName,p_last_name:values.lastName,p_email:values.email,p_phone:values.phone,p_confirm_email:input.confirmPrimaryEmail===true,p_confirm_phone:input.confirmPrimaryPhone===true,p_emails:values.emails,p_phones:values.phones,p_customer_organization_id:values.organizationId,p_new_organization_name:values.newOrganizationName||null,p_actor:actor});
  }catch(error){
  if(error instanceof SupabaseRestError){
  const details=String(error.details);
@@ -51,5 +56,5 @@ export async function saveCustomerEditor(id:string,input:Record<string,unknown>,
  }
  throw error;
  }
- return readCustomerEditor(id);
+ return readCustomerEditor(id,typeof input.requestId==="string"?input.requestId:undefined);
 }

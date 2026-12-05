@@ -117,13 +117,13 @@ export function PhoneCentral(props: Props) {
   const [organizationLabel,setOrganizationLabel]=useState<{customerId:string;name:string|null;manual:boolean}|null>(null);
   useEffect(()=>{
     if(!briefCustomerId){setCustomerLoading(false);return;}
-    const controller=new AbortController();setCustomerLoading(true);
-    void fetch("/api/ops/voice-copilot/customer?"+new URLSearchParams({customerId:briefCustomerId}),{cache:"no-store",signal:controller.signal})
+    const controller=new AbortController();setCustomerLoading(true);setContactDetails(null);
+    void fetch("/api/ops/voice-copilot/customer?"+new URLSearchParams({customerId:briefCustomerId,...(briefRequestId?{requestId:briefRequestId}:{})}),{cache:"no-store",signal:controller.signal})
       .then(response=>readPhoneCentralResponse<CustomerEditorData>(response,"Organisation konnte nicht geladen werden."))
       .then(data=>{if(!controller.signal.aborted){setContactDetails(data);setOrganizationLabel({customerId:briefCustomerId,name:data.organizations.find(org=>org.id===data.customer.customer_organization_id)?.name||null,manual:data.organizationManuallySet});}})
       .catch(()=>{}).finally(()=>{if(!controller.signal.aborted)setCustomerLoading(false);});
     return ()=>controller.abort();
-  },[briefCustomerId,customerRevision]);
+  },[briefCustomerId,briefRequestId,customerRevision]);
   const [noteTarget, setNoteTarget] = useState<{requestId:string; callId:string; time:string} | null>(null);
   const selectNoteTarget = (callId:string, time = new Date().toISOString()) => setNoteTarget({requestId:briefRequestId, callId, time});
   const selectedNoteCall = noteTarget?.requestId === briefRequestId ? noteTarget : null;
@@ -367,7 +367,7 @@ export function PhoneCentral(props: Props) {
                 {customer ? initials(name) : <Phone size={23} />}
               </span>
               <div className={styles.customerIdentity}>
-                <div className={styles.customerNameRow}><h2>{browserPhone.call && !customer ? browserPhone.call.phone : name}</h2>{briefCustomerId && <CustomerEditor key={briefCustomerId} customerId={briefCustomerId} disabled={busy} onSaved={customerSaved} onDial={callContact}/>}{briefCustomerId && <button type="button" className={styles.button} aria-label="Kundenakte aktualisieren" title="Nur diese Kundenakte aktualisieren" disabled={contextLoading} onClick={()=>void refreshCustomer()}><RefreshCw size={18}/></button>}</div>
+                <div className={styles.customerNameRow}><h2>{browserPhone.call && !customer ? browserPhone.call.phone : name}</h2>{briefCustomerId && <CustomerEditor key={briefCustomerId} customerId={briefCustomerId} requestId={briefRequestId} disabled={busy} onSaved={customerSaved} onDial={callContact}/>}{briefCustomerId && <button type="button" className={styles.button} aria-label="Kundenakte aktualisieren" title="Nur diese Kundenakte aktualisieren" disabled={contextLoading} onClick={()=>void refreshCustomer()}><RefreshCw size={18}/></button>}</div>
                 {!customer && <p>{browserPhone.call ? browserPhone.call.customerId ? "Kundenanruf · kein Vorgang geöffnet" : "Freier Anruf · ohne Kundenzuordnung" : "Kontakt auswählen oder links eine Nummer wählen."}</p>}
                 {contextLoading && <small role="status">Gesprächsübersicht wird geladen …</small>}
 
@@ -414,13 +414,14 @@ export function PhoneCentral(props: Props) {
             </div>
             </div>
             {customer && <dl className={styles.contactFacts} aria-label="Kontaktdaten">
-              <div><dt>E-Mail: {briefCustomerId&&emailCount>1&&<CustomerEditor customerId={briefCustomerId} disabled={busy} onSaved={customerSaved} onDial={callContact} trigger="email" count={emailCount}/>}</dt><dd>{customer.email ? <a className={styles.factValue} title={customer.email} href={"mailto:" + customer.email}>{customer.email}</a> : <span className={styles.missingFact}>{briefCustomerId ? <CustomerEditor customerId={briefCustomerId} disabled={busy} onSaved={customerSaved} onDial={callContact} trigger="email"/> : "Nicht hinterlegt"}</span>}</dd></div>
-              <div><dt>Telefonnummer: {phoneNumbers.length>1&&<button type="button" className={styles.contactCount} disabled={busy||contextLoading} aria-label={`${phoneNumbers.length} Telefonnummern – Nummer auswählen`} onClick={()=>phonePicker.current?.showModal()}>({phoneNumbers.length})</button>}</dt><dd><div className={styles.phoneFact}><span>{phone || (briefCustomerId ? <CustomerEditor customerId={briefCustomerId} disabled={busy} onSaved={customerSaved} onDial={callContact} trigger="phone"/> : "Rufnummer fehlt")}</span>{briefCustomerId && <CustomerPhoneEditor key={briefCustomerId} customerId={briefCustomerId} disabled={busy} onSaved={(saved,numbers)=>{
+              <div><dt>E-Mail: {briefCustomerId&&emailCount>1&&<CustomerEditor customerId={briefCustomerId} requestId={briefRequestId} disabled={busy} onSaved={customerSaved} onDial={callContact} trigger="email" count={emailCount}/>}</dt><dd>{customer.email ? <a className={styles.factValue} title={customer.email} href={"mailto:" + customer.email}>{customer.email}</a> : <span className={styles.missingFact}>{briefCustomerId ? <CustomerEditor customerId={briefCustomerId} requestId={briefRequestId} disabled={busy} onSaved={customerSaved} onDial={callContact} trigger="email"/> : "Nicht hinterlegt"}</span>}</dd></div>
+              <div><dt>Telefonnummer: {phoneNumbers.length>1&&<button type="button" className={styles.contactCount} disabled={busy||contextLoading} aria-label={`${phoneNumbers.length} Telefonnummern – Nummer auswählen`} onClick={()=>phonePicker.current?.showModal()}>({phoneNumbers.length})</button>}</dt><dd><div className={styles.phoneFact}><span>{phone || (briefCustomerId ? <CustomerEditor customerId={briefCustomerId} requestId={briefRequestId} disabled={busy} onSaved={customerSaved} onDial={callContact} trigger="phone"/> : "Rufnummer fehlt")}</span>{briefCustomerId && <CustomerPhoneEditor key={briefCustomerId} customerId={briefCustomerId} disabled={busy} onSaved={(saved,numbers)=>{
                   setCustomerRevision(n=>n+1);
                   setChosenPhone({customerId:briefCustomerId,phone:saved});
                   setActiveContact(old=>old?.customerId===briefCustomerId?{...old,phone:old.phone||saved,phoneNumbers:numbers}:old);
                   setResults(old=>old.map(row=>row.customerId===briefCustomerId?{...row,phone:row.phone||saved,phoneNumbers:numbers}:row));
                 }}/>}</div></dd></div>
+              <div><dt>Branche / Segment:</dt><dd>{contactDetails&&contactDetails.customer.id===briefCustomerId&&contactDetails.industry?<span title={contactDetails.industrySource||undefined}>{contactDetails.industry}</span>:<span className={styles.missingFact}>Noch nicht belegt</span>}</dd></div>
               <div><dt>Organisation:</dt><dd>{organization ? <span className={styles.factValue} title={organization}>{organization}</span> : <span className={styles.missingFact}>Nicht hinterlegt</span>}</dd></div>
               <div><dt>Bisherige Bestellungen:</dt><dd>{briefCustomerId && <OrganizationOrdersButton key={briefCustomerId+":"+customerRevision} customerId={briefCustomerId}/>}</dd></div>
             </dl>}

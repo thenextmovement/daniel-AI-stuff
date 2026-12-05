@@ -1276,3 +1276,8 @@
 .leadInfoPanel a {display:block;overflow-wrap:anywhere;text-decoration:underline;}
 
 .hotLeads .resultContent {flex:1;min-width:0;}
+
+.dealTimeline {list-style:none;padding:0;margin:16px 0;}
+.dealTimeline li {display:flex;flex-direction:column;gap:4px;padding:8px 0 14px;border-bottom:1px solid #dce4df;overflow-wrap:anywhere;}
+.dealTimeline time,.dealTimeline small {font-size:13px;color:#58665f;}
+.dealTimeline .timelineElapsed {color:#356c53;padding:4px 0 10px;}

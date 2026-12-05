@@ -6,8 +6,9 @@ import {parsePhoneNumberFromString,type CountryCode} from "libphonenumber-js";
 import {PhoneCountrySelect} from "./phone-country-select";
 import {ContactCopyButton} from "./contact-copy-button";
 import styles from "./phone-central.module.css";
-type Form={firstName:string;lastName:string;email:string;phone:string;emails:string[];phones:string[];organizationId:string;newOrganizationName:string;expectedUpdatedAt:string};
-export function CustomerEditor({customerId,disabled,onSaved,onDial,trigger="name",count}:{customerId:string;disabled:boolean;onSaved:(data:CustomerEditorData)=>Promise<void>;onDial?:(phone:string)=>void;count?:number;trigger?:"name"|"phone"|"email"}){
+const INDUSTRIES=["Arztpraxis","Zahnarztpraxis","Messebau","Ladenbau","Innenarchitektur","Werbeagentur","Werbetechnik","Eventagentur","Gastronomie","Hotellerie","Einzelhandel","Brautmoden","Fitness","Kosmetik","Friseur","Designstudio","Immobilien","Handwerk","Industrie","Software & IT","Bildung","Verein","Privat"];
+type Form={industry:string;industryChoice:string;firstName:string;lastName:string;email:string;phone:string;emails:string[];phones:string[];organizationId:string;newOrganizationName:string;expectedUpdatedAt:string};
+export function CustomerEditor({customerId,requestId,disabled,onSaved,onDial,trigger="name",count}:{customerId:string;requestId?:string;disabled:boolean;onSaved:(data:CustomerEditorData)=>Promise<void>;onDial?:(phone:string)=>void;count?:number;trigger?:"name"|"phone"|"email"}){
  const dialog=useRef<HTMLDialogElement>(null),titleId=useId();
  const [data,setData]=useState<CustomerEditorData|null>(null),[form,setForm]=useState<Form|null>(null);
  const primaryDialog=useRef<HTMLDialogElement>(null);
@@ -17,22 +18,23 @@ export function CustomerEditor({customerId,disabled,onSaved,onDial,trigger="name
  const removalDialog=useRef<HTMLDialogElement>(null);
  const [removal,setRemoval]=useState<{kind:"emails"|"phones";index:number;code:string;value:string}|null>(null),[confirmation,setConfirmation]=useState("");
  const [phoneCountries,setPhoneCountries]=useState<CountryCode[]>([]);
+ const [industryChanged,setIndustryChanged]=useState(false);
  const [working,setWorking]=useState(false),[error,setError]=useState("");
  async function read(response:Response){
  const body=await response.json();if(!response.ok)throw Error(response.status===502?"Die Kundendaten sind gerade nicht erreichbar.":body.error||"Speichern fehlgeschlagen.");return body as CustomerEditorData;
  }
  async function open(){
- dialog.current?.showModal();setWorking(true);setError("");setForm(null);setPrimaryEdits({email:false,phone:false});
+ dialog.current?.showModal();setWorking(true);setError("");setForm(null);setIndustryChanged(false);setPrimaryEdits({email:false,phone:false});
  try{
- const result=await read(await fetch("/api/ops/voice-copilot/customer?"+new URLSearchParams({customerId}),{cache:"no-store",signal:AbortSignal.timeout(15000)}));
+ const result=await read(await fetch("/api/ops/voice-copilot/customer?"+new URLSearchParams({customerId,...(requestId?{requestId}:{})}),{cache:"no-store",signal:AbortSignal.timeout(15000)}));
  setPrimaryCountry(parsePhoneNumberFromString(result.customer.phone||"")?.country||"DE");setData(result);setPhoneCountries(result.phones.map(phone=>parsePhoneNumberFromString(phone)?.country||"DE"));const c=result.customer;
- setForm({firstName:c.first_name||"",lastName:c.last_name||"",email:c.email,phone:c.phone||"",emails:result.emails,phones:result.phones,organizationId:c.customer_organization_id||"",newOrganizationName:"",expectedUpdatedAt:c.updated_at});
+ setForm({industry:result.industry||"",industryChoice:result.industry?(INDUSTRIES.includes(result.industry)?result.industry:"other"):"",firstName:c.first_name||"",lastName:c.last_name||"",email:c.email,phone:c.phone||"",emails:result.emails,phones:result.phones,organizationId:c.customer_organization_id||"",newOrganizationName:"",expectedUpdatedAt:c.updated_at});
  }catch(e){setError(e instanceof Error?e.message:"Kunde konnte nicht geladen werden.");}finally{setWorking(false);}
  }
  async function save(){
  if(!form)return;setWorking(true);setError("");
  try{
- const result=await read(await fetch("/api/ops/voice-copilot/customer",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({customerId,...form,confirmPrimaryEmail:primaryEdits.email,confirmPrimaryPhone:primaryEdits.phone,phoneCountry:primaryCountry,emails:form.emails.map(email=>email.trim()).filter(Boolean),phones:form.phones.map((phone,i)=>({phone:phone.trim(),country:phoneCountries[i]||"DE"})).filter(entry=>entry.phone),organizationId:form.organizationId||null})}));
+ const result=await read(await fetch("/api/ops/voice-copilot/customer",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({customerId,...form,industry:industryChanged?(form.industryChoice===""?null:form.industry):undefined,requestId,confirmPrimaryEmail:primaryEdits.email,confirmPrimaryPhone:primaryEdits.phone,phoneCountry:primaryCountry,emails:form.emails.map(email=>email.trim()).filter(Boolean),phones:form.phones.map((phone,i)=>({phone:phone.trim(),country:phoneCountries[i]||"DE"})).filter(entry=>entry.phone),organizationId:form.organizationId||null})}));
  // Only acknowledge after the server has read the saved customer back.
  await onSaved(result);dialog.current?.close();
  }catch(e){setError(e instanceof Error?e.message:"Speichern fehlgeschlagen.");}finally{setWorking(false);}
@@ -70,6 +72,11 @@ export function CustomerEditor({customerId,disabled,onSaved,onDial,trigger="name
  </div>)}
  <button type="button" className={styles.button} disabled={form[kind].length>=10||form[kind].some(value=>!value.trim())} onClick={()=>{if(kind==="phones")setPhoneCountries(old=>[...old,"DE"]);setForm(old=>old&&!old[kind].some(value=>!value.trim())?{...old,[kind]:[...old[kind],""]}:old);}}><Plus size={16}/> {kind==="emails"?"E-Mail hinzufügen":"Telefonnummer hinzufügen"}</button>
  </section>)}
+ <label>Branche / Segment<select aria-label="Branche / Segment" value={form.industryChoice} onChange={e=>{setIndustryChanged(true);setForm(old=>old?{...old,industryChoice:e.target.value,industry:e.target.value==="other"?"":e.target.value}:old);}}>
+ <option value="">Automatische Recherche verwenden</option>{INDUSTRIES.map(value=><option key={value} value={value}>{value}</option>)}<option value="other">Sonstiges …</option>
+ </select></label>
+ {form.industryChoice==="other"&&<label>Eigene Branche<input required maxLength={100} value={form.industry} onChange={e=>{setIndustryChanged(true);field("industry",e.target.value);}}/></label>}
+ <small>{data?.industrySource||"Noch keine belegte Branche"}. Eine eigene Auswahl bleibt für künftige Anfragen erhalten. Die Änderung wird mit Datum im Vorgang gespeichert.</small>
  <label>Organisation<select value={form.organizationId} onChange={e=>setForm(old=>old?{...old,organizationId:e.target.value,newOrganizationName:""}:old)}>
  <option value="">Keine Organisation</option>{data?.organizations.map(org=><option key={org.id} value={org.id}>{org.name}</option>)}
  </select></label>
