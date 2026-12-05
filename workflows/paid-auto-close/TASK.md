@@ -15,3 +15,8 @@
 
 ## Akzeptanz
 Beide Anbieter live verifiziert; keine bloße Spiegelbestätigung. Mahn-/Altfall-/Zahlungsprüfzustand atomar schließen, Historie erhalten, vorhandene Sperren nicht lösen. Wiederholungen idempotent, aktive Claims und geänderte Identität blockieren. Fehler über vorhandenen Support-Fehlerworkflow. Teilzahlungen und unbestätigte Fälle bleiben offen.
+
+## Live-Nachbesserung: API-Budget
+- Erster Live-Lauf14962307: Easybill429 bei109 gebuendelten Rechnungsreads; kein Abschluss geschrieben. Neuen Triggerzweig temporaer abgekoppelt, Originalworkflow aktiv erhalten.
+- Folgezweig codex/ticket-20261205-paid-auto-close-rate, Basis67cba562c8a2ac49a59c9d442532bb5419655f90, eigener bestehender Worktree.
+- Pakete100 statt200, Easybill-Abstand2000ms, kein Journalabruf bei bereits voll bezahlter Rechnung (derselbe strenge Provider-Proof bleibt).
