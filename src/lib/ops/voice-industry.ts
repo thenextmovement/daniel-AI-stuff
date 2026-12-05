@@ -14,7 +14,7 @@ export async function readIndustry(customer:{id:string;email:string;organization
  try{
  const [latest]=await supabaseRequest<{classification_id:string}[]>('request_segmentation_latest_classification',{},{select:'classification_id',request_id:'eq.'+rows[0].id,limit:1});
  if(!latest)return {industry:null,industrySource:null};
- const [research]=await supabaseRequest<Research[]>('request_segment_classifications',{},{select:'request_id,status,reasoning_short,firmographic_json,evidence_json,evidence_provenance_valid,risk_flags',id:'eq.'+latest.classification_id,limit:1});
+ const [research]=await supabaseRequest<Research[]>('request_segment_classifications',{},{select:'request_id,status,reasoning_short,firmographic_json,evidence_json,classifier_json,evidence_provenance_valid,risk_flags',id:'eq.'+latest.classification_id,limit:1});
  const info=summarizeLeadIntelligence({id:rows[0].id,customerId:customer.id,requestCreatedAt:rows[0].created_at,email:customer.email},research,[],[]);
  return {industry:info.industry,industrySource:info.industry?info.researchStatus:null};
  }catch{return {industry:null,industrySource:'Branchenrecherche momentan nicht verfügbar'};}

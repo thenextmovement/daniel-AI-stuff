@@ -24,6 +24,7 @@ test("feed binds exact request, sorts globally and excludes closed, blocked and 
   const data=await listVoiceHotLeads("today","amount",0,new Date("2026-11-22T12:00:00Z"));
   assert.deepEqual(data.results.map(x=>x.id),["expensive","called","eligible","old-due"]);
   assert.equal(data.results[0].phone,"+4930123456");
+  assert.equal(data.results.find(x=>x.id==="old-due")?.callbackSource,"Manuell in OPS geplant");
   assert.ok(calls.every(p=>["/api/internal/offers/voice-leads","/rest/v1/voice_hot_lead_candidates","/rest/v1/request_segmentation_latest_classification","/rest/v1/master_requests","/rest/v1/master_customers","/rest/v1/customer_linked_shopify_orders"].includes(p)));
   assert.equal(data.results[0].intelligence?.previousOrders,0);
   assert.equal(data.results[0].intelligence?.researchStatus,"Noch keine Recherche verfügbar");

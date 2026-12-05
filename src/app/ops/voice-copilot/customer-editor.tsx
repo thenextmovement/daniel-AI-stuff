@@ -28,7 +28,7 @@ export function CustomerEditor({customerId,requestId,disabled,onSaved,onDial,tri
  try{
  const result=await read(await fetch("/api/ops/voice-copilot/customer?"+new URLSearchParams({customerId,...(requestId?{requestId}:{})}),{cache:"no-store",signal:AbortSignal.timeout(15000)}));
  setPrimaryCountry(parsePhoneNumberFromString(result.customer.phone||"")?.country||"DE");setData(result);setPhoneCountries(result.phones.map(phone=>parsePhoneNumberFromString(phone)?.country||"DE"));const c=result.customer;
- setForm({industry:result.industry||"",industryChoice:result.industry?(INDUSTRIES.includes(result.industry)?result.industry:"other"):"",firstName:c.first_name||"",lastName:c.last_name||"",email:c.email,phone:c.phone||"",emails:result.emails,phones:result.phones,organizationId:c.customer_organization_id||"",newOrganizationName:"",expectedUpdatedAt:c.updated_at});
+ setForm({industry:result.industry||"",industryChoice:c.voice_industry?(INDUSTRIES.includes(c.voice_industry)?c.voice_industry:"other"):"",firstName:c.first_name||"",lastName:c.last_name||"",email:c.email,phone:c.phone||"",emails:result.emails,phones:result.phones,organizationId:c.customer_organization_id||"",newOrganizationName:"",expectedUpdatedAt:c.updated_at});
  }catch(e){setError(e instanceof Error?e.message:"Kunde konnte nicht geladen werden.");}finally{setWorking(false);}
  }
  async function save(){
@@ -73,10 +73,10 @@ export function CustomerEditor({customerId,requestId,disabled,onSaved,onDial,tri
  <button type="button" className={styles.button} disabled={form[kind].length>=10||form[kind].some(value=>!value.trim())} onClick={()=>{if(kind==="phones")setPhoneCountries(old=>[...old,"DE"]);setForm(old=>old&&!old[kind].some(value=>!value.trim())?{...old,[kind]:[...old[kind],""]}:old);}}><Plus size={16}/> {kind==="emails"?"E-Mail hinzufügen":"Telefonnummer hinzufügen"}</button>
  </section>)}
  <label>Branche / Segment<select aria-label="Branche / Segment" value={form.industryChoice} onChange={e=>{setIndustryChanged(true);setForm(old=>old?{...old,industryChoice:e.target.value,industry:e.target.value==="other"?"":e.target.value}:old);}}>
- <option value="">Automatische Recherche verwenden</option>{INDUSTRIES.map(value=><option key={value} value={value}>{value}</option>)}<option value="other">Sonstiges …</option>
+ <option value="">{!data?.customer.voice_industry&&data?.industry?`${data.industry} (automatisch recherchiert)`:"Automatische Recherche verwenden"}</option>{INDUSTRIES.map(value=><option key={value} value={value}>{value}{form.industryChoice===value?" (manuell ausgewählt)":""}</option>)}<option value="other">Sonstiges …</option>
  </select></label>
  {form.industryChoice==="other"&&<label>Eigene Branche<input required maxLength={100} value={form.industry} onChange={e=>{setIndustryChanged(true);field("industry",e.target.value);}}/></label>}
- <small>{data?.industrySource||"Noch keine belegte Branche"}. Eine eigene Auswahl bleibt für künftige Anfragen erhalten. Die Änderung wird mit Datum im Vorgang gespeichert.</small>
+ <small>{form.industryChoice?"Manuell ausgewählt":!data?.customer.voice_industry&&data?.industry?`${data.industry} – automatisch recherchiert und mit Website-Beleg geprüft`:"Automatische Recherche: Noch keine belegte Branche verfügbar"}. Eine eigene Auswahl bleibt für künftige Anfragen erhalten. Die Änderung wird mit Datum im Vorgang gespeichert.</small>
  <label>Organisation<select value={form.organizationId} onChange={e=>setForm(old=>old?{...old,organizationId:e.target.value,newOrganizationName:""}:old)}>
  <option value="">Keine Organisation</option>{data?.organizations.map(org=><option key={org.id} value={org.id}>{org.name}</option>)}
  </select></label>
