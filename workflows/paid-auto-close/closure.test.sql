@@ -85,6 +85,8 @@ begin
  update billing_jobs set idempotency_key='billing:'||c||':reconcile:manual-shopify-paid:v1';
  admitted:=billing_manual_paid_claim(jsonb_set(req,'{candidates,0,amountCents}','9700'));
  assert admitted#>>'{intake,0,result}'='FRESH_REUSED','adjusted settled Shopify total remains terminal';
+ admitted:=billing_manual_paid_claim(req);
+ assert admitted#>>'{intake,0,result}'='FRESH_REUSED','original approved gross representation also remains terminal';
  assert (select status='DONE' from billing_jobs);
  -- Fee-only residual closes from complete ledger; other negative entries don't.
  c:=pg_temp.fixture();ctx:=paid_queue_context('123');

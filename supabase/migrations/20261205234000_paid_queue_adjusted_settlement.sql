@@ -237,7 +237,12 @@ begin
         v_reused:=coalesce(
           v_job.payload#>>'{autoPaidClosure,evidence,shopify,id}'=v_order
           and v_job.payload#>>'{autoPaidClosure,evidence,shopify,name}'=v_name
-          and v_job.payload#>'{autoPaidClosure,evidence,shopify,amountCents}'=v_observation->'amountCents'
+          and (v_job.payload#>'{autoPaidClosure,evidence,shopify,amountCents}'=v_observation->'amountCents'
+            or (v_job.payload#>>'{autoPaidClosure,evidence,basis}'='APPROVED_SETTLEMENT'
+                and v_job.payload#>'{manualSettlement,receivedCents}'=v_job.payload#>'{autoPaidClosure,evidence,invoice,paidCents}'
+                and v_job.payload#>'{manualSettlement,invoiceGrossCents}'=v_job.payload#>'{autoPaidClosure,evidence,invoice,amountCents}'
+                and (v_observation->'amountCents'=v_job.payload#>'{manualSettlement,receivedCents}'
+                     or v_observation->'amountCents'=v_job.payload#>'{manualSettlement,invoiceGrossCents}')))
           and v_job.payload#>>'{autoPaidClosure,binding,caseId}'=v_case.id::text
           and v_job.payload#>>'{autoPaidClosure,binding,snapshotHash}'=v_case.source_snapshot_hash
           and v_job.payload#>>'{autoPaidClosure,binding,revision}'=v_case.current_revision::text
