@@ -4,7 +4,7 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[3]
 excluded={
  "voice-copilot/decline": 'Phone decline requires the authenticated Telefonzentrale UI and current staff device. No MCP operation is exposed; canonical Offers status remains available through offers_status.',
- "voice-copilot/hot-leads": 'Hot-lead scheduling uses the authenticated Telefonzentrale UI; no additional MCP operation is exposed. Existing automation workflows remain unchanged.',
+ "voice-copilot/hot-leads": 'Hot-lead scheduling uses the authenticated Telefonzentrale UI; GET may refresh a deduplicated AI communication-assessment cache after responding. No customer status or communication is changed; no MCP operation is exposed.',
  "voice-copilot/analysis":'Deal analysis is read in the authenticated Telefonzentrale UI; no additional MCP operation is exposed.',
  "voice-copilot/customer":'Customer contact edits use the authenticated Telefonzentrale UI; no additional MCP operation is exposed.',
  'voice-copilot/phones':'Customer contact edits use the authenticated Telefonzentrale UI; no additional MCP operation is exposed.',

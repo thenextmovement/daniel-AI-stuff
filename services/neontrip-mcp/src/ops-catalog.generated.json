@@ -9965,12 +9965,12 @@
     },
     {
       "source": "src/app/api/ops/voice-copilot/hot-leads/route.ts",
-      "sha256": "7e1ccb384780aa186ec308f6f12e3e1eb83d1b932a8ad74e46853a2745d3b21d",
+      "sha256": "d52218fb5c3d2b83d8ab0e54134e946e5b7422c066cd29b7a9d30fa39a3b1f0e",
       "methods": [
         "GET",
         "PATCH"
       ],
-      "coverage": "Hot-lead scheduling uses the authenticated Telefonzentrale UI; no additional MCP operation is exposed. Existing automation workflows remain unchanged."
+      "coverage": "Hot-lead scheduling uses the authenticated Telefonzentrale UI; GET may refresh a deduplicated AI communication-assessment cache after responding. No customer status or communication is changed; no MCP operation is exposed."
     },
     {
       "source": "src/app/api/ops/voice-copilot/knowledge/email-review/route.ts",
