@@ -16,30 +16,44 @@ export function LeadStages({lead}:{lead:VoiceHotLead}){
 }
 export function LeadScore({lead}:{lead:VoiceHotLead}){return <span className={styles.leadScore} data-tone={!lead.score?'unknown':lead.score.score>=55?'green':lead.score.score>=22?'amber':'red'} aria-label={lead.score?`Angebots-Score ${lead.score.score} von 100`:'Score nicht verfügbar'} title={lead.score?`Angebots-Score: ${lead.score.score}/100. Grün ab 55, Gelb ab 22, Rot unter 22. Keine Abschlusswahrscheinlichkeit.`:'Score nicht verfügbar'}>{lead.score?lead.score.score:'–'}</span>;}
 export function LeadInfo({lead}:{lead:VoiceHotLead}){
- const info=lead.intelligence,timing=lead.reminderTiming;
+ const info=lead.intelligence,timing=lead.reminderTiming,opportunity=lead.opportunity;
+ const communication=opportunity?.communication;
  const days=(n:number)=>new Intl.NumberFormat('de-DE',{maximumFractionDigits:1}).format(n);
  const date=(at:string)=>new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(at));
  const popup=useRef<HTMLDialogElement>(null);
  const planned=lead.listStatus==='scheduled'||!!lead.dueAt;
  const agreed=planned&&lead.callbackKind==='agreed';
- const reason=agreed?'Der mit dem Kunden vereinbarte Rückruf ist fällig und hat Vorrang.':planned&&lead.callbackKind==='retry'?'Der Kunde wurde nicht erreicht. Der erneute Versuch ist wieder fällig; die normale Bewertung bleibt unverändert.':planned?'Eine Wiedervorlage ist fällig. Ohne belegte Kundenabsprache erhält sie keinen Vorrang.':timing?(timing.window==='before'?'Das Angebot liegt noch vor dem üblichen Nachfassfenster vergleichbarer Abschlüsse.':'Das Angebot ist im Nachfassfenster vergleichbarer früherer Abschlüsse.'):lead.stage===1?'Diese Anfrage wartet auf ihren ersten Anruf.':'Das versendete Angebot wartet auf den Angebotsanruf.';
+ const reason=agreed?'Der mit dem Kunden vereinbarte Rückruf ist fällig und hat Vorrang.':opportunity?.days.length?'Die Reihenfolge richtet sich nach der geschätzten Verkaufschance in den nächsten Tagen, ergänzt durch Kundenkommunikation und aktuelle Angebotsaufrufe.':lead.stage===1?'Diese Anfrage wartet auf ihren ersten Anruf.':'Für diesen Vorgang fehlen noch Daten für eine Abschlussprognose.';
  return <span className={styles.leadInfo}>
   <button type="button" className={styles.leadInfoTrigger} onClick={()=>popup.current?.showModal()} aria-label="Warum ist dieser Vorgang relevant?"><Info size={17} aria-hidden="true"/></button>
   <dialog ref={popup} className={styles.leadInfoDialog} aria-label="Warum dieser Vorgang?" onClick={e=>{if(e.target===e.currentTarget){const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.currentTarget.close();}}}>
    <header className={styles.leadInfoHeader}><div><small>Einordnung & Priorität</small><h3>Warum dieser Vorgang?</h3></div><button type="button" autoFocus aria-label="Info schließen" onClick={()=>popup.current?.close()}>×</button></header>
    <div className={styles.leadInfoBody}>
    <p className={styles.leadInfoReason} data-tone={agreed?'agreed':planned?'retry':'normal'}>{reason}</p>
+   {opportunity?.days.length?<section aria-label="Geschätzte Verkaufschance">
+    <h4>Abschluss ab heute</h4>
+    <div className={styles.opportunityWindows}>{opportunity.days.map(window=><div key={window.days}><small>Innerhalb von {window.days} {window.days===1?'Tag':'Tagen'}</small><strong>{new Intl.NumberFormat('de-DE',{style:'percent',maximumFractionDigits:1}).format(window.probability)}</strong></div>)}</div>
+    <p className={styles.leadPlanningHint}>Schätzung aus historischen Vorgängen, keine Zusage. Die Zeitfenster schließen sich ein.</p>
+   </section>:null}
+   <section aria-label="Kundenkommunikation">
+    <h4>Was sagt der Kunde?</h4>
+    <p>{communication?.summary||'Die KI-Auswertung wird im Hintergrund vorbereitet. Bis dahin zählt die statistische Einschätzung; fehlende Kommunikation ist kein negatives Signal.'}</p>
+    {communication?.evidence.map((e,i)=><blockquote className={styles.opportunityEvidence} key={i}><small>{e.source} · {date(e.at)}</small><p>„{e.quote}“</p></blockquote>)}
+    {communication?.assessedAt?<p className={styles.leadPlanningHint}>Geprüft am {date(communication.assessedAt)} · eindeutig zugeordnete, verfügbare E-Mails, Gesprächszusammenfassungen und Notizen.</p>:null}
+   </section>
    <dl className={styles.leadInfoCriteria}>
     <div><dt>Termin</dt><dd>{planned?appointmentText(lead):'Kein vereinbarter Rückruf'}</dd></div>
     {planned?<div><dt>Grund / Quelle</dt><dd>{lead.callbackSource||'Anlass nicht dokumentiert'}{lead.callbackEvidence?<p>{lead.callbackEvidence}</p>:null}</dd></div>:null}
+    <div><dt>Kundentyp</dt><dd>{lead.segment||'Noch nicht belegt'}</dd></div>
     <div><dt>Branche</dt><dd>{info?.industry||'Noch nicht belegt'}<small>{info?.researchStatus}</small></dd></div>
-    <div><dt>Angebot</dt><dd>{leadAmount(lead)||'Betrag nicht verfügbar'}{lead.firstSentAt?<small>Versendet am {date(lead.firstSentAt)}</small>:null}</dd></div>
+    <div><dt>Angebot</dt><dd>{leadAmount(lead)||'Betrag nicht verfügbar'}{lead.firstSentAt?<small>Erstmals versendet am {date(lead.firstSentAt)}</small>:null}</dd></div>
     <div><dt>Interesse</dt><dd>{lead.offerViews==null?'Aufrufe nicht verfügbar':lead.offerViews+'× Angebot geöffnet'}<small>{lead.score?'Angebots-Score '+lead.score.score+'/100':'Noch kein Angebots-Score'}</small></dd></div>
     <div><dt>Historie</dt><dd>{info?.previousOrders?info.previousOrders+' frühere Bestellung(en)':info?.previousOrders===0?'Keine frühere Bestellung gefunden':'Noch nicht verfügbar'}{info?.previousRequests?<small>{info.previousRequests} frühere Anfrage(n)</small>:null}</dd></div>
    </dl>
    <details className={styles.leadInfoDetails}><summary>Bewertung, Details & Quellen</summary>
+   {opportunity?<section><h4>So entsteht die Reihenfolge</h4><p>{opportunity.basis}</p><ul>{opportunity.factors.map(f=><li key={f}>{f}</li>)}</ul><h4>Datengrundlage & Grenzen</h4>{opportunity.limitations.map(l=><p key={l}>{l}</p>)}</section>:null}
    {timing?<section aria-label="Zeitmarken für den Reminder">
-    <strong>Wann nachfassen?</strong>
+    <strong>Historische Abschlusszeitpunkte</strong>
     <p>{timing.group||'Allgemeiner Vergleich'}{timing.valueBand?` · ${timing.valueBand}`:''}. {timing.n} vergleichbare Abschlüsse.</p>
     {timing.fallbackReason?<p>{timing.fallbackReason}</p>:null}
     <ul>{timing.marks.map((mark,i)=><li key={mark.percentile}>{['Früh','Mitte','Spät'][i]} : {days(mark.days)} Tage · {date(mark.at)}</li>)}</ul>
@@ -161,11 +175,11 @@ export function HotLeads({staffId,onSelect,busy,revision,mode="leads",onChanged,
    {calledToday&&lead.calledAt?<p className={styles.leadPlanningHint}>Angerufen um <time dateTime={lead.calledAt}>{new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin",hour:"2-digit",minute:"2-digit"}).format(new Date(lead.calledAt))}</time></p>:null}
    {lead.listStatus==='scheduled'||lead.dueAt?<p className={styles.leadAppointment} data-kind={lead.callbackKind||'unknown'}>{appointmentText(lead)}</p>:null}
    {calledToday?null:ignored?<div className={styles.leadActions}><button type="button" disabled={busy||savingId!==null} onClick={()=>void complete(lead,'active')}>Wieder aufnehmen</button></div>:<div className={styles.leadActions}><button type="button" disabled={busy||savingId!==null} onClick={()=>{setPendingIgnore(lead);setError('');ignoreDialog.current?.showModal();}}>Ignorieren</button></div>}
-   {lead.offerViews!=null||lead.intelligence?.industry||lead.intelligence?.previousOrders||lead.intelligence?.previousRequests||lead.buyer?.label||lead.buyer?.highPotential?<div className={styles.leadLabels} aria-label="Kundeneinordnung">{lead.offerViews!=null?<span className={styles.leadLabel}>{lead.offerViews}× Angebot geöffnet</span>:null}{lead.intelligence?.industry?<span className={styles.leadLabel} title={lead.intelligence.researchStatus==="Manuell bestätigt"?"Manuell bestätigte Branche":"KI-Einordnung aus Domain-Recherche; Belege im Info-Icon"}>{lead.intelligence.industry}</span>:lead.buyer?.label?<span className={styles.leadLabel} title={lead.buyer.confirmed?"Bestätigte Kundeneinordnung":"Branchenhinweis aus dem Firmennamen; nicht bestätigt"}>{lead.buyer.label}</span>:null}{(lead.intelligence?.previousOrders||0)>0?<span className={styles.leadLabel}>Wiederkäufer</span>:(lead.intelligence?.previousRequests||0)>0?<span className={styles.leadLabel}>Schon angefragt</span>:null}{lead.buyer?.highPotential?<span className={styles.leadLabel}>Folgegeschäft-Potenzial</span>:null}</div>:null}
+   {lead.offerViews!=null||lead.intelligence?.industry||lead.intelligence?.previousOrders||lead.intelligence?.previousRequests||lead.buyer?.label||lead.buyer?.highPotential?<div className={styles.leadLabels} aria-label="Kundeneinordnung">{lead.offerViews!=null?<span className={styles.leadLabel}>{lead.offerViews}× Angebot geöffnet</span>:null}{lead.intelligence?.industry?<span className={styles.leadLabel} title={lead.intelligence.researchStatus==="Manuell bestätigt"?"Manuell bestätigte Branche":"KI-Einordnung aus Domain-Recherche; Belege im Info-Icon"}>{lead.intelligence.industry}</span>:lead.buyer?.label?<span className={styles.leadLabel} title={lead.buyer.confirmed?"Bestätigte Kundeneinordnung":"Branchenhinweis aus dem Firmennamen; nicht bestätigt"}>{lead.buyer.label}</span>:null}{(lead.intelligence?.previousOrders||0)>0?<span className={styles.leadLabel} title="Für diesen Kunden ist mindestens eine frühere Bestellung vor dieser Anfrage belegt.">Bestehender Kunde</span>:(lead.intelligence?.previousRequests||0)>0?<span className={styles.leadLabel} title="Dieser Kunde hat vor diesem Vorgang bereits bei uns angefragt. Ein früherer Kauf ist damit nicht belegt.">Schon angefragt</span>:null}{lead.buyer?.highPotential?<span className={styles.leadLabel}>Folgegeschäft-Potenzial</span>:null}</div>:null}
   </article>)}</div>
   {data&&data.total>30?<div className={styles.leadActions}><button type="button" disabled={loading||offset===0} onClick={()=>setOffset(Math.max(0,offset-30))}>Zurück</button><button type="button" disabled={loading||data.nextOffset===null} onClick={()=>setOffset(data.nextOffset!)}>Weitere Leads</button></div>:null}
   {calledToday?<p className={styles.leadPlanningHint}>{fabienneCalledToday?"Anrufe von Fabienne":"Anrufe des ausgewählten Mitarbeiters"} · neueste zuerst. Manuell bestätigte Handy-Anrufe sind enthalten.</p>:null}
-  {mode==='leads'&&!calledToday&&!ignored&&!todayOffers&&sort==='priority'?<p className={styles.leadPlanningHint}>Vereinbarte Rückrufe zuerst, danach Fälligkeit, bestätigtes Potenzial und Score. Filter grenzen die Liste ein.</p>:null}
+  {mode==='leads'&&!calledToday&&!ignored&&!todayOffers&&sort==='priority'?<p className={styles.leadPlanningHint}>Vereinbarte Rückrufe zuerst, danach Verkaufschance für die nächsten 1, 3 und 5 Tage mit Kundenkommunikation und Angebotsaktivität. „Nicht erreicht“ verändert die Bewertung nicht.</p>:null}
   {todayOffers?<p className={styles.leadPlanningHint}>Nach letztem bestätigten Versand · Zeitraum einschließlich heute. Bereits erledigte, ignorierte und später vorgemerkte Anrufe sind ausgeblendet.</p>:null}
  <dialog ref={ignoreDialog} className={styles.leadConfirm} aria-label="Vorgang ignorieren" onCancel={e=>{if(savingId)e.preventDefault();else setPendingIgnore(null);}}>
   <h3>Vorgang ignorieren?</h3><p>{pendingIgnore?.company||pendingIgnore?.displayName||"Dieser Vorgang"} wird aus der aktiven Liste ausgeblendet. Du kannst den Vorgang unter „Ignorierte“ wieder aufnehmen. Der Kunde bleibt gespeichert.</p>

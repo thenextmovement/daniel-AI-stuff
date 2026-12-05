@@ -1,3 +1,5 @@
+import {salesOpportunity,type SalesOpportunity} from './voice-opportunity';
+import {readLeadAssessments,type AssessmentTarget} from './voice-lead-assessment';
 import {reminderGroup,reminderTiming,type ReminderTiming} from "./voice-reminder-timing";
 import {enrichVoiceLeads,summarizeLeadIntelligence,type Research,type LeadIntelligence} from './voice-lead-intelligence';
 import {classifyReminder,type ReminderBuyer} from "./voice-reminder-priority";
@@ -11,14 +13,14 @@ import type {VoiceDirectoryContact} from "./voice-directory";
 type Offer={id:string;trelloCardId:string|null;offerNumber:string|null;status:string;totalGross:number;totalNet?:number;currency:string;createdAt:string;sentAt:string|null;latestSentAt?:string|null;viewedAt:string|null;closed:boolean;priority?:{score:number;level:string;label:string;detail:string}|null};
 type CallbackEvidence={request_id:string;kind:"retry"|"agreed"|"unknown";channel:"phone"|"email"|"note"|null;evidence:string|null;missed_at:string|null;missed_stage?:LeadStage|null};
 type Candidate={callbackEvidence?:CallbackEvidence;timingGroup?:string|null;buyer?:ReminderBuyer;alias_cards?:string[];can_receive_callback?:boolean;stage?:LeadStage|null;due_at?:string|null;outcomes?:LeadProgress["outcomes"];offer_ids?:string[];id:string;request_id:string;customer_id:string;trello_card_id:string|null;title:string|null;created_at:string;status:string;deal_status:string|null;name:string|null;company:string|null;company_name:string|null;email:string|null;phone:string|null;additional_phones:string[];estimated_amount:number|null;list_status:LeadProgress["status"];source_at:string|null;handled_at:string|null;due_date:string|null;revision:number;last_confirmed_call:string|null;blocked:boolean;callback_at:string|null};
-export type VoiceHotLead=VoiceDirectoryContact & {callbackKind?:"retry"|"agreed"|"unknown";callbackEvidence?:string|null;missedAt?:string|null;priorityStage?:LeadStage;priorityOverdueDays?:number;offerId?:string;offerViews?:number|null;callbackSource?:string;reminderTiming?:ReminderTiming|null;intelligence?:LeadIntelligence;buyer?:ReminderBuyer;calledAt?:string;canReceiveCallback?:boolean;firstSentAt:string|null;latestSentAt?:string|null;stage:LeadStage;indicators:ReturnType<typeof leadQueue>["indicators"];overdueDays:number;needsPlanning:boolean;dueAt:string|null;listStatus:LeadProgress["status"];score:Offer["priority"]|null;capturedAt:string;canSchedule:boolean;id:string;amount:number|null;currency:string;segment:"B2B"|"Privat"|null;sourceAt:string;offerNumber:string|null;reasons:string[];priority:number;revision:number;dueDate:string|null};
+export type VoiceHotLead=VoiceDirectoryContact & {opportunity?:SalesOpportunity;firstViewedAt?:string|null;lastViewedAt?:string|null;callbackKind?:"retry"|"agreed"|"unknown";callbackEvidence?:string|null;missedAt?:string|null;priorityStage?:LeadStage;priorityOverdueDays?:number;offerId?:string;offerViews?:number|null;callbackSource?:string;reminderTiming?:ReminderTiming|null;intelligence?:LeadIntelligence;buyer?:ReminderBuyer;calledAt?:string;canReceiveCallback?:boolean;firstSentAt:string|null;latestSentAt?:string|null;stage:LeadStage;indicators:ReturnType<typeof leadQueue>["indicators"];overdueDays:number;needsPlanning:boolean;dueAt:string|null;listStatus:LeadProgress["status"];score:Offer["priority"]|null;capturedAt:string;canSchedule:boolean;id:string;amount:number|null;currency:string;segment:"B2B"|"Privat"|null;sourceAt:string;offerNumber:string|null;reasons:string[];priority:number;revision:number;dueDate:string|null};
 const invalid=(message:string)=>new QuoteValidationError(message,["invalid_hot_lead"],422);
 // Keep independent batches concurrent, with a fixed limit and stable result order.
-async function inBatches<T,R>(items:T[],read:(batch:T[])=>Promise<R[]>){
+async function inBatches<T,R>(items:T[],read:(batch:T[])=>Promise<R[]>,concurrency=4){
  const results:R[]=[];
- for(let i=0;i<items.length;i+=400){
+ for(let i=0;i<items.length;i+=100*concurrency){
   const pending:Promise<R[]>[]=[];
-  for(let j=i;j<Math.min(i+400,items.length);j+=100)pending.push(read(items.slice(j,j+100)));
+  for(let j=i;j<Math.min(i+100*concurrency,items.length);j+=100)pending.push(read(items.slice(j,j+100)));
   const settled=await Promise.allSettled(pending);
   for(const result of settled){if(result.status==='rejected')throw result.reason;results.push(...result.value);}
  }
@@ -52,7 +54,7 @@ async function withBuyers(rows:Candidate[]){
  // Load existing evidence in batches before global ranking; never start research or load customer history here.
  let research:Research[]=[];
  try{
-  const researchIds=rows.filter(row=>row.stage===3||row.outcomes?.[2]).map(row=>row.id).filter(id=>/^[a-f0-9-]{36}$/i.test(id));
+  const researchIds=rows.map(row=>row.id).filter(id=>/^[a-f0-9-]{36}$/i.test(id));
   const latest=await inBatches(researchIds,batch=>supabaseRequest<Array<{request_id:string;classification_id:string}>>("request_segmentation_latest_classification",{signal:AbortSignal.timeout(8000)},{select:"request_id,classification_id",request_id:"in.("+batch.join(",")+")",limit:100}));
   research=await inBatches([...new Set(latest.map(x=>x.classification_id))],batch=>supabaseRequest<Research[]>("request_segment_classifications",{signal:AbortSignal.timeout(8000)},{select:"request_id,status,reasoning_short,firmographic_json,evidence_json,classifier_json,evidence_provenance_valid,risk_flags",id:"in.("+batch.join(",")+")",limit:100}));
  }catch{ /* Missing evidence uses the explicit broader-cohort fallback. */ }
@@ -69,9 +71,9 @@ async function withOfferViews(rows:VoiceHotLead[]){
  const ids=[...new Set(rows.flatMap(r=>r.offerId?[r.offerId]:[]))];
  if(!ids.length)return rows;
  try{
-  const counts=await inBatches(ids,batch=>supabaseRequest<{offer_id:string;view_count:number}[]>("offer_tracking_rollups",{signal:AbortSignal.timeout(5000)},{select:"offer_id,view_count",offer_id:"in.("+batch.join(",")+")",limit:100}));
-  const byId=new Map(counts.map(r=>[r.offer_id,r.view_count]));
-  return rows.map(r=>({...r,offerViews:r.offerId?(byId.get(r.offerId)??null):null}));
+  const counts=await inBatches(ids,batch=>supabaseRequest<{offer_id:string;view_count:number;first_viewed_at:string|null;last_viewed_at:string|null}[]>("offer_tracking_rollups",{signal:AbortSignal.timeout(5000)},{select:"offer_id,view_count,first_viewed_at,last_viewed_at",offer_id:"in.("+batch.join(",")+")",limit:100}));
+  const byId=new Map(counts.map(r=>[r.offer_id,r]));
+  return rows.map(r=>{const tracking=r.offerId?byId.get(r.offerId):null;return {...r,offerViews:tracking?.view_count??null,firstViewedAt:tracking?.first_viewed_at??null,lastViewedAt:tracking?.last_viewed_at??null};});
  }catch{return rows.map(r=>({...r,offerViews:null}));}
 }
 function offerCards(row:Candidate){return [...(row.trello_card_id?[row.trello_card_id]:[]),...(row.alias_cards||[])];}
@@ -136,8 +138,7 @@ export function compareLeadPriority(a:VoiceHotLead,b:VoiceHotLead){
   const due=(lead:VoiceHotLead)=>lead.dueAt?Date.parse(lead.dueAt):Temporal.ZonedDateTime.from(`${lead.dueDate}T00:00[Europe/Berlin]`).epochMilliseconds;
   return due(a)-due(b)||a.id.localeCompare(b.id);
  }
- const lateness=(lead:VoiceHotLead)=>(lead.priorityStage??lead.stage)===3&&lead.reminderTiming?lead.reminderTiming.overdueDays:lead.priorityOverdueDays??lead.overdueDays;
- return lateness(b)-lateness(a)||Number(b.buyer?.highPotential??false)-Number(a.buyer?.highPotential??false)||Number(b.buyer?.category==="B2B")-Number(a.buyer?.category==="B2B")||(b.score?.score??-1)-(a.score?.score??-1)||a.id.localeCompare(b.id);
+ return (b.opportunity?.rank??0)-(a.opportunity?.rank??0)||a.id.localeCompare(b.id);
 }
 export async function listVoiceHotLeads(filter:string,sort:string,offset:number,now=new Date(),status="all",score="all",age="all",staffId=""){
  if(!["all","1","3","5","7","14","30","60","90"].includes(age)||!["called_today","today","recent","inquiries","inquiries_overdue","offers_today","offers_3days","offers_7days","ignored"].includes(filter)||!["priority","amount","newest","overdue","sent"].includes(sort)||!Number.isSafeInteger(offset)||offset<0||offset>10000||!["all","inquiry","offer","reminder"].includes(status)||!["all","very_hot","hot","warm_plus","warm","cold","low_intent","problem","paused","unknown"].includes(score))throw invalid("Ungültiger Listenfilter.");
@@ -158,7 +159,7 @@ export async function listVoiceHotLeads(filter:string,sort:string,offset:number,
  rows.push(...await inBatches(ids,batch=>candidates({offer_ids:"ov.{"+batch.join(",")+"}"},false)));
  const unique=await withOfferAliases([...new Map(rows.map(r=>[r.id,r])).values()].filter(r=>!r.blocked&&r.list_status!=="no_followup"&&!["won","lost","closed","duplicate_closed","internal_test","legacy_ghost"].includes(r.status)));
  const [allOffers,buyerRows]=await Promise.all([offersForRows(unique),withBuyers(unique).then(withCallbackEvidence)]);
- const results=buyerRows.flatMap(row=>{
+ let results=buyerRows.flatMap(row=>{
   const offer=rowOffer(row,allOffers),lead=toLead(row,offer,now);
   if(filter==="ignored"?lead.listStatus!=="ignored":lead.listStatus==="ignored")return [];
   if(!lead.canSchedule||!row.request_id||(filter!=="ignored"&&!queueFor(row,offer,now).visible))return [];
@@ -182,8 +183,13 @@ export async function listVoiceHotLeads(filter:string,sort:string,offset:number,
   lead.reasons=[lead.stage===1?"Anfrage eingegangen":lead.stage===2?"Erstes Angebot gesendet":"Reminder",...(lead.needsPlanning?["Nachfassen noch planen"]:[])];
   return [lead];
  });
+ // Ranking inputs must cover the entire filtered queue, not only the first page.
+ const assessments=await readLeadAssessments(results.map(r=>r.id));
+ results=await withOfferViews(await inBatches(results,batch=>enrichVoiceLeads(batch),2));
+ results=results.map(lead=>({...lead,opportunity:salesOpportunity({firstSentAt:lead.firstSentAt,requestCreatedAt:lead.requestCreatedAt,amount:lead.amount,currency:lead.currency,segment:lead.segment,group:reminderGroup(lead.buyer,lead.intelligence?.industry??null),previousOrders:lead.intelligence?.previousOrders??null,previousRequests:lead.intelligence?.previousRequests??null,firstViewedAt:lead.firstViewedAt,lastViewedAt:lead.lastViewedAt,offerViews:lead.offerViews,communication:assessments.get(lead.id)??null},now)}));
+ const assessmentTargets:AssessmentTarget[]=results.map(lead=>({id:lead.id,customerId:lead.customerId,requestId:lead.requestId!,title:lead.requestTitle??null,offerNumber:lead.offerNumber,requestCreatedAt:lead.requestCreatedAt??null}));
  results.sort((a,b)=>(filter==="inquiries"||filter==="inquiries_overdue"?Date.parse(a.requestCreatedAt||a.sourceAt)-Date.parse(b.requestCreatedAt||b.sourceAt):sort==="amount"?(b.currency==="EUR"?b.amount??-1:-1)-(a.currency==="EUR"?a.amount??-1:-1):sort==="priority"?compareLeadPriority(a,b):sort==="overdue"?(b.priorityOverdueDays??b.overdueDays)-(a.priorityOverdueDays??a.overdueDays):sort==="sent"?Date.parse(b.latestSentAt||"1970-01-01")-Date.parse(a.latestSentAt||"1970-01-01"):Date.parse(b.sourceAt)-Date.parse(a.sourceAt))||a.id.localeCompare(b.id));
- return {results:await withOfferViews(await enrichVoiceLeads(results.slice(offset,offset+30))),nextOffset:results.length>offset+30?offset+30:null,total:results.length,today};
+ return {results:results.slice(offset,offset+30),assessmentTargets,nextOffset:results.length>offset+30?offset+30:null,total:results.length,today};
 }
 // Call history deliberately includes handled/closed requests; it is not the active work queue.
 async function listCalledToday(staffId:string,offset:number,now:Date){

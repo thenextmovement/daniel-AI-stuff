@@ -37,25 +37,21 @@ test('only confirmed buyer roles or evidenced industry choose a historical group
  assert.equal(reminderGroup(undefined,'Arztpraxis'),'Gesundheit, Fitness & Beauty');
  for(const label of ['Adeel Ahmed','EverAfter','Beispiel GmbH','Design'])assert.equal(reminderGroup(undefined,label),null);
 });
-test('evidenced callbacks outrank statistical reminders; inquiry/offer priorities keep their previous meaning',()=>{
- const timing=reminderTiming({group:agency,totalNet:1500,currency:'EUR',sentAt:sent},now)!;
- const base={id:'a',stage:3,listStatus:'active',dueAt:null,overdueDays:0,reminderTiming:timing} as VoiceHotLead;
+test('evidenced callbacks outrank forecasts; age and previous timing windows do not override probability',()=>{
+ const base={id:'a',stage:3,listStatus:'active',dueAt:null,overdueDays:100,opportunity:{rank:.05}} as VoiceHotLead;
  const manual={...base,id:'manual',callbackKind:'agreed',listStatus:'scheduled',dueDate:'2026-12-05',dueAt:'2026-12-05T09:00:00Z'} as VoiceHotLead;
- assert.ok(compareLeadPriority(manual,base)<0);
- const young={...base,id:'b',reminderTiming:reminderTiming({group:agency,totalNet:1500,currency:'EUR',sentAt:'2026-12-05T09:59:00Z'},now)!};
- assert.ok(compareLeadPriority(base,young)<0);
- const inquiry={...base,id:'inquiry',stage:1,overdueDays:10,reminderTiming:undefined} as VoiceHotLead;
- assert.ok(compareLeadPriority(inquiry,base)<0);
- const offer={...inquiry,id:'offer',stage:2,overdueDays:11} as VoiceHotLead;
- assert.ok(compareLeadPriority(offer,inquiry)<0);
+ const likely={...base,id:'likely',overdueDays:1,opportunity:{rank:.2}} as VoiceHotLead;
+ assert.ok(compareLeadPriority(manual,likely)<0);
+ assert.ok(compareLeadPriority(likely,base)<0);
+ assert.equal(compareLeadPriority(likely,base),compareLeadPriority(likely,{...base,overdueDays:900}));
 });
 
 import {listVoiceHotLeads} from '../../src/lib/ops/voice-hot-leads';
-test('evidenced research and net amounts rank the whole queue before pagination; missing evidence falls back without writes',async()=>{
+test('forecast and communication rank the whole queue before pagination; timing details retain evidence fallback',async()=>{
  const original=globalThis.fetch,env={...process.env};
  const id=(i:number)=>'00000000-0000-4000-8000-'+String(i).padStart(12,'0');
  const rows=Array.from({length:35},(_,i)=>({id:id(i),request_id:id(i),customer_id:id(i),offer_ids:['o'+i],trello_card_id:null,title:'Fixture',created_at:'2026-11-25T10:00:00Z',status:'new',deal_status:'open',name:'Fixture',company:null,company_name:null,email:'fixture@sample.test',phone:null,additional_phones:[],estimated_amount:null,list_status:'active',stage:3,outcomes:{2:'not_reached'},revision:0,blocked:false,callback_at:null}));
- const offers=rows.map((r,i)=>({id:'o'+i,trelloCardId:null,offerNumber:'TEST',status:'SENT',totalGross:1190,totalNet:i===34?1500:700,currency:'EUR',createdAt:'2026-11-25T10:00:00Z',sentAt:i===34?'2026-11-30T10:00:00Z':sent,viewedAt:null,closed:false}));
+ const offers=rows.map((r,i)=>({id:'o'+i,trelloCardId:null,offerNumber:'TEST',status:'SENT',totalGross:1190,totalNet:i===34?1500:700,currency:'EUR',createdAt:'2026-11-25T10:00:00Z',sentAt:i===34?'2026-12-05T09:00:00Z':sent,viewedAt:null,closed:false}));
  let valid=true;const methods:string[]=[];
  try{
  Object.assign(process.env,{SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic',NEONTRIP_OFFERS_BASE_URL:'https://offers.invalid',NEONTRIP_OFFERS_INTERNAL_API_KEY:'synthetic'});

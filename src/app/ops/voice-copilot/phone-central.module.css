@@ -1307,3 +1307,12 @@
 .leadAgreement select,.leadAgreement textarea { width:100%; min-width:0; box-sizing:border-box; padding:10px; border:1px solid #cdd7d1; border-radius:8px; background:#fff; color:inherit; font:inherit; }
 .leadAgreement textarea { min-height:80px; resize:vertical; }
 @media(max-width:480px) { .leadInfoHeader {padding:16px;} .leadInfoBody {padding:0 16px 16px;} .leadInfoCriteria>div {grid-template-columns:90px minmax(0,1fr);gap:10px;} }
+
+.opportunityWindows{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.opportunityWindows>div{background:#edf5f0;border:1px solid #d5e5db;border-radius:12px;padding:12px;min-width:0}
+.opportunityWindows small{display:block;color:#52675a;font-size:12px}
+.opportunityWindows strong{display:block;font-size:24px;color:#245640;margin-top:8px}
+.opportunityEvidence{margin:12px 0;padding:10px 14px;border-left:3px solid #739783;background:#f5f8f6;overflow-wrap:anywhere}
+.opportunityEvidence small{color:#596a60}
+.opportunityEvidence p{margin:6px 0}
+@media(max-width:420px){.opportunityWindows>div{padding:9px}.opportunityWindows strong{font-size:20px}}

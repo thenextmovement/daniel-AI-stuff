@@ -23,5 +23,5 @@ export function classifyReminder(input:BuyerInput):ReminderBuyer{
  ] as const;
  const label=industry.find(([pattern])=>pattern.test(company))?.[1]??null;
  const business=!!label||/\b(gmbh|ohg|kg|ag|ug|restaurant|gastronomie|hotel|café|cafe|agentur|werbetechnik|messebau|ladenbau|architekt|immobilien)\b/i.test(company);
- return {category:business?'B2B':null,label,emailType,confirmed:false,highPotential:false};
+ return {category:business||email==='B2B'?'B2B':null,label,emailType,confirmed:false,highPotential:false};
 }

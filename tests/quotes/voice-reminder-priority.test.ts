@@ -9,7 +9,7 @@ test('a scheduled inquiry retains its future appointment after the offer is sent
 test('unproven manual schedules get no boost and future schedules stay hidden',async()=>{
  const original=globalThis.fetch,env={...process.env};
  const base={request_id:'req',customer_id:'customer',trello_card_id:null,title:'Fixture',created_at:'2026-12-01T09:00:00Z',status:'new',deal_status:'open',name:'Fixture',company:null,company_name:null,email:null,phone:null,additional_phones:[],estimated_amount:null,list_status:null,revision:0,blocked:false,callback_at:null};
- const rows=[{...base,id:'hot',offer_ids:['hot']},{...base,id:'manual',created_at:'2026-01-01T09:00:00Z',list_status:'scheduled',due_date:'2026-12-04',due_at:'2026-12-04T09:30:00Z',stage:2,offer_ids:['manual']},{...base,id:'future',list_status:'scheduled',due_date:'2026-12-04',due_at:'2026-12-04T10:01:00Z',stage:2,offer_ids:['future']}];
+ const rows=[{...base,id:'hot',offer_ids:['hot']},{...base,id:'manual',created_at:'2026-12-01T09:00:00Z',list_status:'scheduled',due_date:'2026-12-04',due_at:'2026-12-04T09:30:00Z',stage:2,offer_ids:['manual']},{...base,id:'future',list_status:'scheduled',due_date:'2026-12-04',due_at:'2026-12-04T10:01:00Z',stage:2,offer_ids:['future']}];
  const offers=rows.map(row=>({id:row.id,trelloCardId:null,offerNumber:row.id,status:'SENT',totalGross:100,currency:'EUR',createdAt:'2026-12-01T09:00:00Z',sentAt:'2026-12-01T10:00:00Z',viewedAt:null,closed:false,priority:{score:row.id==='hot'?100:0,level:'cold',label:'',detail:''}}));
  try{
  Object.assign(process.env,{SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic',NEONTRIP_OFFERS_BASE_URL:'https://offers.invalid',NEONTRIP_OFFERS_INTERNAL_API_KEY:'synthetic'});
@@ -20,9 +20,10 @@ test('unproven manual schedules get no boost and future schedules stay hidden',a
 });
 
 import {classifyReminder} from '../../src/lib/ops/voice-reminder-priority';
-test('email type alone never claims a buyer segment and uncertain company labels never boost potential',()=>{
+test('business domain identifies customer type without inventing an industry or potential',()=>{
  assert.equal(classifyReminder({email:'p@gmail.com'}).category,null);
- assert.equal(classifyReminder({email:'p@company.de'}).category,null);
+ assert.equal(classifyReminder({email:'p@company.de'}).category,'B2B');
+ assert.equal(classifyReminder({email:'p@company.de'}).label,null);
  const restaurant=classifyReminder({company:'Restaurant Sonne',email:'p@gmail.com'});
  assert.equal(restaurant.category,'B2B');assert.equal(restaurant.emailType,'Private E-Mail');assert.equal(restaurant.highPotential,false);
  assert.equal(classifyReminder({company:'Muster Messebau GmbH'}).highPotential,false);
@@ -46,8 +47,8 @@ test('industry labels describe explicit business roles, never names or email pro
 
 import {compareLeadPriority,type VoiceHotLead} from '../../src/lib/ops/voice-hot-leads';
 test('only evidenced agreements outrank relevance; retry dates have no ranking weight',()=>{
- const normal={id:'normal',stage:2,listStatus:'active',overdueDays:5,priorityOverdueDays:5,score:{score:80}} as VoiceHotLead;
- const retry={...normal,stage:3,priorityStage:2,reminderTiming:{overdueDays:900},id:'retry',listStatus:'scheduled',callbackKind:'retry',dueDate:'2026-01-01',overdueDays:300,score:{score:10}} as VoiceHotLead;
+ const normal={id:'normal',opportunity:{rank:.2},stage:2,listStatus:'active',overdueDays:5,priorityOverdueDays:5,score:{score:80}} as VoiceHotLead;
+ const retry={...normal,stage:3,priorityStage:2,reminderTiming:{overdueDays:900},id:'retry',opportunity:{rank:.1},listStatus:'scheduled',callbackKind:'retry',dueDate:'2026-01-01',overdueDays:300,score:{score:10}} as VoiceHotLead;
  const unknown={...retry,id:'unknown',callbackKind:'unknown'} as VoiceHotLead;
  const agreed={...retry,id:'agreed',callbackKind:'agreed',dueAt:'2026-12-05T10:00:00Z'} as VoiceHotLead;
  assert.ok(compareLeadPriority(normal,retry)<0);
