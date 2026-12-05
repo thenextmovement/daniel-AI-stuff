@@ -90,7 +90,7 @@ test('one evidence repair may save only a fully validated response; repeated err
   if(path.includes('voice_customer_brief_input'))return Response.json({customerId:target.customerId,sources:{kommunikation:[{kind:'inbound',occurred_at:'2026-01-01T10:00:00Z',subject:'',detail:'Wir möchten das Angebot freigeben.',request_ref:target.requestId}]}});
   if(path.includes('api.openai.com')){
    calls++;
-   if(calls===2)assert.match(body.input,/ungrounded_communication_assessment_quote/);
+   if(calls===2)assert.match(body.instructions,/ungrounded_communication_assessment_quote/);
    return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({intent:'buying',summary:'Freigabe.',confidence:.9,horizon:null,evidence:[{sourceId:'communication:0',quote:calls===2&&repair?'Angebot freigeben':'Wir kaufen morgen.'}]})}]}]});
   }
   if(init?.method==='PATCH'){writes.push(body);return new Response(null,{status:204});}
