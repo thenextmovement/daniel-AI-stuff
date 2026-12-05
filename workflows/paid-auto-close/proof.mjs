@@ -6,7 +6,7 @@ export function verifyPaid(candidate, shop, invoice, ledger) {
  const no=(reason)=>({eligible:false,reason});
  if(text(shop?.id)!==candidate.orderId || shop?.name!==candidate.orderName || shop.financial_status!=='paid' ||
     money(shop.total_outstanding)!==0 || shop.currency!=='EUR' || shop.cancelled_at!==null || shop.test!==false ||
-    money(shop.total_price)!==candidate.amountCents || !safe(candidate.amountCents) || candidate.amountCents<=0) return no('SHOPIFY_NOT_CONFIRMED');
+    !safe(candidate.amountCents) || candidate.amountCents<=0) return no('SHOPIFY_NOT_CONFIRMED');
  if(!invoice || !/^\d+$/.test(text(invoice.id)) || (candidate.invoiceId && text(invoice.id)!==candidate.invoiceId) ||
     invoice.number!==(candidate.invoiceNumber||candidate.orderName) || invoice.type!=='INVOICE' ||
     invoice.is_draft!==false || invoice.cancel_id!=null || invoice.currency!=='EUR' ||
@@ -33,7 +33,8 @@ export function verifyPaid(candidate, shop, invoice, ledger) {
    if(valid&&safe(principal)&&safe(fees)&&fees>0&&principal===invoice.amount&&principal-fees===invoice.paid_amount) basis='BOOKED_PRINCIPAL';
  }
  if(!basis)return no('EASYBILL_NOT_PAID');
- return {eligible:true,basis,shopify:{id:candidate.orderId,name:shop.name,status:'paid',outstandingCents:0,amountCents:candidate.amountCents,currency:'EUR',cancelledAt:null},
+ if(money(shop.total_price)!==candidate.amountCents && !(basis==='APPROVED_SETTLEMENT' && money(shop.total_price)===s.receivedCents))return no('SHOPIFY_AMOUNT_NOT_CONFIRMED');
+ return {eligible:true,basis,shopify:{id:candidate.orderId,name:shop.name,status:'paid',outstandingCents:0,amountCents:money(shop.total_price),currency:'EUR',cancelledAt:null},
  invoice:{id:text(invoice.id),number:invoice.number,type:invoice.type,amountCents:invoice.amount,paidCents:invoice.paid_amount,paidAt:invoice.paid_at||null,currency:'EUR',isDraft:false,cancelId:null},
  payments: basis==='BOOKED_PRINCIPAL'?rows.map(p=>({id:text(p.id),documentId:text(p.document_id),amount:p.amount,isOverdueFee:p.is_overdue_fee})):[]};
 }
