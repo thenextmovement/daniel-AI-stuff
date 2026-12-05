@@ -9903,6 +9903,14 @@
       ]
     },
     {
+      "source": "src/app/api/ops/voice-copilot/analysis/route.ts",
+      "sha256": "ff924cace7a0441c5a6f80afb8353f61a358a06e260aaed7eeaada0a72c86d26",
+      "methods": [
+        "GET"
+      ],
+      "coverage": "Deal analysis is read in the authenticated Telefonzentrale UI; no additional MCP operation is exposed."
+    },
+    {
       "source": "src/app/api/ops/voice-copilot/candidates/decision/route.ts",
       "sha256": "f8d5cf470759322a99410f8c85b389c4e082d4972c5130b6fe6677837eece93e",
       "methods": [
@@ -9939,7 +9947,7 @@
     },
     {
       "source": "src/app/api/ops/voice-copilot/customer/route.ts",
-      "sha256": "98fcb91b436286e0680767b09050f3ca7948e125366289f8a473dc8ec4849f41",
+      "sha256": "dfce71cc3afa9ffa0d215e2c50b027caa46f0faa34b443b1f0702aa34bb6128e",
       "methods": [
         "GET",
         "PATCH"
