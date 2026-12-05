@@ -16,7 +16,9 @@ export function LeadStages({lead}:{lead:VoiceHotLead}){
 }
 export function LeadScore({lead}:{lead:VoiceHotLead}){return <span className={styles.leadScore} data-tone={!lead.score?'unknown':lead.score.score>=55?'green':lead.score.score>=22?'amber':'red'} aria-label={lead.score?`Angebots-Score ${lead.score.score} von 100`:'Score nicht verfügbar'} title={lead.score?`Angebots-Score: ${lead.score.score}/100. Grün ab 55, Gelb ab 22, Rot unter 22. Keine Abschlusswahrscheinlichkeit.`:'Score nicht verfügbar'}>{lead.score?lead.score.score:'–'}</span>;}
 export function LeadInfo({lead}:{lead:VoiceHotLead}){
- const info=lead.intelligence;
+ const info=lead.intelligence,timing=lead.reminderTiming;
+ const days=(n:number)=>new Intl.NumberFormat('de-DE',{maximumFractionDigits:1}).format(n);
+ const date=(at:string)=>new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(at));
  const openInfo=(details:HTMLDetailsElement)=>{
   const anchor=details.querySelector('summary')?.getBoundingClientRect(),panel=details.querySelector<HTMLElement>('div');
   if(!anchor||!panel)return;
@@ -30,7 +32,16 @@ export function LeadInfo({lead}:{lead:VoiceHotLead}){
   <summary onClick={e=>{e.preventDefault();openInfo(e.currentTarget.parentElement as HTMLDetailsElement);}} aria-label="Warum ist dieser Vorgang relevant?"><Info size={15} aria-hidden="true"/></summary>
   <div className={styles.leadInfoPanel}>
    <strong>Warum dieser Vorgang?</strong>
-   <p>{lead.dueAt||lead.listStatus==='scheduled'?'Manuell vereinbarter Rückruf: hat Vorrang in der empfohlenen Reihenfolge.':`${lead.overdueDays} Tage überfällig. Danach zählen bestätigtes Potenzial und Angebots-Score.`}</p>
+   <p>{lead.dueAt||lead.listStatus==='scheduled'?'Manuell vereinbarter Rückruf: hat Vorrang in der empfohlenen Reihenfolge.':timing?`${timing.overdueDays} volle Tage nach der frühen Zeitmarke. Danach zählen bestätigtes Potenzial und Angebots-Score.`:`${lead.overdueDays} Tage überfällig. Danach zählen bestätigtes Potenzial und Angebots-Score.`}</p>
+   {timing?<section aria-label="Zeitmarken für den Reminder">
+    <strong>Reminder: drei Zeitmarken</strong>
+    <p>{timing.group||'Allgemeiner Vergleich'}{timing.valueBand?` · ${timing.valueBand}`:''}. {timing.n} vergleichbare Abschlüsse.</p>
+    {timing.fallbackReason?<p>{timing.fallbackReason}</p>:null}
+    <ul>{timing.marks.map((mark,i)=><li key={mark.percentile}>{['Früh','Mitte','Spät'][i]} (P{mark.percentile}): {days(mark.days)} Tage · {date(mark.at)}</li>)}</ul>
+    <p>Aktuell: {{before:'vor dem frühen Fenster',early:'frühes Nachfassfenster',middle:'mittleres Nachfassfenster',late:'spätes Nachfassfenster'}[timing.window]}. Ab dem ersten belegten Angebotsversand, in Kalendertagen. Drei Orientierungspunkte für denselben Reminder, keine zusätzlichen Anrufe.</p>
+    <p>P25/P50/P75: Bis dahin erfolgten 25/50/75 % der beobachteten Unterschriften. Keine Abschlusswahrscheinlichkeit und kein bewiesener optimaler Anruftag.</p>
+    <p>Bereinigte Daten bis 03.12.2026; nur bestätigte Branchen und eindeutige Abschlussdokumente. Historische endgültige Netto-Bestellwerte, verglichen mit dem aktuellen Netto-Angebot. {timing.n<30?'Kleine Vergleichsgruppe; vorsichtige Orientierung.':''}</p>
+   </section>:lead.stage===3?<p>Zeitmarken nicht verfügbar: kein verwendbarer Angebotsversand.</p>:null}
    <p>{lead.score?`Angebots-Score ${lead.score.score}/100: ${lead.score.detail||lead.score.label||"Keine zusätzliche Begründung vorhanden."}`:'Kein Angebots-Score vorhanden.'}</p>
    <p>{info?.previousOrders==null?'Bestellhistorie nicht verfügbar.':info.previousOrders>0?`${info.previousOrders} frühere Bestellung(en) dieses Kunden vor dieser Anfrage. Tests und Stornos ausgeschlossen.`:'Keine frühere Bestellung in der verknüpften Kundenhistorie gefunden.'} {info?.previousRequests!=null?`${info.previousRequests} frühere Anfrage(n).`:''}</p>
    <p>{info?.researchStatus||'Noch keine Recherche verfügbar'}. {info?.reason|| (lead.buyer?.label?'Branchenhinweis aus der vorhandenen Kundeneinordnung.':'Branche noch nicht belegt.')}</p>
