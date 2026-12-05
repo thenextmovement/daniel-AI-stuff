@@ -1,0 +1,635 @@
+{
+  "nodes": [
+    {
+      "id": "paid-auto-close-0",
+      "name": "Auto Close Scan Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        1600
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const state=$getWorkflowStaticData('global');return [{json:{after:state.paidQueueScanCursor||'',legacyIds:Object.keys(state.pendingManualPaid||{})} }];"
+      }
+    },
+    {
+      "id": "paid-auto-close-1",
+      "name": "Read Paid Queue Candidates",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        220,
+        1600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://klibiejfisijpagzkxls.supabase.co/rest/v1/rpc/paid_queue_candidates",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {p_after:$json.after,p_legacy_ids:$json.legacyIds} }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          },
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 500
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "NTtNxoBGGzJCQi9u",
+          "name": "Header Auth account 2 | SUPABASE"
+        }
+      },
+      "retryOnFail": false,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "paid-auto-close-2",
+      "name": "Auto Close Candidates",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        1600
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r=$input.first().json;if(r.statusCode!==200||!Array.isArray(r.body?.candidates)||typeof r.body.cursor!=='string')throw new Error('PAID_QUEUE_SCAN_UNCONFIRMED');return r.body.candidates.length?r.body.candidates.map(c=>({json:{candidate:c,cursor:r.body.cursor,checkedAt:new Date().toISOString()},pairedItem:{item:0} })):[{json:{empty:true,cursor:r.body.cursor} }];"
+      }
+    },
+    {
+      "id": "paid-auto-close-3",
+      "name": "Auto Close Empty Scan?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        1600
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "check",
+              "leftValue": "={{ $json.empty === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "paid-auto-close-4",
+      "name": "Auto Close Read Shopify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        880,
+        1600
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://galaxybuzzdk.myshopify.com/admin/api/2025-10/orders/'+encodeURIComponent($json.candidate.orderId)+'.json' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "shopifyAccessTokenApi",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          },
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 500
+            }
+          }
+        }
+      },
+      "credentials": {
+        "shopifyAccessTokenApi": {
+          "id": "WZah58udMOwKiRR3",
+          "name": "Shopify Access Token account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "paid-auto-close-5",
+      "name": "Auto Close Shopify Confirmed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        1600
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const ctx=$('Auto Close Candidates').item.json;const r=$json;if(r.statusCode!==200||!r.body?.order)throw new Error('PAID_QUEUE_SHOPIFY_READ_UNCONFIRMED');const s=r.body.order;return {json:{...ctx,shop:s,ready:s.financial_status==='paid'&&s.cancelled_at===null&&s.test===false&&String(s.total_outstanding).match(/^0(?:\\.0{1,2})?$/)!==null} };"
+      }
+    },
+    {
+      "id": "paid-auto-close-6",
+      "name": "Auto Close Shopify Paid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        1600
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "check",
+              "leftValue": "={{ $json.ready === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "paid-auto-close-7",
+      "name": "Auto Close Read Easybill",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1540,
+        1600
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.candidate.invoiceId ? 'https://api.easybill.de/rest/v1/documents/'+encodeURIComponent($json.candidate.invoiceId) : 'https://api.easybill.de/rest/v1/documents?limit=100&page=1&number='+encodeURIComponent($json.candidate.orderName) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          },
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 500
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "YF5qkE2gWbB3A6U2",
+          "name": "Header Auth account | Easybill"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "paid-auto-close-8",
+      "name": "Auto Close Exact Invoice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        1600
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const ctx=$('Auto Close Shopify Confirmed').item.json;const r=$json;if(r.statusCode!==200)throw new Error('PAID_QUEUE_EASYBILL_READ_UNCONFIRMED');let inv;if(ctx.candidate.invoiceId)inv=r.body;else{const b=r.body;if(!Array.isArray(b?.items)||Number(b.page)!==1||Number(b.pages)>1||Number(b.total)!==b.items.length)throw new Error('PAID_QUEUE_EASYBILL_SEARCH_INCOMPLETE');const matches=b.items.filter(d=>d.type==='INVOICE'&&d.number===ctx.candidate.orderName&&d.is_draft===false&&d.cancel_id==null);if(matches.length===1)inv=matches[0];}return {json:{...ctx,invoice:inv||null,invoiceReady:!!inv} };"
+      }
+    },
+    {
+      "id": "paid-auto-close-9",
+      "name": "Auto Close Invoice Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        1600
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "check",
+              "leftValue": "={{ $json.invoiceReady === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "paid-auto-close-10",
+      "name": "Auto Close Read Payment Ledger",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2200,
+        1600
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.easybill.de/rest/v1/document-payments?limit=100&page=1&document_id='+encodeURIComponent($json.invoice.id) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          },
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 500
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "YF5qkE2gWbB3A6U2",
+          "name": "Header Auth account | Easybill"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "paid-auto-close-11",
+      "name": "Auto Close Verify Both Providers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        1600
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Live provider evidence only. Never creates or alters a payment.\nfunction verifyPaid(candidate, shop, invoice, ledger) {\n const text=v=>String(v??'');\n const money=v=>typeof v==='string' && /^\\d+(?:\\.\\d{1,2})?$/.test(v) ? Math.round(Number(v)*100) : null;\n const safe=v=>Number.isSafeInteger(v)&&v>=0;\n const no=(reason)=>({eligible:false,reason});\n if(text(shop?.id)!==candidate.orderId || shop?.name!==candidate.orderName || shop.financial_status!=='paid' ||\n    money(shop.total_outstanding)!==0 || shop.currency!=='EUR' || shop.cancelled_at!==null || shop.test!==false ||\n    money(shop.total_price)!==candidate.amountCents || !safe(candidate.amountCents) || candidate.amountCents<=0) return no('SHOPIFY_NOT_CONFIRMED');\n if(!invoice || !/^\\d+$/.test(text(invoice.id)) || (candidate.invoiceId && text(invoice.id)!==candidate.invoiceId) ||\n    invoice.number!==(candidate.invoiceNumber||candidate.orderName) || invoice.type!=='INVOICE' ||\n    invoice.is_draft!==false || invoice.cancel_id!=null || invoice.currency!=='EUR' ||\n    invoice.amount!==candidate.amountCents || !safe(invoice.paid_amount)) return no('EASYBILL_NOT_CONFIRMED');\n let basis=null;\n if(invoice.paid_at && invoice.paid_amount>=invoice.amount) basis='EXACT_INVOICE_PAID';\n const s=candidate.settlement;\n if(!basis && invoice.paid_at && s && ['SKONTO','WAIVER'].includes(s.settlementType) && s.sourceTask &&\n    s.invoiceGrossCents===invoice.amount && s.receivedCents===invoice.paid_amount &&\n    safe(s.allowanceCents??s.skontoCents) && s.receivedCents+(s.allowanceCents??s.skontoCents)===invoice.amount &&\n    (!s.easybillDocumentId||text(s.easybillDocumentId)===text(invoice.id)) &&\n    (!s.shopifyOrderId||s.shopifyOrderId===candidate.orderId)) basis='APPROVED_SETTLEMENT';\n const rows=ledger?.items;\n if(!basis && Array.isArray(rows) && Number(ledger.page)===1 && Number(ledger.pages)===1 &&\n    Number(ledger.total)===rows.length && rows.length>1) {\n   const ids=new Set();let principal=0,fees=0,valid=true;\n   for(const p of rows){\n    if(!/^\\d+$/.test(text(p.id))||ids.has(text(p.id))||text(p.document_id)!==text(invoice.id)||!Number.isSafeInteger(p.amount)){valid=false;break;}\n    ids.add(text(p.id));\n    if(p.is_overdue_fee===true&&p.amount<0) fees-=p.amount;\n    else if(p.is_overdue_fee===false&&p.amount>0) principal+=p.amount;\n    else {valid=false;break;}\n   }\n   if(valid&&safe(principal)&&safe(fees)&&fees>0&&principal===invoice.amount&&principal-fees===invoice.paid_amount) basis='BOOKED_PRINCIPAL';\n }\n if(!basis)return no('EASYBILL_NOT_PAID');\n return {eligible:true,basis,shopify:{id:candidate.orderId,name:shop.name,status:'paid',outstandingCents:0,amountCents:candidate.amountCents,currency:'EUR',cancelledAt:null},\n invoice:{id:text(invoice.id),number:invoice.number,type:invoice.type,amountCents:invoice.amount,paidCents:invoice.paid_amount,paidAt:invoice.paid_at||null,currency:'EUR',isDraft:false,cancelId:null},\n payments: basis==='BOOKED_PRINCIPAL'?rows.map(p=>({id:text(p.id),documentId:text(p.document_id),amount:p.amount,isOverdueFee:p.is_overdue_fee})):[]};\n}\n\nconst ctx=$('Auto Close Exact Invoice').item.json;const r=$json;\nif(r.statusCode!==200)throw new Error('PAID_QUEUE_LEDGER_READ_UNCONFIRMED');\nconst proof=verifyPaid(ctx.candidate,ctx.shop,ctx.invoice,r.body);\nreturn {json:{...ctx,eligible:proof.eligible,evidence:{...proof,checkedAt:ctx.checkedAt,executionId:String($execution.id)} } };"
+      }
+    },
+    {
+      "id": "paid-auto-close-12",
+      "name": "Auto Close Both Confirmed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        1600
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "check",
+              "leftValue": "={{ $json.eligible === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "paid-auto-close-13",
+      "name": "Close Confirmed Paid Queues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2860,
+        1600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://klibiejfisijpagzkxls.supabase.co/rest/v1/rpc/close_confirmed_paid_queue",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {p_context:$json.candidate,p_evidence:$json.evidence} }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          },
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 500
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "NTtNxoBGGzJCQi9u",
+          "name": "Header Auth account 2 | SUPABASE"
+        }
+      },
+      "retryOnFail": false,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "paid-auto-close-14",
+      "name": "Verify Paid Queue Closure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3080,
+        1600
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const ctx=$('Auto Close Verify Both Providers').item.json;const r=$json;if(r.statusCode!==200||!['CLOSED','BUSY','CHANGED'].includes(r.body?.status)||r.body.orderId!==ctx.candidate.orderId)throw new Error('PAID_QUEUE_CLOSURE_UNCONFIRMED');if(r.body.status==='CLOSED'){const state=$getWorkflowStaticData('global');const pending=state.pendingManualPaid?.[ctx.candidate.orderId];if(!pending||Number(pending.lockedUntil||0)<=Date.now()){if(pending)delete state.pendingManualPaid[ctx.candidate.orderId];state.completedManualPaid??={};state.completedManualPaid[ctx.candidate.orderId]={completedAt:new Date().toISOString(),...ctx.evidence.invoice,basis:ctx.evidence.basis};} }return {json:{cursor:ctx.cursor,result:r.body} };"
+      }
+    },
+    {
+      "id": "paid-auto-close-15",
+      "name": "Finish Paid Queue Scan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        1600
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const scan=$('Read Paid Queue Candidates').first().json.body;$getWorkflowStaticData('global').paidQueueScanCursor=scan.cursor;return $input.all().map(i=>({json:{scanComplete:true,cursor:scan.cursor,result:i.json.result||null} }));"
+      }
+    }
+  ],
+  "connections": {
+    "Auto Close Scan Input": {
+      "main": [
+        [
+          {
+            "node": "Read Paid Queue Candidates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Paid Queue Candidates": {
+      "main": [
+        [
+          {
+            "node": "Auto Close Candidates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto Close Candidates": {
+      "main": [
+        [
+          {
+            "node": "Auto Close Empty Scan?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto Close Empty Scan?": {
+      "main": [
+        [
+          {
+            "node": "Finish Paid Queue Scan",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Auto Close Read Shopify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto Close Read Shopify": {
+      "main": [
+        [
+          {
+            "node": "Auto Close Shopify Confirmed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto Close Shopify Confirmed": {
+      "main": [
+        [
+          {
+            "node": "Auto Close Shopify Paid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto Close Shopify Paid?": {
+      "main": [
+        [
+          {
+            "node": "Auto Close Read Easybill",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finish Paid Queue Scan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto Close Read Easybill": {
+      "main": [
+        [
+          {
+            "node": "Auto Close Exact Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto Close Exact Invoice": {
+      "main": [
+        [
+          {
+            "node": "Auto Close Invoice Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto Close Invoice Found?": {
+      "main": [
+        [
+          {
+            "node": "Auto Close Read Payment Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finish Paid Queue Scan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto Close Read Payment Ledger": {
+      "main": [
+        [
+          {
+            "node": "Auto Close Verify Both Providers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto Close Verify Both Providers": {
+      "main": [
+        [
+          {
+            "node": "Auto Close Both Confirmed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto Close Both Confirmed?": {
+      "main": [
+        [
+          {
+            "node": "Close Confirmed Paid Queues",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finish Paid Queue Scan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Close Confirmed Paid Queues": {
+      "main": [
+        [
+          {
+            "node": "Verify Paid Queue Closure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Paid Queue Closure": {
+      "main": [
+        [
+          {
+            "node": "Finish Paid Queue Scan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
