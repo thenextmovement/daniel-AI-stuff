@@ -34,7 +34,7 @@ language sql stable security invoker set search_path=public as $fn$
  with names as(
  select shopify_order_number as name from dunning_status where not paused or pause_mode='until_date'
  union select c.shopify_order_name from billing_jobs j join billing_cases c on c.id=j.billing_case_id
- where j.job_type='RECONCILE' and j.payload->>'scope'='MANUAL_SHOPIFY_PAID' and j.status<>'DONE'
+ where j.job_type='RECONCILE' and j.payload->>'scope'='MANUAL_SHOPIFY_PAID' and (j.status<>'DONE' or j.payload->'autoPaidClosure' is null)
  union select metadata#>>'{candidate_snapshot,shopify_order_name}' from workflow_audit_log
  where workflow_name='TICKET-248 Legacy Enrollment' and action='legacy_candidate_enrolled' and status='success'
  union select c.shopify_order_name from billing_incidents i join billing_cases c on c.id=i.billing_case_id
@@ -119,7 +119,7 @@ begin
  end if;
  update billing_jobs set status='DONE',next_attempt_at=null,lease_token=null,lease_expires_at=null,last_error=null,updated_at=now(),
  payload=payload||jsonb_build_object('autoPaidClosure',jsonb_build_object('evidence',p_evidence,'binding',ctx->'binding','closedAt',now(),'previousStatus',status,'previousError',last_error,'previousLastCheck',payload->'lastCheck'))
- where billing_case_id=cid and job_type='RECONCILE' and payload->>'scope'='MANUAL_SHOPIFY_PAID' and status in('PENDING','BLOCKED','FAILED');
+ where billing_case_id=cid and job_type='RECONCILE' and payload->>'scope'='MANUAL_SHOPIFY_PAID' and (status in('PENDING','BLOCKED','FAILED') or (status='DONE' and payload->'autoPaidClosure' is null));
  get diagnostics n=row_count;changed:=changed+n;
  update workflow_audit_log set action='legacy_candidate_closed_paid',metadata=metadata||jsonb_build_object('autoPaidClosure',p_evidence)
  where workflow_name='TICKET-248 Legacy Enrollment' and document_id=oid and action='legacy_candidate_enrolled' and status='success';
