@@ -126,7 +126,7 @@ export function HotLeads({staffId,onSelect,busy,revision,mode="leads",onChanged,
  const title=mode==="inquiries"?"Anfragen":"Leads & Reminder";
  const dailyScope=mode==='leads'&&!calledToday&&!ignored&&!todayOffers&&status==='all'&&age==='all'&&sort==='priority';
  const [showAll,setShowAll]=useState(false),[daily,setDaily]=useState<DailyList|null>(null);
- type Review={active:DailyList|null;version:number;job:null|{id:string;status:string;done:number;total:number;startedAt:string;finishedAt:string|null;error:string|null}};
+ type Review={active:DailyList|null;version:number;job:null|{id:string;status:string;autoApplyAt?:string|null;done:number;total:number;startedAt:string;finishedAt:string|null;error:string|null}};
  const [review,setReview]=useState<Review|null>(null),[reviewSaving,setReviewSaving]=useState(false);
  const appliedVersion=useRef(-1);
  async function reviewAction(action:string){
@@ -244,7 +244,7 @@ export function HotLeads({staffId,onSelect,busy,revision,mode="leads",onChanged,
  </div>:null}
  {dailyScope?<section className={styles.dailyReview} aria-label="Gemeinsame Tageslistenprüfung">
   <strong>Tagesliste für alle</strong>
-  <p>Prüfung im Hintergrund · morgens ab 08:00 Uhr oder manuell. Deine Liste bleibt bis zur Übernahme bestehen.</p>
+  <p>Morgens ab 07:30 Uhr prüfen, ab 08:00 Uhr automatisch übernehmen, sobald alles geprüft ist. Manuelle Prüfungen übernimmst du selbst. Während eines Telefonats bleibt deine Ansicht stabil.</p>
   {review?.job?.status==='checking'?<>
    <p role="status">{review.job.total?review.job.done+' von '+review.job.total+' Vorgängen geprüft':'Aktuelle Vorgänge werden geladen …'}</p>
    <progress aria-label="Prüffortschritt" value={review.job.done} max={review.job.total||1}/>
@@ -253,11 +253,12 @@ export function HotLeads({staffId,onSelect,busy,revision,mode="leads",onChanged,
   {review?.job?.finishedAt?<p>Prüfung abgeschlossen in {Math.max(1,Math.round((Date.parse(review.job.finishedAt)-Date.parse(review.job.startedAt))/1000))} Sekunden · {review.job.done} Vorgänge geprüft.</p>:null}
   {review?.job?.error?<p role="alert">{review.job.error}</p>:null}
   <div className={styles.leadActions}>
-   {review?.job?.status==='ready'?<button type="button" disabled={busy||reviewSaving} onClick={()=>void reviewAction('apply')}>Neue Tagesliste übernehmen</button>
+   {review?.job?.status==='ready'&&review.job.autoApplyAt?<p role="status">Morgenliste fertig · automatische Übernahme ab 08:00 Uhr.</p>
+    :review?.job?.status==='ready'?<button type="button" disabled={busy||reviewSaving} onClick={()=>void reviewAction('apply')}>Neue Tagesliste übernehmen</button>
     :review?.job?.status==='failed'?<button type="button" disabled={reviewSaving} onClick={()=>void reviewAction('retry')}>Prüfung fortsetzen</button>
     :<button type="button" disabled={reviewSaving||review?.job?.status==='checking'} onClick={()=>void reviewAction('start')}>{review?.job?.status==='checking'?'Prüfung läuft …':'Tagesliste neu prüfen'}</button>}
   </div>
-  {busy&&review?.job?.status==='ready'?<p>Übernahme nach dem Telefonat möglich.</p>:null}
+  {busy&&review?.job?.status==='ready'&&!review.job.autoApplyAt?<p>Übernahme nach dem Telefonat möglich.</p>:null}
  </section>:null}
  <dialog ref={ignoreDialog} className={styles.leadConfirm} aria-label="Vorgang ignorieren" onCancel={e=>{if(savingId)e.preventDefault();else setPendingIgnore(null);}}>
   <h3>Vorgang ignorieren?</h3><p>{pendingIgnore?.company||pendingIgnore?.displayName||"Dieser Vorgang"} wird aus der aktiven Liste ausgeblendet. Du kannst den Vorgang unter „Ignorierte“ wieder aufnehmen. Der Kunde bleibt gespeichert.</p>

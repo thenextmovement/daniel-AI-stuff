@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {supabaseRequest,supabaseRpc} from '@/lib/quotes/supabase-rest';
 import {dailyListDay,updateDailyList} from './voice-daily-list';
-import {startReview,applyReview,type ReviewState} from './voice-daily-review-state';
+import {startReview,applyReview,scheduleMorningReview,morningReviewDue,applyMorningReview,type ReviewState} from './voice-daily-review-state';
 import {listVoiceHotLeads} from './voice-hot-leads';
 import {assess} from './voice-lead-assessment';
 const empty:ReviewState={active:null,version:0,job:null};
@@ -24,7 +24,7 @@ export async function rankedDailyLeads(reviewAll=false){
 }
 export function publicReview(state:ReviewState){
  const job=state.job;
- return {active:state.active,version:state.version,job:job?{id:job.id,status:job.status,startedAt:job.startedAt,finishedAt:job.finishedAt,done:job.done.length,total:job.targets?.length??0,error:job.error}:null};
+ return {active:state.active,version:state.version,job:job?{id:job.id,status:job.status,autoApplyAt:job.autoApplyAt??null,startedAt:job.startedAt,finishedAt:job.finishedAt,done:job.done.length,total:job.targets?.length??0,error:job.error}:null};
 }
 export async function syncDailyReview(results:{id:string;callbackKind?:string}[],fill=false){
  return mutate(state=>{
@@ -43,7 +43,10 @@ export async function dailyReviewAction(action:string,jobId?:string){
  if(action==='apply'||action==='fill'||action==='sync'){
   const data=await rankedDailyLeads();
   return mutate(state=>{
-   if(action==='apply')return applyReview(state,jobId||'',data.results);
+   if(action==='apply'){
+    if(state.job?.autoApplyAt&&Date.now()<Date.parse(state.job.autoApplyAt))throw Error('morning_review_waiting_for_0800');
+    return applyReview(state,jobId||'',data.results);
+   }
    // Ordinary refresh never resets a day or adds unseen IDs. Only explicit fill does.
    const previous=state.active;
    const now=previous?new Date(previous.day+'T12:00:00+01:00'):new Date();
@@ -63,10 +66,13 @@ export async function tickDailyReview(){
   acquired=await supabaseRpc<boolean>('lease_voice_daily_review',{p_lease:lease});
   if(!acquired)return;
   let state=(await readDailyReview()).state||empty;
-  const day=dailyListDay();
-  // One scheduled run each Berlin business day. Never applies the result itself.
-  if(state.lastDay!==day&&state.job?.status!=='checking'){
-   state=await mutate(s=>s.lastDay===day?s:startReview(s,day,randomUUID(),new Date().toISOString()));
+  // Prepare from 07:30; publish the complete morning result from 08:00 only.
+  state=await mutate(s=>scheduleMorningReview(s,new Date(),randomUUID()),lease);
+  if(morningReviewDue(state)){
+   const readyId=state.job!.id;
+   const data=await rankedDailyLeads();
+   await mutate(s=>s.job?.id===readyId?applyMorningReview(s,data.results):s,lease);
+   return;
   }
   if(state.job?.status!=='checking')return;
   jobId=state.job.id;

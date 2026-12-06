@@ -76,10 +76,26 @@ try{
  await page.getByText('Toggle call',{exact:true}).click();
  await page.getByText('20 von 20 Leads für heute',{exact:true}).waitFor();
  assert.match(await cards.first().innerText(),/Lead 44\b/);
+
+ // A completed morning job waits without an apply button. Server release also
+ // keeps an already active call frozen until the call ends.
+ const beforeMorning=await cards.allTextContents();
+ job={...job,id:'morning',status:'ready',autoApplyAt:'2026-12-07T07:00:00Z'};
+ await page.getByText('Toggle call',{exact:true}).click();
+ await page.clock.fastForward(6000);
+ await page.getByText('Morgenliste fertig · automatische Übernahme ab 08:00 Uhr.',{exact:true}).waitFor();
+ assert.equal(await apply.count(),0);
+ assert.deepEqual(await cards.allTextContents(),beforeMorning);
+ rows=all;active={day:'2026-12-07',ids:all.slice(0,20).map(r=>r.id),seen:all.slice(0,20).map(r=>r.id),callbacks:[]};version++;job={...job,status:'applied'};
+ await page.clock.fastForward(6000);
+ assert.deepEqual(await cards.allTextContents(),beforeMorning);
+ await page.getByText('Toggle call',{exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('article')?.textContent.includes('Lead 0'));
+ assert.match(await cards.first().innerText(),/Lead 0\b/);
  await second.close();
  rows=[];await page.getByText('Refresh fixture',{exact:true}).click();await page.getByText('0 von 20 Leads für heute',{exact:true}).waitFor();assert.equal(await cards.count(),0);await fill.waitFor();
  rows=all;await page.getByText('Refresh fixture',{exact:true}).click();await page.clock.fastForward(1000);assert.equal(await cards.count(),0);
  await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  assert.deepEqual(errors,[]);
- console.log('PASS actual UI: button hidden at20/shown at19;15+5;callbacks;order;all view;reload;call freeze;shared progress;reload at95;explicit apply;second user apply during call;empty list;mobile width');
+ console.log('PASS actual UI: button hidden at20/shown at19;15+5;callbacks;order;all view;reload;call freeze;shared progress;reload at95;explicit apply;second user apply during call;morning pending;automatic release frozen during call;empty list;mobile width');
 }finally{await browser.close();await new Promise(r=>server.close(r));await rm(dir,{recursive:true,force:true});}
