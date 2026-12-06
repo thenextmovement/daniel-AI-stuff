@@ -9955,6 +9955,15 @@
       "coverage": "Customer contact edits use the authenticated Telefonzentrale UI; no additional MCP operation is exposed."
     },
     {
+      "source": "src/app/api/ops/voice-copilot/daily-review/route.ts",
+      "sha256": "6bf9776c4bae50caa733ba9cacbd07160037f5eb34e1085262c9e687de3a2cb9",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "coverage": "Shared daily review and queue application require the authenticated Telefonzentrale UI. Background progress is persisted centrally; no additional MCP operation is exposed."
+    },
+    {
       "source": "src/app/api/ops/voice-copilot/decline/route.ts",
       "sha256": "4cd4569669fe1acb47eec15d152ec1c8acfb25ee2c0942ec075feb6bba4b6a66",
       "methods": [
@@ -9965,7 +9974,7 @@
     },
     {
       "source": "src/app/api/ops/voice-copilot/hot-leads/route.ts",
-      "sha256": "d52218fb5c3d2b83d8ab0e54134e946e5b7422c066cd29b7a9d30fa39a3b1f0e",
+      "sha256": "bc1108970d4b8e7e3c49f292571822aa0ecf4f58e3f91c17542fef0e3c45221e",
       "methods": [
         "GET",
         "PATCH"
