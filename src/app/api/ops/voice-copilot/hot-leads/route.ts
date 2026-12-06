@@ -12,7 +12,7 @@ export async function GET(request:NextRequest){
   const q=request.nextUrl.searchParams;
   if(q.has("undoActionId"))return NextResponse.json({ok:true,preview:await undoVoiceHotLead({actionId:q.get("undoActionId")})},{headers:{"cache-control":"no-store"}});
   const dailyWorkset=q.get('workset')==='1'&&!q.has('customerIds')&&(q.get('filter')||'today')==='today'&&(q.get('status')||'all')==='all'&&(q.get('sort')||'priority')==='priority'&&(q.get('score')||'all')==='all'&&(q.get('age')||'all')==='all'&&!q.get('staffId')&&Number(q.get('offset')||0)===0;
-  const data=q.has("customerIds")?await voiceDirectoryAmounts(q.get("customerIds")!.split(",").filter(Boolean)):await listVoiceHotLeads(q.get("filter")||"today",q.get("sort")||"priority",Number(q.get("offset")||0),new Date(),q.get("status")||"all",q.get("score")||"all",q.get("age")||"all",q.get("staffId")||"",q.get("workset")==="1");
+  const data=q.has("customerIds")?await voiceDirectoryAmounts(q.get("customerIds")!.split(",").filter(Boolean)):await listVoiceHotLeads(q.get("filter")||"today",q.get("sort")||"priority",Number(q.get("offset")||0),new Date(),q.get("status")||"all",q.get("score")||"all",q.get("age")||"all",q.get("staffId")||"",dailyWorkset,false,dailyWorkset);
   const {assessmentTargets,...publicData}=data as typeof data & {assessmentTargets?:Parameters<typeof refreshLeadAssessments>[0]};
   if(assessmentTargets?.length&&!dailyWorkset)after(()=>refreshLeadAssessments(assessmentTargets));
   const review=dailyWorkset&&'results' in publicData?publicReview(await syncDailyReview(publicData.results)):undefined;
