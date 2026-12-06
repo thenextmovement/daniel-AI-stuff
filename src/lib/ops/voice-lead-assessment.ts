@@ -40,22 +40,22 @@ export function validateAssessment(value:unknown,sources:Source[],at:string):Com
  if(!evidence.length&&!['unknown','neutral'].includes(String(v.intent)))throw Error('missing_communication_evidence');
  return {status:'ready',intent:v.intent as CommunicationAssessment['intent'],summary:v.summary.trim(),confidence:v.confidence,horizon:v.horizon as 1|3|5|null,evidence,assessedAt:at,limited:true};
 }
-export async function readLeadAssessments(ids:string[]){
+export async function readLeadAssessments(ids:string[],strict=false){
  const result=new Map<string,CommunicationAssessment>();
  for(let i=0;i<ids.length;i+=100){
   try{
    const rows=await supabaseRequest<Array<{request_id:string;status:string;assessment:CommunicationAssessment|null;assessed_at:string|null}>>('voice_lead_assessments',{signal:AbortSignal.timeout(6000)},{select:'request_id,status,assessment,assessed_at',request_id:'in.('+ids.slice(i,i+100).join(',')+')',limit:100});
    for(const r of rows){if(r.status==='ready'&&r.assessment)result.set(r.request_id,{...r.assessment,assessedAt:r.assessed_at});else if(r.status==='failed')result.set(r.request_id,{status:'unavailable',intent:'unknown',summary:'Die Kommunikationsbewertung konnte nicht geladen werden. Bis zur erneuten Prüfung zählt sie nicht für die Reihenfolge.',confidence:0,horizon:null,evidence:[],assessedAt:r.assessed_at,limited:true});}
-  }catch{ /* Missing cache is shown as pending, never as negative purchase intent. */ }
+  }catch(e){if(strict)throw e; /* Missing cache is shown as pending, never as negative purchase intent. */ }
  }
  return result;
 }
 const running=new Set<string>();
-async function assess(target:AssessmentTarget){
- if(running.has(target.id))return;running.add(target.id);
+export async function assess(target:AssessmentTarget,strict=false){
+ if(running.has(target.id))return false;running.add(target.id);
  const lease=randomUUID();
  try{
-  if(!await supabaseRequest<boolean>('rpc/claim_voice_lead_assessment',{method:'POST',signal:AbortSignal.timeout(15000),body:JSON.stringify({p_request:target.id,p_customer:target.customerId,p_lease:lease})}))return;
+  if(!await supabaseRequest<boolean>(strict?'rpc/claim_voice_lead_review':'rpc/claim_voice_lead_assessment',{method:'POST',signal:AbortSignal.timeout(15000),body:JSON.stringify({p_request:target.id,p_customer:target.customerId,p_lease:lease})}))return false;
   const brief=await supabaseRequest<Brief>('rpc/voice_customer_brief_input',{method:'POST',signal:AbortSignal.timeout(20000),body:JSON.stringify({p_customer:target.customerId})});
   const sources=assessmentSources(target,brief).filter(s=>Date.parse(s.at)<=Date.now());
   const hash=createHash('sha256').update('lead-intent-v1'+JSON.stringify({target,sources})).digest('hex');
@@ -87,14 +87,18 @@ async function assess(target:AssessmentTarget){
    }
    }
   }
-  await supabaseRequest('voice_lead_assessments',{method:'PATCH',signal:AbortSignal.timeout(10000),body:JSON.stringify({status:'ready',source_hash:hash,assessment,model,assessed_at:at,updated_at:at,lease_until:new Date(Date.now()+10*60000).toISOString()})},{request_id:'eq.'+target.id,lease_id:'eq.'+lease});
+  const saved=await supabaseRequest<unknown[]>('voice_lead_assessments',{method:'PATCH',headers:{Prefer:'return=representation'},signal:AbortSignal.timeout(10000),body:JSON.stringify({status:'ready',source_hash:hash,assessment,model,assessed_at:at,updated_at:at,lease_until:new Date(Date.now()+10*60000).toISOString()})},{request_id:'eq.'+target.id,lease_id:'eq.'+lease});
+  if(strict&&(!Array.isArray(saved)||saved.length!==1))throw Error('lead_intent_save_unconfirmed');
+  return true;
  }catch(error){
   const code=error instanceof Error&&/^(lead_intent_[a-z_0-9]+|invalid_communication_assessment|ungrounded_communication_assessment(?:_(?:shape|source|outbound|length|quote))?|missing_communication_evidence|assessment_customer_mismatch)$/.test(error.message)?error.message:error instanceof Error&&error.name==='TimeoutError'?'lead_intent_timeout':'lead_intent_unavailable';
   console.error('ops_voice_internal_alert',code,'Kommunikationsbewertung fehlgeschlagen; technische Verbindung und Quellen prüfen.');
   await supabaseRequest('voice_lead_assessments',{method:'PATCH',signal:AbortSignal.timeout(10000),body:JSON.stringify({status:'failed',assessment:{status:'unavailable',errorCode:code},lease_until:new Date(Date.now()+10*60000).toISOString(),updated_at:new Date().toISOString()})},{request_id:'eq.'+target.id,lease_id:'eq.'+lease}).catch(()=>{});
+  if(strict)throw Error(code);
+  return false;
  }finally{running.delete(target.id);}
 }
 export async function refreshLeadAssessments(targets:AssessmentTarget[]){
  // Runs after the response. Persisted leases deduplicate processes and refreshes.
- for(let i=0;i<targets.length;i+=3)await Promise.all(targets.slice(i,i+3).map(assess));
+ for(let i=0;i<targets.length;i+=3)await Promise.all(targets.slice(i,i+3).map(target=>assess(target)));
 }

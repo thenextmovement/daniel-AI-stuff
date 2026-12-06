@@ -1,4 +1,5 @@
 "use client";
+import {visibleDailyLeads,type DailyList} from "@/lib/ops/voice-daily-list";
 import {COMMISSION_STAFF,canViewFabienneCommission} from "@/lib/ops/voice-commission";
 import {useEffect,useRef,useState} from "react";
 import {ChevronDown,SlidersHorizontal,ArrowDownWideNarrow,Info} from "lucide-react";
@@ -123,28 +124,80 @@ export function HotLeads({staffId,onSelect,busy,revision,mode="leads",onChanged,
  useEffect(()=>{if(!canViewFabienne&&selectedStatus==="fabienne_called_today")setStatus("called_today");},[canViewFabienne,selectedStatus]);
  useEffect(()=>{setOffset(0);},[staffId]);
  const title=mode==="inquiries"?"Anfragen":"Leads & Reminder";
+ const dailyScope=mode==='leads'&&!calledToday&&!ignored&&!todayOffers&&status==='all'&&age==='all'&&sort==='priority';
+ const [showAll,setShowAll]=useState(false),[daily,setDaily]=useState<DailyList|null>(null);
+ type Review={active:DailyList|null;version:number;job:null|{id:string;status:string;done:number;total:number;startedAt:string;finishedAt:string|null;error:string|null}};
+ const [review,setReview]=useState<Review|null>(null),[reviewSaving,setReviewSaving]=useState(false);
+ const appliedVersion=useRef(-1);
+ async function reviewAction(action:string){
+  if(reviewSaving||((action==='apply'||action==='fill')&&busyRef.current))return;
+  setReviewSaving(true);setError('');
+  try{
+   const response=await fetch('/api/ops/voice-copilot/daily-review',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,jobId:review?.job?.id})});
+   const next=await readPhoneCentralResponse<Review>(response,'Prüfung konnte nicht aktualisiert werden.');
+   setReview(next);
+   if(action==='apply'||action==='fill')setRefresh(n=>n+1);
+  }catch(e){setError(e instanceof Error?e.message:'Prüfung nicht verfügbar.');}
+  finally{setReviewSaving(false);}
+ }
+ useEffect(()=>{
+  if(!dailyScope)return;
+  const controller=new AbortController();let pending=false;
+  async function poll(){
+   if(pending)return;pending=true;
+   try{
+    const response=await fetch('/api/ops/voice-copilot/daily-review',{cache:'no-store',signal:controller.signal});
+    const next=await readPhoneCentralResponse<Review>(response,'Prüfstatus konnte nicht geladen werden.');
+    if(controller.signal.aborted)return;
+    setReview(next);
+    if(appliedVersion.current>=0&&next.version!==appliedVersion.current){
+     if(busyRef.current)deferred.current=true;
+     else loadRef.current?.();
+    }
+   }catch{if(!controller.signal.aborted)setError('Prüfstatus momentan nicht erreichbar. Die Prüfung läuft serverseitig weiter.');}
+   finally{pending=false;}
+  }
+  void poll();const timer=setInterval(()=>void poll(),5000);
+  return()=>{clearInterval(timer);controller.abort();};
+ },[dailyScope]);
+ const busyRef=useRef(busy),deferred=useRef(false);
+ const loadRef=useRef<(()=>void)|null>(null);
+ busyRef.current=busy;
+ useEffect(()=>{if(!busy&&deferred.current){deferred.current=false;loadRef.current?.();}},[busy]);
+ const shown=dailyScope&&!showAll?(daily&&data?visibleDailyLeads(daily,data.results):[]):data?.results||[];
+
  useEffect(()=>{
   const controller=new AbortController();
-  let inFlight=false,lastLoadedDay=berlinDate(new Date());
+  let inFlight=false;
   async function load(background=false){
    if(inFlight||controller.signal.aborted)return;
+   if(busyRef.current){deferred.current=true;return;}
    if(calledToday&&!callStaffId){setData(null);setLoading(false);setError("Bitte einen Mitarbeiter auswählen.");return;}
    inFlight=true;
-   if(!background){setLoading(true);setData(null);setError("");}
+   if(!background){setLoading(true);setError("");}
    try{
-    const response=await fetch("/api/ops/voice-copilot/hot-leads?"+new URLSearchParams({filter:calledToday?"called_today":mode==="inquiries"?(overdue?"inquiries_overdue":"inquiries"):(ignored?"ignored":calledToday?"called_today":todayOffers?status:"today"),status:calledToday?"all":mode==="inquiries"?"inquiry":(ignored||todayOffers||calledToday?"all":status),sort:mode==="inquiries"?"newest":sort,age:mode==="inquiries"?"all":age,offset:String(offset),...(calledToday?{staffId:callStaffId!}:{})}),{cache:"no-store",signal:controller.signal});
-    const result=await readPhoneCentralResponse<NonNullable<typeof data>>(response,"Liste konnte nicht aktualisiert werden. Bitte erneut versuchen.");
-    if(!controller.signal.aborted){setData(result);setError("");lastLoadedDay=berlinDate(new Date());onLoaded?.(Date.now());}
-   }catch(e){if(!controller.signal.aborted){if(!background)setData(null);setError(e instanceof Error?e.message:"Liste konnte nicht aktualisiert werden.");}}
+    const response=await fetch("/api/ops/voice-copilot/hot-leads?"+new URLSearchParams({filter:calledToday?"called_today":mode==="inquiries"?(overdue?"inquiries_overdue":"inquiries"):(ignored?"ignored":calledToday?"called_today":todayOffers?status:"today"),status:calledToday?"all":mode==="inquiries"?"inquiry":(ignored||todayOffers||calledToday?"all":status),sort:mode==="inquiries"?"newest":sort,age:mode==="inquiries"?"all":age,offset:String(offset),...(dailyScope?{workset:"1"}:{}),...(calledToday?{staffId:callStaffId!}:{})}),{cache:"no-store",signal:controller.signal});
+    const result=await readPhoneCentralResponse<NonNullable<typeof data>&{review?:Review}>(response,"Liste konnte nicht aktualisiert werden. Bitte erneut versuchen.");
+    if(!controller.signal.aborted){
+     if(busyRef.current){deferred.current=true;return;}
+     setError('');
+     if(dailyScope){
+      if(!result.review?.active)throw Error('Zentrale Tagesliste konnte nicht geladen werden.');
+      setDaily(result.review.active);setReview(result.review);appliedVersion.current=result.review.version;
+     }
+     setData(result);onLoaded?.(Date.now());
+    }
+   }catch(e){if(!controller.signal.aborted){setError(e instanceof Error?e.message:"Liste konnte nicht aktualisiert werden.");}}
    finally{inFlight=false;if(!background&&!controller.signal.aborted)setLoading(false);}
   }
+  loadRef.current=()=>void load();
   void load();
   // Refresh only this list: never reset the selected customer, notes or phone state.
   const timer=setInterval(()=>{
-   if(mode==="inquiries"||berlinDate(new Date())!==lastLoadedDay)void load(true);
-  },mode==="inquiries"?600_000:60_000);
+   if(mode==="inquiries")void load(true);
+  },mode==="inquiries"?600_000:15_000);
   return ()=>{clearInterval(timer);controller.abort();};
- },[status,sort,age,offset,refresh,revision,mode,overdue,todayOffers,ignored,calledToday,callStaffId,onLoaded]);
+ },[status,sort,age,offset,refresh,revision,mode,overdue,todayOffers,ignored,calledToday,callStaffId,onLoaded,dailyScope]);
  const statusOptions=mode==="inquiries"?{all:"Offene Anfragen",called_today:"Heute angerufen",...(canViewFabienne?{fabienne_called_today:"Heute von Fabienne angerufen"}:{})}:{all:"Alle",inquiry:"Anfrage",offer:"Angebot",reminder:"Reminder",offers_today:"Heute verschickte Angebote",offers_3days:"Versendet: letzte 3 Tage",offers_7days:"Versendet: letzte 7 Tage",called_today:"Heute angerufen",...(canViewFabienne?{fabienne_called_today:"Heute von Fabienne angerufen"}:{}),ignored:"Ignorierte"};
  const sortOptions={priority:"Empfohlene Reihenfolge",overdue:"Fälligkeit",amount:"Betrag",sent:"Angebotsversand"};
  async function complete(lead:VoiceHotLead,status:'ignored'|'active'){
@@ -156,24 +209,24 @@ export function HotLeads({staffId,onSelect,busy,revision,mode="leads",onChanged,
   <div ref={filterToolbar} className={styles.leadToolbar}>
    <details name={`voice-${mode}-filter`} className={styles.leadMenu} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}>
     <summary title={statusOptions[status as keyof typeof statusOptions]}><SlidersHorizontal size={14}/><span>{statusOptions[status as keyof typeof statusOptions]}</span><ChevronDown size={12}/></summary>
-    <div className={styles.leadMenuOptions} aria-label="Status filtern">{Object.entries(statusOptions).map(([value,label])=><button type="button" key={value} aria-pressed={status===value} onClick={e=>{setStatus(value);setIgnored(value==='ignored');if(value.startsWith('offers_')){setSort('sent');setAge('all');}if(value==='ignored'||value==='called_today'||value==='fabienne_called_today')setAge('all');if(value==='all'){setSort('priority');setAge('all');}setOffset(0);e.currentTarget.closest('details')?.removeAttribute('open');}}>{label}</button>)}</div>
+    <div className={styles.leadMenuOptions} aria-label="Status filtern">{Object.entries(statusOptions).map(([value,label])=><button type="button" key={value} disabled={busy} aria-pressed={status===value} onClick={e=>{setStatus(value);setIgnored(value==='ignored');if(value.startsWith('offers_')){setSort('sent');setAge('all');}if(value==='ignored'||value==='called_today'||value==='fabienne_called_today')setAge('all');if(value==='all'){setSort('priority');setAge('all');}setOffset(0);e.currentTarget.closest('details')?.removeAttribute('open');}}>{label}</button>)}</div>
    </details>
    {mode==="inquiries"&&onOverdueChange&&<label className={styles.overdueToggle} title="Heute und die drei vorherigen Kalendertage · noch unbearbeitete Anfragen"><input type="checkbox" aria-label="Überfällige Anfragen anzeigen" checked={overdue} onChange={e=>onOverdueChange(e.target.checked)}/><span>+ 3 Tage</span></label>}
    {calledToday?<span className={styles.leadPlanningHint}>Neueste Anrufe zuerst</span>:mode==='leads'?<>
    <details name={`voice-${mode}-filter`} className={styles.leadMenu} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}>
     <summary title={sortOptions[sort as keyof typeof sortOptions]}><ArrowDownWideNarrow size={14}/><span>{sortOptions[sort as keyof typeof sortOptions]}</span><ChevronDown size={12}/></summary>
-    <div className={styles.leadMenuOptions} aria-label="Sortieren">{Object.entries(sortOptions).map(([value,label])=><button type="button" key={value} aria-pressed={sort===value} onClick={e=>{setSort(value);setOffset(0);e.currentTarget.closest('details')?.removeAttribute('open');}}>{label}{value==='overdue'?' · älteste zuerst':value==='sent'?' · neueste zuerst':value==='priority'?'':' · absteigend'}</button>)}</div>
+    <div className={styles.leadMenuOptions} aria-label="Sortieren">{Object.entries(sortOptions).map(([value,label])=><button type="button" key={value} disabled={busy} aria-pressed={sort===value} onClick={e=>{setSort(value);setOffset(0);e.currentTarget.closest('details')?.removeAttribute('open');}}>{label}{value==='overdue'?' · älteste zuerst':value==='sent'?' · neueste zuerst':value==='priority'?'':' · absteigend'}</button>)}</div>
    </details>
    <details name={`voice-${mode}-filter`} className={styles.leadMenu} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}>
     <summary title="Alter ab bestätigtem Angebotsversand"><span>{age==='all'?'Angebotsalter':`≤ ${age} ${age==='1'?'Tag':'Tage'}`}</span><ChevronDown size={12}/></summary>
-    <div className={styles.leadMenuOptions} aria-label="Angebotsalter filtern">{['all','1','3','5','7','14','30','60','90'].map(value=><button type="button" key={value} aria-pressed={age===value} onClick={e=>{setAge(value);setOffset(0);e.currentTarget.closest('details')?.removeAttribute('open');}}>{value==='all'?'Alle':`Bis ${value} ${value==='1'?'Tag':'Tage'}`}</button>)}</div>
+    <div className={styles.leadMenuOptions} aria-label="Angebotsalter filtern">{['all','1','3','5','7','14','30','60','90'].map(value=><button type="button" key={value} disabled={busy} aria-pressed={age===value} onClick={e=>{setAge(value);setOffset(0);e.currentTarget.closest('details')?.removeAttribute('open');}}>{value==='all'?'Alle':`Bis ${value} ${value==='1'?'Tag':'Tage'}`}</button>)}</div>
    </details>
    </>:null}
   </div>
   {error?<p role="alert" className={styles.searchError}>{error}</p>:null}
-  <div className={styles.leadCount}><span role="status">{data?data.total+(calledToday?" heute angerufene Vorgänge":mode==="inquiries"?" offene Anfragen":ignored?" ignorierte Einträge":todayOffers?" anzurufende Angebote":" fällige Einträge"):""}</span></div>
-  {!loading&&data&&!data.results.length?<p>{calledToday?"Heute noch keine Anrufe für diesen Mitarbeiter erfasst.":"Keine offenen Einträge für diese Filter."}</p>:null}
-  <div className={styles.leadResults}>{data?.results.map(lead=><article key={lead.id} className={styles.leadCard}>
+  <div className={styles.leadCount}><span role="status">{data?(dailyScope&&!showAll&&daily?`${daily.ids.length} von 20 Leads für heute${daily.callbacks.length?` + ${daily.callbacks.length} vereinbarte Rückrufe`:""}`:data.total+(calledToday?" heute angerufene Vorgänge":mode==="inquiries"?" offene Anfragen":ignored?" ignorierte Einträge":todayOffers?" anzurufende Angebote":" fällige Einträge")):""}</span></div>
+  {!loading&&data&&!shown.length?<p>{calledToday?"Heute noch keine Anrufe für diesen Mitarbeiter erfasst.":dailyScope&&!showAll?"Deine Tagesliste ist leer. Neue Leads kommen erst mit „Auf 20 auffüllen“ oder mit einer bewusst übernommenen neuen Tagesliste hinzu.":"Keine offenen Einträge für diese Filter."}</p>:null}
+  <div className={styles.leadResults}>{shown.map(lead=><article key={lead.id} className={styles.leadCard}>
    <LeadStages lead={lead}/>
    <div className={styles.result}>{mode==="leads"?<span className={styles.leadVisual}><LeadPreview lead={lead}/><LeadScore lead={lead}/></span>:<LeadPreview lead={lead}/>}<div className={styles.resultContent}><button type="button" className={styles.leadContact} disabled={busy} onClick={()=>onSelect(lead)}><span className={styles.leadHeading}><strong>{lead.displayName||lead.company||"Kontakt"}</strong>{lead.segment?<small className={styles.leadBadge}>{lead.segment}</small>:null}</span>{lead.company&&lead.company!==lead.displayName?<span>{lead.company}</span>:null}<span>{lead.requestTitle}</span><span>{lead.phone||"Rufnummer fehlt"}</span><span>{lead.email}</span></button><div className={styles.leadAmountInfo}>{leadAmount(lead)?<strong>{lead.offerNumber?"Angebot "+lead.offerNumber+": ":"Anfrage: "}{leadAmount(lead)}</strong>:<span>Einordnung</span>}<LeadInfo lead={lead}/></div>{mode==="inquiries"?<><span>Anfrage eingegangen{lead.requestCreatedAt?<> am <time dateTime={lead.requestCreatedAt}>{new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin"}).format(new Date(lead.requestCreatedAt))}</time></>:null}</span>{lead.reasons.filter(reason=>reason!=="Anfrage eingegangen").length?<span>{lead.reasons.filter(reason=>reason!=="Anfrage eingegangen").join(" · ")}</span>:null}</>:<>{lead.latestSentAt||lead.firstSentAt?<span>Angebot gesendet am (<time dateTime={lead.latestSentAt||lead.firstSentAt!}>{new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin",day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(lead.latestSentAt||lead.firstSentAt!))} Uhr</time>)</span>:lead.requestCreatedAt?<span>Anfrage vom <time dateTime={lead.requestCreatedAt}>{new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin"}).format(new Date(lead.requestCreatedAt))}</time></span>:null}{lead.reasons.filter(reason=>reason!=="Erstes Angebot gesendet").length?<span>{lead.reasons.filter(reason=>reason!=="Erstes Angebot gesendet").join(" · ")}</span>:null}</>}</div></div>
    {calledToday&&lead.calledAt?<p className={styles.leadPlanningHint}>Angerufen um <time dateTime={lead.calledAt}>{new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin",hour:"2-digit",minute:"2-digit"}).format(new Date(lead.calledAt))}</time></p>:null}
@@ -181,10 +234,31 @@ export function HotLeads({staffId,onSelect,busy,revision,mode="leads",onChanged,
    {calledToday?null:ignored?<div className={styles.leadActions}><button type="button" disabled={busy||savingId!==null} onClick={()=>void complete(lead,'active')}>Wieder aufnehmen</button></div>:<div className={styles.leadActions}><button type="button" disabled={busy||savingId!==null} onClick={()=>{setPendingIgnore(lead);setError('');ignoreDialog.current?.showModal();}}>Ignorieren</button></div>}
    {lead.offerViews!=null||lead.intelligence?.industry||lead.intelligence?.previousOrders||lead.intelligence?.previousRequests||lead.buyer?.label||lead.buyer?.highPotential?<div className={styles.leadLabels} aria-label="Kundeneinordnung">{lead.offerViews!=null?<span className={styles.leadLabel}>{lead.offerViews}× Angebot geöffnet</span>:null}{lead.intelligence?.industry?<span className={styles.leadLabel} title={lead.intelligence.researchStatus==="Manuell bestätigt"?"Manuell bestätigte Branche":"KI-Einordnung aus Domain-Recherche; Belege im Info-Icon"}>{lead.intelligence.industry}</span>:lead.buyer?.label?<span className={styles.leadLabel} title={lead.buyer.confirmed?"Bestätigte Kundeneinordnung":"Branchenhinweis aus dem Firmennamen; nicht bestätigt"}>{lead.buyer.label}</span>:null}{(lead.intelligence?.previousOrders||0)>0?<span className={styles.leadLabel} title="Für diesen Kunden ist mindestens eine frühere Bestellung vor dieser Anfrage belegt.">Bestehender Kunde</span>:(lead.intelligence?.previousRequests||0)>0?<span className={styles.leadLabel} title="Dieser Kunde hat vor diesem Vorgang bereits bei uns angefragt. Ein früherer Kauf ist damit nicht belegt.">Schon angefragt</span>:null}{lead.buyer?.highPotential?<span className={styles.leadLabel}>Folgegeschäft-Potenzial</span>:null}</div>:null}
   </article>)}</div>
-  {data&&data.total>30?<div className={styles.leadActions}><button type="button" disabled={loading||offset===0} onClick={()=>setOffset(Math.max(0,offset-30))}>Zurück</button><button type="button" disabled={loading||data.nextOffset===null} onClick={()=>setOffset(data.nextOffset!)}>Weitere Leads</button></div>:null}
+  {!dailyScope&&data&&data.total>30?<div className={styles.leadActions}><button type="button" disabled={busy||loading||offset===0} onClick={()=>setOffset(Math.max(0,offset-30))}>Zurück</button><button type="button" disabled={busy||loading||data.nextOffset===null} onClick={()=>setOffset(data.nextOffset!)}>Weitere Leads</button></div>:null}
   {calledToday?<p className={styles.leadPlanningHint}>{fabienneCalledToday?"Anrufe von Fabienne":"Anrufe des ausgewählten Mitarbeiters"} · neueste zuerst. Manuell bestätigte Handy-Anrufe sind enthalten.</p>:null}
   {mode==='leads'&&!calledToday&&!ignored&&!todayOffers&&sort==='priority'?<p className={styles.leadPlanningHint}>Vereinbarte Rückrufe zuerst, danach Verkaufschance für die nächsten 1, 3 und 5 Tage mit Kundenkommunikation und Angebotsaktivität. „Nicht erreicht“ verändert die Bewertung nicht.</p>:null}
   {todayOffers?<p className={styles.leadPlanningHint}>Nach letztem bestätigten Versand · Zeitraum einschließlich heute. Bereits erledigte, ignorierte und später vorgemerkte Anrufe sind ausgeblendet.</p>:null}
+ {dailyScope&&data&&daily?<div className={styles.leadActions}>
+  {!showAll&&daily.ids.length<20?<button type="button" disabled={busy||loading} onClick={()=>void reviewAction('fill')}>Auf 20 auffüllen</button>:null}
+  <button type="button" disabled={busy||loading} onClick={()=>setShowAll(value=>!value)}>{showAll?'Zur Tagesliste':`Alle anzeigen (${data.total})`}</button>
+ </div>:null}
+ {dailyScope?<section className={styles.dailyReview} aria-label="Gemeinsame Tageslistenprüfung">
+  <strong>Tagesliste für alle</strong>
+  <p>Prüfung im Hintergrund · morgens ab 08:00 Uhr oder manuell. Deine Liste bleibt bis zur Übernahme bestehen.</p>
+  {review?.job?.status==='checking'?<>
+   <p role="status">{review.job.total?review.job.done+' von '+review.job.total+' Vorgängen geprüft':'Aktuelle Vorgänge werden geladen …'}</p>
+   <progress aria-label="Prüffortschritt" value={review.job.done} max={review.job.total||1}/>
+   <p>Du kannst normal weiterarbeiten. Auch nach Neuladen bleibt der Fortschritt erhalten.</p>
+  </>:null}
+  {review?.job?.finishedAt?<p>Prüfung abgeschlossen in {Math.max(1,Math.round((Date.parse(review.job.finishedAt)-Date.parse(review.job.startedAt))/1000))} Sekunden · {review.job.done} Vorgänge geprüft.</p>:null}
+  {review?.job?.error?<p role="alert">{review.job.error}</p>:null}
+  <div className={styles.leadActions}>
+   {review?.job?.status==='ready'?<button type="button" disabled={busy||reviewSaving} onClick={()=>void reviewAction('apply')}>Neue Tagesliste übernehmen</button>
+    :review?.job?.status==='failed'?<button type="button" disabled={reviewSaving} onClick={()=>void reviewAction('retry')}>Prüfung fortsetzen</button>
+    :<button type="button" disabled={reviewSaving||review?.job?.status==='checking'} onClick={()=>void reviewAction('start')}>{review?.job?.status==='checking'?'Prüfung läuft …':'Tagesliste neu prüfen'}</button>}
+  </div>
+  {busy&&review?.job?.status==='ready'?<p>Übernahme nach dem Telefonat möglich.</p>:null}
+ </section>:null}
  <dialog ref={ignoreDialog} className={styles.leadConfirm} aria-label="Vorgang ignorieren" onCancel={e=>{if(savingId)e.preventDefault();else setPendingIgnore(null);}}>
   <h3>Vorgang ignorieren?</h3><p>{pendingIgnore?.company||pendingIgnore?.displayName||"Dieser Vorgang"} wird aus der aktiven Liste ausgeblendet. Du kannst den Vorgang unter „Ignorierte“ wieder aufnehmen. Der Kunde bleibt gespeichert.</p>
   {error?<p role="alert">{error}</p>:null}

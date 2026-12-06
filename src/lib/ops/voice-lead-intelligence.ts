@@ -44,7 +44,7 @@ export function summarizeLeadIntelligence(lead:Pick<VoiceHotLead,'id'|'customerI
  return {industry:usable?industryLabel(research.firmographic_json?.industry):null,researchStatus:usable?'KI-Recherche mit Website-Beleg':research?'Einordnung noch zu prüfen':'Noch keine Recherche verfügbar',reason:research?.reasoning_short?.slice(0,500)||null,sources,previousOrders:Number.isFinite(before)?previousOrders:null,previousRequests:Number.isFinite(before)?previousRequests:null};
 }
 // Enrich only the visible page. Research runs at intake, never on this request path.
-export async function enrichVoiceLeads(leads:VoiceHotLead[]):Promise<VoiceHotLead[]>{
+export async function enrichVoiceLeads(leads:VoiceHotLead[],strict=false):Promise<VoiceHotLead[]>{
  if(!leads.length)return leads;
  const requestIds=[...new Set(leads.map(l=>l.id))],customerIds=[...new Set(leads.map(l=>l.customerId))];
  async function pages<T>(table:string,select:string,filter:Record<string,string>,order:string){
@@ -59,6 +59,7 @@ export async function enrichVoiceLeads(leads:VoiceHotLead[]):Promise<VoiceHotLea
   (async()=>{const latest=await pages<{request_id:string;classification_id:string}>('request_segmentation_latest_classification','request_id,classification_id',{request_id:'in.('+requestIds.join(',')+')'},'request_id.asc');if(!latest.length)return [];return pages<Research>('request_segment_classifications','request_id,status,reasoning_short,firmographic_json,evidence_json,classifier_json,evidence_provenance_valid,risk_flags',{id:'in.('+latest.map(x=>x.classification_id).join(',')+')'},'id.asc');})(),
   Promise.all([pages<HistoryRequest>('master_requests','id,customer_id,created_at,status',{customer_id:'in.('+customerIds.join(',')+')'},'id.asc'),pages<HistoryOrder>('customer_linked_shopify_orders','shopify_order_id,customer_id,created_at,is_test,cancelled_at,current_total_price',{customer_id:'in.('+customerIds.join(',')+')'},'shopify_order_id.asc,customer_id.asc')])
  ]);
+ if(strict)for(const result of [manualResult,researchResult,historyResult])if(result.status==='rejected')throw result.reason;
  const research=researchResult.status==='fulfilled'?researchResult.value:[];
  const history=historyResult.status==='fulfilled'?historyResult.value:null;
  return leads.map(lead=>{const intelligence=summarizeLeadIntelligence(lead,research.find(r=>r.request_id===lead.id),history?.[0]||[],history?.[1]||[]);const manual=manualResult.status==='fulfilled'?manualResult.value.find(row=>row.id===lead.customerId)?.voice_industry:null;if(manual){intelligence.industry=manual;intelligence.researchStatus='Manuell bestätigt';intelligence.reason='Branche in der Kundenakte festgelegt. Diese Auswahl hat Vorrang vor der KI.';intelligence.sources=[];}if(!history){intelligence.previousOrders=null;intelligence.previousRequests=null;}if(!manual&&researchResult.status==='rejected')intelligence.researchStatus='Recherche momentan nicht verfügbar';if(manualResult.status==='rejected'){intelligence.industry=null;intelligence.researchStatus='Manuelle Branchenzuordnung momentan nicht verfügbar';intelligence.reason=null;intelligence.sources=[];}return {...lead,segment:lead.segment||(intelligence.industry?"B2B":null),intelligence};});

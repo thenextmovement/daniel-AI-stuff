@@ -301,3 +301,18 @@ test("queue batches stay complete and bounded, hydrate aliases once, and reject 
   fail=true;await assert.rejects(()=>listVoiceHotLeads('offers_today','amount',0,now));
  }finally{globalThis.fetch=oldFetch;for(const key of Object.keys(process.env))if(!(key in env))delete process.env[key];Object.assign(process.env,env);}
 });
+
+test('daily workset returns all ranked candidates in one read and removes explicit tests before totals',async()=>{
+ const oldFetch=globalThis.fetch,env={...process.env};
+ const base={request_id:'request',customer_id:'customer',trello_card_id:null,title:'Customer inquiry',created_at:'2026-12-01T09:00:00Z',status:'new',deal_status:'open',name:'Customer',company:null,company_name:null,email:null,phone:null,additional_phones:[],estimated_amount:100,list_status:null,source_at:null,handled_at:null,due_date:null,revision:0,blocked:false,callback_at:null};
+ const rows=[...Array.from({length:45},(_,i)=>({...base,id:'row'+i})),...['TEST NEONTRIP – bitte löschen','TEST - BITTE NICHT BEARBEITEN','NTTEST-20261117-04'].map((title,i)=>({...base,id:'test'+i,title}))];
+ try{
+  process.env.SUPABASE_URL='https://db.invalid';process.env.SUPABASE_SERVICE_ROLE_KEY='synthetic';process.env.NEONTRIP_OFFERS_BASE_URL='https://offers.invalid';process.env.NEONTRIP_OFFERS_INTERNAL_API_KEY='synthetic';
+  globalThis.fetch=async input=>{const url=new URL(String(input));return Response.json(url.hostname==='offers.invalid'?{results:[],nextCursor:null}:url.pathname==='/rest/v1/voice_hot_lead_candidates'?rows:[]);};
+  const all=await listVoiceHotLeads('today','priority',0,new Date('2026-12-06T09:00:00Z'),'all','all','all','',true);
+  assert.equal(all.total,45);assert.equal(all.results.length,45);assert.equal(all.nextOffset,null);
+  assert.ok(all.results.every(r=>!r.id.startsWith('test')));
+  const page=await listVoiceHotLeads('today','priority',0,new Date('2026-12-06T09:00:00Z'));
+  assert.equal(page.results.length,30);assert.equal(page.nextOffset,30);
+ }finally{globalThis.fetch=oldFetch;for(const key of Object.keys(process.env))if(!(key in env))delete process.env[key];Object.assign(process.env,env);}
+});

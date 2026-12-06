@@ -1,3 +1,4 @@
+import {syncDailyReview,publicReview} from '@/lib/ops/voice-daily-review';
 import {refreshLeadAssessments} from '@/lib/ops/voice-lead-assessment';
 import {after,NextRequest,NextResponse} from "next/server";
 import {authorizeVoiceCopilotApi,readVoiceCopilotJson,voiceCopilotApiFailure} from "@/lib/ops/voice-copilot-api";
@@ -10,10 +11,11 @@ export async function GET(request:NextRequest){
  try{
   const q=request.nextUrl.searchParams;
   if(q.has("undoActionId"))return NextResponse.json({ok:true,preview:await undoVoiceHotLead({actionId:q.get("undoActionId")})},{headers:{"cache-control":"no-store"}});
-  const data=q.has("customerIds")?await voiceDirectoryAmounts(q.get("customerIds")!.split(",").filter(Boolean)):await listVoiceHotLeads(q.get("filter")||"today",q.get("sort")||"priority",Number(q.get("offset")||0),new Date(),q.get("status")||"all",q.get("score")||"all",q.get("age")||"all",q.get("staffId")||"");
+  const data=q.has("customerIds")?await voiceDirectoryAmounts(q.get("customerIds")!.split(",").filter(Boolean)):await listVoiceHotLeads(q.get("filter")||"today",q.get("sort")||"priority",Number(q.get("offset")||0),new Date(),q.get("status")||"all",q.get("score")||"all",q.get("age")||"all",q.get("staffId")||"",q.get("workset")==="1");
   const {assessmentTargets,...publicData}=data as typeof data & {assessmentTargets?:Parameters<typeof refreshLeadAssessments>[0]};
-  if(assessmentTargets?.length)after(()=>refreshLeadAssessments(assessmentTargets));
-  return NextResponse.json({ok:true,...publicData},{headers:{"cache-control":"no-store"}});
+  if(assessmentTargets?.length&&q.get('workset')!=='1')after(()=>refreshLeadAssessments(assessmentTargets));
+  const review=q.get('workset')==='1'&&'results' in publicData?publicReview(await syncDailyReview(publicData.results)):undefined;
+  return NextResponse.json({ok:true,...publicData,review},{headers:{"cache-control":"no-store"}});
  }catch(error){return voiceCopilotApiFailure(error,"hot-leads-read");}
 }
 export async function PATCH(request:NextRequest){

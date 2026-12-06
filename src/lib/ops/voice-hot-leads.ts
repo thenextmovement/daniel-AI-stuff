@@ -1,3 +1,4 @@
+import {isLeadTest} from './voice-daily-list';
 import {salesOpportunity,type SalesOpportunity} from './voice-opportunity';
 import {readLeadAssessments,type AssessmentTarget} from './voice-lead-assessment';
 import {reminderGroup,reminderTiming,type ReminderTiming} from "./voice-reminder-timing";
@@ -44,7 +45,7 @@ async function withOfferAliases(rows:Candidate[]){
  }
  return rows.map(row=>({...row,alias_cards:byRequest.get(row.request_id)||[]}));
 }
-async function withBuyers(rows:Candidate[]){
+async function withBuyers(rows:Candidate[],strict=false){
  const ids=rows.map(row=>row.id).filter(id=>/^[a-f0-9-]{36}$/i.test(id));
  type BuyerRow={id:string;segment:string|null;segment_status:string|null;segment_source:string|null;segment_taxonomy_version:string|null};
  const records=await inBatches(ids,batch=>supabaseRequest<BuyerRow[]>("master_requests",{signal:AbortSignal.timeout(15000)},{select:"id,segment,segment_status,segment_source,segment_taxonomy_version",id:"in.("+batch.join(",")+")",limit:100}));
@@ -57,7 +58,7 @@ async function withBuyers(rows:Candidate[]){
   const researchIds=rows.map(row=>row.id).filter(id=>/^[a-f0-9-]{36}$/i.test(id));
   const latest=await inBatches(researchIds,batch=>supabaseRequest<Array<{request_id:string;classification_id:string}>>("request_segmentation_latest_classification",{signal:AbortSignal.timeout(8000)},{select:"request_id,classification_id",request_id:"in.("+batch.join(",")+")",limit:100}));
   research=await inBatches([...new Set(latest.map(x=>x.classification_id))],batch=>supabaseRequest<Research[]>("request_segment_classifications",{signal:AbortSignal.timeout(8000)},{select:"request_id,status,reasoning_short,firmographic_json,evidence_json,classifier_json,evidence_provenance_valid,risk_flags",id:"in.("+batch.join(",")+")",limit:100}));
- }catch{ /* Missing evidence uses the explicit broader-cohort fallback. */ }
+ }catch(e){if(strict)throw e; /* Missing evidence uses the explicit broader-cohort fallback. */ }
  const researchById=new Map(research.map(row=>[row.request_id,row]));
  return rows.map(row=>{const record=byId.get(row.id);const buyer=classifyReminder({email:row.email,company:row.company||row.company_name,segment:record?.segment,segmentStatus:record?.segment_status,segmentSource:record?.segment_source,taxonomyVersion:record?.segment_taxonomy_version});const info=summarizeLeadIntelligence({id:row.id,customerId:row.customer_id,requestCreatedAt:row.created_at,email:row.email},researchById.get(row.id),[],[]);return {...row,buyer,timingGroup:reminderGroup(manualIndustry.get(row.customer_id)?undefined:buyer,manualIndustry.get(row.customer_id)||info.industry)};});
 }
@@ -67,14 +68,14 @@ async function withCallbackEvidence(rows:Candidate[]){
  const byId=new Map(evidence.map(e=>[e.request_id,e]));
  return rows.map(row=>({...row,callbackEvidence:byId.get(row.id)}));
 }
-async function withOfferViews(rows:VoiceHotLead[]){
+async function withOfferViews(rows:VoiceHotLead[],strict=false){
  const ids=[...new Set(rows.flatMap(r=>r.offerId?[r.offerId]:[]))];
  if(!ids.length)return rows;
  try{
   const counts=await inBatches(ids,batch=>supabaseRequest<{offer_id:string;view_count:number;first_viewed_at:string|null;last_viewed_at:string|null}[]>("offer_tracking_rollups",{signal:AbortSignal.timeout(5000)},{select:"offer_id,view_count,first_viewed_at,last_viewed_at",offer_id:"in.("+batch.join(",")+")",limit:100}));
   const byId=new Map(counts.map(r=>[r.offer_id,r]));
   return rows.map(r=>{const tracking=r.offerId?byId.get(r.offerId):null;return {...r,offerViews:tracking?.view_count??null,firstViewedAt:tracking?.first_viewed_at??null,lastViewedAt:tracking?.last_viewed_at??null};});
- }catch{return rows.map(r=>({...r,offerViews:null}));}
+ }catch(e){if(strict)throw e;return rows.map(r=>({...r,offerViews:null}));}
 }
 function offerCards(row:Candidate){return [...(row.trello_card_id?[row.trello_card_id]:[]),...(row.alias_cards||[])];}
 async function offers(filter:{since:string}|{cardIds:string}|{ids:string}){
@@ -140,7 +141,7 @@ export function compareLeadPriority(a:VoiceHotLead,b:VoiceHotLead){
  }
  return (b.opportunity?.rank??0)-(a.opportunity?.rank??0)||a.id.localeCompare(b.id);
 }
-export async function listVoiceHotLeads(filter:string,sort:string,offset:number,now=new Date(),status="all",score="all",age="all",staffId=""){
+export async function listVoiceHotLeads(filter:string,sort:string,offset:number,now=new Date(),status="all",score="all",age="all",staffId="",workset=false,reviewAll=false,strict=false){
  if(!["all","1","3","5","7","14","30","60","90"].includes(age)||!["called_today","today","recent","inquiries","inquiries_overdue","offers_today","offers_3days","offers_7days","ignored"].includes(filter)||!["priority","amount","newest","overdue","sent"].includes(sort)||!Number.isSafeInteger(offset)||offset<0||offset>10000||!["all","inquiry","offer","reminder"].includes(status)||!["all","very_hot","hot","warm_plus","warm","cold","low_intent","problem","paused","unknown"].includes(score))throw invalid("Ungültiger Listenfilter.");
  if(filter==="called_today")return listCalledToday(staffId,offset,now);
  const today=berlinDate(now);
@@ -157,12 +158,12 @@ export async function listVoiceHotLeads(filter:string,sort:string,offset:number,
  rows.push(...await inBatches(cards,batch=>candidates({trello_card_id:"in.("+batch.join(",")+")"},false)));
  const ids=recentOffers.map(o=>o.id);
  rows.push(...await inBatches(ids,batch=>candidates({offer_ids:"ov.{"+batch.join(",")+"}"},false)));
- const unique=await withOfferAliases([...new Map(rows.map(r=>[r.id,r])).values()].filter(r=>!r.blocked&&r.list_status!=="no_followup"&&!["won","lost","closed","duplicate_closed","internal_test","legacy_ghost"].includes(r.status)));
- const [allOffers,buyerRows]=await Promise.all([offersForRows(unique),withBuyers(unique).then(withCallbackEvidence)]);
+ const unique=await withOfferAliases([...new Map(rows.map(r=>[r.id,r])).values()].filter(r=>!isLeadTest(r)&&!r.blocked&&r.list_status!=="no_followup"&&!["won","lost","closed","duplicate_closed","internal_test","legacy_ghost"].includes(r.status)));
+ const [allOffers,buyerRows]=await Promise.all([offersForRows(unique),withBuyers(unique,strict).then(withCallbackEvidence)]);
  let results=buyerRows.flatMap(row=>{
   const offer=rowOffer(row,allOffers),lead=toLead(row,offer,now);
   if(filter==="ignored"?lead.listStatus!=="ignored":lead.listStatus==="ignored")return [];
-  if(!lead.canSchedule||!row.request_id||(filter!=="ignored"&&!queueFor(row,offer,now).visible))return [];
+  if(!lead.canSchedule||!row.request_id||(!reviewAll&&filter!=="ignored"&&!queueFor(row,offer,now).visible))return [];
   // Historical reached entries have no reliable stage: preserve dismissal without inventing outcomes.
   if(row.list_status==='reached'&&!row.stage&&row.source_at&&Date.parse(lead.sourceAt)<=Date.parse(row.source_at))return [];
   if(filter==='inquiries'||filter==='inquiries_overdue'){
@@ -184,12 +185,12 @@ export async function listVoiceHotLeads(filter:string,sort:string,offset:number,
   return [lead];
  });
  // Ranking inputs must cover the entire filtered queue, not only the first page.
- const assessments=await readLeadAssessments(results.map(r=>r.id));
- results=await withOfferViews(await inBatches(results,batch=>enrichVoiceLeads(batch),2));
+ const assessments=await readLeadAssessments(results.map(r=>r.id),strict);
+ results=await withOfferViews(await inBatches(results,batch=>enrichVoiceLeads(batch,strict),2),strict);
  results=results.map(lead=>({...lead,opportunity:salesOpportunity({firstSentAt:lead.firstSentAt,requestCreatedAt:lead.requestCreatedAt,amount:lead.amount,currency:lead.currency,segment:lead.segment,group:reminderGroup(lead.buyer,lead.intelligence?.industry??null),previousOrders:lead.intelligence?.previousOrders??null,previousRequests:lead.intelligence?.previousRequests??null,firstViewedAt:lead.firstViewedAt,lastViewedAt:lead.lastViewedAt,offerViews:lead.offerViews,communication:assessments.get(lead.id)??null},now)}));
  const assessmentTargets:AssessmentTarget[]=results.map(lead=>({id:lead.id,customerId:lead.customerId,requestId:lead.requestId!,title:lead.requestTitle??null,offerNumber:lead.offerNumber,requestCreatedAt:lead.requestCreatedAt??null}));
  results.sort((a,b)=>(filter==="inquiries"||filter==="inquiries_overdue"?Date.parse(a.requestCreatedAt||a.sourceAt)-Date.parse(b.requestCreatedAt||b.sourceAt):sort==="amount"?(b.currency==="EUR"?b.amount??-1:-1)-(a.currency==="EUR"?a.amount??-1:-1):sort==="priority"?compareLeadPriority(a,b):sort==="overdue"?(b.priorityOverdueDays??b.overdueDays)-(a.priorityOverdueDays??a.overdueDays):sort==="sent"?Date.parse(b.latestSentAt||"1970-01-01")-Date.parse(a.latestSentAt||"1970-01-01"):Date.parse(b.sourceAt)-Date.parse(a.sourceAt))||a.id.localeCompare(b.id));
- return {results:results.slice(offset,offset+30),assessmentTargets,nextOffset:results.length>offset+30?offset+30:null,total:results.length,today};
+ return {results:workset?results:results.slice(offset,offset+30),assessmentTargets,nextOffset:!workset&&results.length>offset+30?offset+30:null,total:results.length,today};
 }
 // Call history deliberately includes handled/closed requests; it is not the active work queue.
 async function listCalledToday(staffId:string,offset:number,now:Date){
