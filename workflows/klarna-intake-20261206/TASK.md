@@ -9,4 +9,4 @@ User request and standing release authorization cover tested localized repair an
 ## Evidence
 Order8764708585739/#NEONT4930 paid480EUR, VAT76.64EUR, successful SALE10433734181131 via Mollie - Klarna Pay Now. No billing case. Existing normalization silently skips unknown paid Klarna.
 ## Verification
-Pending.
+12 regression cases pass; original live code fails 5. Tests included in standard test:quotes CI. Actual order simulation: old code emits zero rows; fixed code emits one ONLINE paid payload, gross480/VAT76.64EUR. Existing Easybill exact invoice lookup returns zero documents. Release and live verification recorded in control workspace ACTIVE-CONTEXT.md.
