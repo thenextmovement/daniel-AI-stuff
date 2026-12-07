@@ -37,10 +37,10 @@ test('only confirmed buyer roles or evidenced industry choose a historical group
  assert.equal(reminderGroup(undefined,'Arztpraxis'),'Gesundheit, Fitness & Beauty');
  for(const label of ['Adeel Ahmed','EverAfter','Beispiel GmbH','Design'])assert.equal(reminderGroup(undefined,label),null);
 });
-test('evidenced callbacks outrank forecasts; age and previous timing windows do not override probability',()=>{
- const base={id:'a',stage:3,listStatus:'active',dueAt:null,overdueDays:100,opportunity:{rank:.05}} as VoiceHotLead;
+test('evidenced callbacks outrank forecasts; age and previous timing windows do not override priority points',()=>{
+ const base={id:'a',stage:3,listStatus:'active',dueAt:null,overdueDays:100,ranking:{total:10}} as VoiceHotLead;
  const manual={...base,id:'manual',callbackKind:'agreed',listStatus:'scheduled',dueDate:'2026-12-05',dueAt:'2026-12-05T09:00:00Z'} as VoiceHotLead;
- const likely={...base,id:'likely',overdueDays:1,opportunity:{rank:.2}} as VoiceHotLead;
+ const likely={...base,id:'likely',overdueDays:1,ranking:{total:60}} as VoiceHotLead;
  assert.ok(compareLeadPriority(manual,likely)<0);
  assert.ok(compareLeadPriority(likely,base)<0);
  assert.equal(compareLeadPriority(likely,base),compareLeadPriority(likely,{...base,overdueDays:900}));
