@@ -242,7 +242,7 @@ export function HotLeads({staffId,onSelect,busy,revision,mode="leads",onChanged,
   </article>)}</div>
   {!dailyScope&&data&&data.total>30?<div className={styles.leadActions}><button type="button" disabled={busy||loading||offset===0} onClick={()=>setOffset(Math.max(0,offset-30))}>Zurück</button><button type="button" disabled={busy||loading||data.nextOffset===null} onClick={()=>setOffset(data.nextOffset!)}>Weitere Leads</button></div>:null}
   {calledToday?<p className={styles.leadPlanningHint}>{fabienneCalledToday?"Anrufe von Fabienne":"Anrufe des ausgewählten Mitarbeiters"} · neueste zuerst. Manuell bestätigte Handy-Anrufe sind enthalten.</p>:null}
-  {mode==='leads'&&!calledToday&&!ignored&&!todayOffers&&sort==='priority'?<p className={styles.leadPlanningHint}>Vereinbarte Rückrufe zuerst, danach Verkaufschance für die nächsten 1, 3 und 5 Tage mit Kundenkommunikation und Angebotsaktivität. „Nicht erreicht“ verändert die Bewertung nicht.</p>:null}
+  {mode==='leads'&&!calledToday&&!ignored&&!todayOffers&&sort==='priority'?<p className={styles.leadPlanningHint}>Vereinbarte Rückrufe zuerst, danach Prioritätspunkte aus aktueller Angebotsaktivität, Warenwert, Segment, belegtem Kundeninteresse und Abschlusszeitpunkt. Die Tagesliste bleibt bis zur nächsten Übernahme stabil. „Nicht erreicht“ gibt keine Zusatzpunkte.</p>:null}
   {todayOffers?<p className={styles.leadPlanningHint}>Nach letztem bestätigten Versand · Zeitraum einschließlich heute. Bereits erledigte, ignorierte und später vorgemerkte Anrufe sind ausgeblendet.</p>:null}
  {dailyScope&&data&&daily?<div className={styles.leadActions}>
   {!showAll&&daily.ids.length<20?<button type="button" disabled={busy||loading} onClick={()=>void reviewAction('fill')}>Auf 20 auffüllen</button>:null}
