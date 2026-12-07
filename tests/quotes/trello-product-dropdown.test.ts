@@ -4,6 +4,7 @@ import { getTrelloCard } from "../../src/lib/quotes/trello";
 import {
   buildQuoteReadySizeLadderPreflightFromTrelloCard,
   classifyManualReleaseSizeLadderPreflight,
+  validateOfferItemsJsonProjection,
 } from "../../src/lib/ops/offer-size-ladder";
 
 test("Trello product dropdowns keep equal-size mixed products and supplier prices separate", async (t) => {
@@ -64,9 +65,15 @@ test("Trello product dropdowns keep equal-size mixed products and supplier price
   assert.deepEqual(result.designs.map(d => d.anchorFieldIndexes), [[1], [2]]);
   assert.deepEqual(result.designs.map(d => d.sizeLadder.anchorList[0]?.supplierTotal), [89, 87]);
   const release = classifyManualReleaseSizeLadderPreflight(result);
-  assert.equal(release.decision, "skipped");
-  assert.equal(release.reason, "non_standard_neon_product_uses_existing_offer_flow");
+  assert.equal(release.decision, "ready");
   assert.deepEqual(release.technicalIssues, []);
-  assert.equal(result.offerItemsJson, null);
+  const rows = validateOfferItemsJsonProjection(result.offerItemsJson ?? "");
+  const ultraThin = rows.filter((row) => row.title === "Design 1");
+  const neon = rows.filter((row) => row.title === "Design 2");
+  assert.deepEqual(ultraThin.map((row) => row.unitPriceNet), [89]);
+  assert.equal(neon[0]?.unitPriceNet, 87);
+  assert.equal(neon.length, 23);
+  assert.equal(neon.at(-1)?.description, "Größe: 250 x 250cm");
+  assert.equal(neon.at(-1)?.customerUnitPriceNet, result.designs[1]?.sizeLadder.options.at(-1)?.customerUnitPriceNet);
   assert.deepEqual(requests, ["/1/cards/mixedCard", "/1/boards/board/customFields"]);
 });
