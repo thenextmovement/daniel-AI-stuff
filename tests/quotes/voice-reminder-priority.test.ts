@@ -47,8 +47,8 @@ test('industry labels describe explicit business roles, never names or email pro
 
 import {compareLeadPriority,type VoiceHotLead} from '../../src/lib/ops/voice-hot-leads';
 test('only evidenced agreements outrank relevance; retry dates have no ranking weight',()=>{
- const normal={id:'normal',opportunity:{rank:.2},stage:2,listStatus:'active',overdueDays:5,priorityOverdueDays:5,score:{score:80}} as VoiceHotLead;
- const retry={...normal,stage:3,priorityStage:2,reminderTiming:{overdueDays:900},id:'retry',opportunity:{rank:.1},listStatus:'scheduled',callbackKind:'retry',dueDate:'2026-01-01',overdueDays:300,score:{score:10}} as VoiceHotLead;
+ const normal={id:'normal',ranking:{total:60},stage:2,listStatus:'active',overdueDays:5,priorityOverdueDays:5,score:{score:80}} as VoiceHotLead;
+ const retry={...normal,stage:3,priorityStage:2,reminderTiming:{overdueDays:900},id:'retry',ranking:{total:20},listStatus:'scheduled',callbackKind:'retry',dueDate:'2026-01-01',overdueDays:300,score:{score:10}} as VoiceHotLead;
  const unknown={...retry,id:'unknown',callbackKind:'unknown'} as VoiceHotLead;
  const agreed={...retry,id:'agreed',callbackKind:'agreed',dueAt:'2026-12-05T10:00:00Z'} as VoiceHotLead;
  assert.ok(compareLeadPriority(normal,retry)<0);

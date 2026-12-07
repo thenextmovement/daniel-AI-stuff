@@ -24,13 +24,19 @@ export function LeadInfo({lead}:{lead:VoiceHotLead}){
  const popup=useRef<HTMLDialogElement>(null);
  const planned=lead.listStatus==='scheduled'||!!lead.dueAt;
  const agreed=planned&&lead.callbackKind==='agreed';
- const reason=agreed?'Der mit dem Kunden vereinbarte Rückruf ist fällig und hat Vorrang.':opportunity?.days.length?'Die angezeigten Abschlusschancen bestimmen die Reihenfolge; Kundenkommunikation und Angebotsaufrufe sind darin bereits berücksichtigt.':lead.stage===1?'Diese Anfrage wartet auf ihren ersten Anruf.':'Für diesen Vorgang fehlen noch Daten für eine Abschlussprognose.';
+ const reason=agreed?'Der mit dem Kunden vereinbarte Rückruf ist fällig und hat Vorrang.':lead.ranking?lead.ranking.summary:lead.stage===1?'Diese Anfrage wartet auf ihren ersten Anruf.':'Für diesen Vorgang fehlen noch Daten für eine Abschlussprognose.';
  return <span className={styles.leadInfo}>
   <button type="button" className={styles.leadInfoTrigger} onClick={()=>popup.current?.showModal()} aria-label="Warum ist dieser Vorgang relevant?"><Info size={17} aria-hidden="true"/></button>
   <dialog ref={popup} className={styles.leadInfoDialog} aria-label="Warum dieser Vorgang?" onClick={e=>{if(e.target===e.currentTarget){const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.currentTarget.close();}}}>
    <header className={styles.leadInfoHeader}><div><small>Einordnung & Priorität</small><h3>Warum dieser Vorgang?</h3></div><button type="button" autoFocus aria-label="Info schließen" onClick={()=>popup.current?.close()}>×</button></header>
    <div className={styles.leadInfoBody}>
    <p className={styles.leadInfoReason} data-tone={agreed?'agreed':planned?'retry':'normal'}>{reason}</p>
+   {lead.ranking?<section aria-label="Prioritätspunkte">
+    <h4>So setzt sich die Priorität zusammen</h4>
+    <dl className={styles.leadInfoCriteria}>{lead.ranking.parts.map(part=><div key={part.label}><dt>{part.label} · {part.weight} %</dt><dd><strong>{days(part.points)} / {part.weight} Punkte</strong><small>{part.detail}</small></dd></div>)}</dl>
+    {lead.ranking.penalty?<p>{lead.ranking.penalty}</p>:null}
+    <p className={styles.leadPlanningHint}>Prioritätspunkte bestimmen die Reihenfolge bei der Zusammenstellung. Sie sind keine Abschlusswahrscheinlichkeit. Die feste Tagesliste bleibt danach stabil; vereinbarte fällige Rückrufe haben Vorrang.</p>
+   </section>:null}
    {opportunity?.days.length?<section aria-label="Geschätzte Verkaufschance">
     <h4>Kaufabsicht</h4>
     <p><strong>{opportunity.purchaseIntent?.label||'Kaufabsicht wird geprüft'}</strong></p>
