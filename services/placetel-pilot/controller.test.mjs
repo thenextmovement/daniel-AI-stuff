@@ -72,3 +72,22 @@ test("caller number and allowed presentation are set before provider dial",async
  await control.event({type:"StasisStart",args:[row.id],channel:{id:"browser",name:"PJSIP/ops-pilot-1"}});
  for(const [variable,value] of [["CALLERID(num)","021154257240"],["CALLERID(num-pres)","allowed_not_screened"],["CONNECTEDLINE(all,i)","NEONTRIP <021154257240>"],["CONNECTEDLINE(pres,i)","allowed_not_screened"]])assert.ok(actions.some(([,p,q])=>p.endsWith("/variable")&&q.variable===variable&&q.value===value));
 });
+test("isolated participant recordings bind the incoming audio to each call leg",async t=>{
+ const {calls,row}=setup(t);calls.claim(row.id,"browser");const actions=[];
+ const control=new PilotController(calls,async(...a)=>{actions.push(a);return {};});
+ await control.event({type:"ChannelStateChange",channel:{id:row.customerChannel,state:"Up"}});
+ for(const [role,channel] of [["operator","browser"],["customer",row.customerChannel]]){
+  assert.ok(actions.some(([m,p,q])=>m==="POST"&&p===`/channels/${channel}/snoop/role-${role}-${row.id}`&&q.spy==="in"&&q.whisper==="none"));
+  assert.ok(actions.some(([m,p,q])=>m==="POST"&&p===`/channels/role-${role}-${row.id}/record`&&q.name===`pilot-${row.id}-${role}`));
+  assert.equal(calls.get(row.id).recordingChannels[role].status,"recording");
+ }
+ await control.event({type:"RecordingFinished",recording:{name:`pilot-${row.id}-operator`,duration:12}});
+ assert.equal(calls.get(row.id).recordingChannels.operator.status,"ready");
+ assert.equal(calls.get(row.id).recordingChannels.customer.status,"recording");
+});
+test("owned snoop entering Stasis is retained without claiming or dialing a second call",async t=>{
+ const {calls,row}=setup(t);calls.claim(row.id,"browser");calls.answer(row.id);const actions=[];
+ const control=new PilotController(calls,async(...a)=>{actions.push(a);return {};});
+ await control.event({type:"StasisStart",args:[row.id,"recording","operator"],channel:{id:`role-operator-${row.id}`,name:"Snoop/browser"}});
+ assert.equal(actions.length,0);assert.equal(calls.get(row.id).state,"connected");
+});

@@ -16,6 +16,7 @@ export type VoiceHistoryEntry = {
   id: string;
   requestId: string | null;
   operatorName: string;
+  customerName?: string;
   sourceType: "telephone_transcript";
   interactionMode: string;
   startedAt: string | null;
@@ -153,6 +154,7 @@ function mapSession(row: SessionRow): VoiceHistoryEntry {
     id: row.id,
     requestId: row.bound_request_id,
     operatorName: row.operator_name,
+    customerName: typeof row.context_snapshot?.customer_name === "string" ? row.context_snapshot.customer_name : undefined,
     sourceType: "telephone_transcript",
     interactionMode: String(
       row.context_snapshot?.interaction_mode || "voice_agent",

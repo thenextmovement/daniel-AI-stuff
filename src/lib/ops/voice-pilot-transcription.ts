@@ -12,3 +12,10 @@ export function recordedSegments(input:unknown):{segments:RecordedSegment[];comp
  if(!segments.length)throw Error("transcript_empty");
  return {segments,complete:labels.size===2};
 }
+
+export function channelSegments(input:unknown,role:"operator"|"customer",offsetMs:number):Array<Omit<RecordedSegment,"speaker">&{speaker:"operator"|"customer"}> {
+ if(!Number.isFinite(offsetMs)||offsetMs<0||offsetMs>86400000)throw Error("recording_offset_invalid");
+ const raw=input as {segments?:unknown[]};
+ if(Array.isArray(raw?.segments)&&raw.segments.length===0)return [];
+ return recordedSegments(input).segments.map(s=>({...s,speaker:role,startMs:s.startMs+Math.round(offsetMs),endMs:s.endMs+Math.round(offsetMs)}));
+}
