@@ -161,3 +161,11 @@ test("rush production and extra cable lines preserve LED mounting documents", ()
     );
   }
 });
+
+test("the Shopify white PSU title preserves LED mounting documents", () => {
+  const powerSupply = { id: 8, title: "Weißes Netzteil Premium-Version", quantity: 1 };
+  assert.deepEqual(
+    selectInstallationDocuments(order([led, wall, powerSupply]), "456"),
+    selectInstallationDocuments(order(), "456"),
+  );
+});

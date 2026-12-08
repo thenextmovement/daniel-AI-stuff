@@ -69,7 +69,7 @@ function classify(item: RecordValue) {
     || title === "liefertermin standardlieferung"
     || title === "outdoor/ip67 ausfuhrung") return "accessory";
   if (/^(wandmontage|wall.mount|deckenabhang|deckenabhaeng|drahtseil|abhangeset|abhaengeset|hangeset|haengeset|hanging.kit)/.test(title)) return "mounting";
-  if (/^(weisses netzteil|schwarzes netzteil|netzteil|dimmer|fernbedienung|verlangerungskabel|verlangerung|versand|lieferung|expressversand)/.test(title)) return "accessory";
+  if (/^(wei(?:ss|ß)es netzteil|schwarzes netzteil|netzteil|dimmer|fernbedienung|verlangerungskabel|verlangerung|versand|lieferung|expressversand)/.test(title)) return "accessory";
   const product = `${section}\n${title}\n${description}`;
   if (/\b3d\b|profilbuchstaben/.test(product)) {
     if (/backlit|ruckbeleucht|rueckbeleucht|ruckleucht|rueckleucht|hinterleucht|halo/.test(product)) return "backlit";
