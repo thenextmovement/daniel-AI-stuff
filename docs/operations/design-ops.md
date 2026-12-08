@@ -187,3 +187,21 @@ The API loads the live offer, rejects hard locks and Trello-card mismatches, sup
 - No direct client access to service-role keys.
 - Run `npm run test:quotes`, `npm run build`, and the linked Supabase migration dry run before release.
 - Run `codex-predeploy offers` before the Offers deployment and `codex-predeploy ops` before the Ops deployment. Deploy only the exact commits printed by those commands.
+
+## Quote Ready Tabletop
+
+The existing Quote Ready worker lanes and Manual RETRY can render the optional
+`Tabletop01.png` from one unambiguous original PNG, JPEG or WebP attachment.
+The internal `POST /api/internal/quote-ready-tabletop` accepts the original
+image bytes and uses the deployed Ops canvas library and three acrylic product
+backdrops. It derives the engraving from the source alpha or monochrome
+background, preserves proportions and routes to the existing Tabletop attach
+guard. Missing, ambiguous or unreadable artwork yields no new Tabletop.
+Regular sign mockups retain the existing provider and QC path.
+
+Deploy the Ops endpoint before changing the workers. Use the same Ops internal
+authorization as Quote Ready Size Ladder Preparation. The endpoint is a pure
+render and emits no Trello or customer side effects. Keep the existing attach
+guard as the only Trello write for this image. Validate the worker diff against
+each current active graph and use an internal Quote Ready replay without send
+routing before recording production success.
