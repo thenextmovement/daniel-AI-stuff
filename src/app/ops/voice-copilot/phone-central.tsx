@@ -222,7 +222,7 @@ export function PhoneCentral(props: Props) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[receivedCall?.id]);
 
-  async function select(contact: VoiceDirectoryContact) {
+  async function select(contact: VoiceDirectoryContact & {offerId?: string}) {
     if (busy) return;
     const current = ++selection.current;
     setActiveContact(contact);
@@ -235,7 +235,7 @@ export function PhoneCentral(props: Props) {
     if (!contact.requestId) return;
     try {
       const response = await fetch(
-        "/api/ops/voice-copilot/context?overview=1&activity=1&requestId=" + encodeURIComponent(contact.requestId) + "&customerId=" + encodeURIComponent(contact.customerId),
+        "/api/ops/voice-copilot/context?overview=1&activity=1&requestId=" + encodeURIComponent(contact.requestId) + "&customerId=" + encodeURIComponent(contact.customerId) + (contact.offerId ? "&offerId=" + encodeURIComponent(contact.offerId) : ""),
         { cache: "no-store", signal: AbortSignal.timeout(20000) },
       );
       const data = await readPhoneCentralResponse<{context: VoiceCustomerContext}>(response,
