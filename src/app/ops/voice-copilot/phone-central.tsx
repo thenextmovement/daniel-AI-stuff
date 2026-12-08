@@ -251,13 +251,13 @@ export function PhoneCentral(props: Props) {
       if (current === selection.current) setContextLoading(false);
     }
   }
-  async function refreshCustomer() {
+  async function refreshCustomer(offerId?: string) {
     if (!briefCustomerId || contextLoading) return;
     const customerId=briefCustomerId, requestId=briefRequestId, current=selection.current;
     setContextLoading(true);setContextError("");
     try {
       if(requestId){
-        const response=await fetch("/api/ops/voice-copilot/context?"+new URLSearchParams({overview:"1",activity:"1",requestId,customerId}),{cache:"no-store",signal:AbortSignal.timeout(20000)});
+        const response=await fetch("/api/ops/voice-copilot/context?"+new URLSearchParams({overview:"1",activity:"1",requestId,customerId,...((offerId||props.selected?.offer?.offerId)?{offerId:offerId||props.selected!.offer!.offerId!}:{})}),{cache:"no-store",signal:AbortSignal.timeout(20000)});
         const data=await readPhoneCentralResponse<{context:VoiceCustomerContext}>(response,"Kundenakte konnte nicht aktualisiert werden.");
         if(current!==selection.current)return;
         if(data.context?.requestId!==requestId||data.context?.masterCustomerId!==customerId)throw Error("context_mismatch");
@@ -433,7 +433,7 @@ export function PhoneCentral(props: Props) {
               </div>)}</div>
               <div className={styles.actions}><button type="button" className={styles.button} onClick={()=>phonePicker.current?.close()}>Schließen</button></div>
             </dialog>
-            {briefCustomerId && <CustomerLinks key={briefCustomerId+":"+briefRequestId} customerId={briefCustomerId} requestId={briefRequestId} context={selected} lead={currentLead}/>}
+            {briefCustomerId && <CustomerLinks onOfferSelect={id=>{if(!busy)void refreshCustomer(id);}} offerBusy={busy||contextLoading} key={briefCustomerId+":"+briefRequestId} customerId={briefCustomerId} requestId={briefRequestId} context={selected} lead={currentLead}/>}
 
           </section>
       </div>
@@ -626,7 +626,7 @@ export function PhoneCentral(props: Props) {
 
                 </>
               ) : null}
-              {briefCustomerId && briefRequestId && <LeadPlanner compact={props.workspace === "prepare" && !!selected?.requestId} key={briefCustomerId+":"+briefRequestId} customerId={briefCustomerId} requestId={briefRequestId} revision={callHistoryRevision+detailRevision} callStartedAt={leadCallStart?.customerId===briefCustomerId&&leadCallStart.requestId===briefRequestId?leadCallStart.startedAt:null} onRecorded={()=>setLeadCallStart(null)} onSaved={refreshCallHistory} onActionSaved={leadActionSaved} onLeadChange={setHeaderLead}/>}
+              {briefCustomerId && briefRequestId && <LeadPlanner offerId={props.selected?.offer?.offerId} compact={props.workspace === "prepare" && !!selected?.requestId} key={briefCustomerId+":"+briefRequestId} customerId={briefCustomerId} requestId={briefRequestId} revision={callHistoryRevision+detailRevision} callStartedAt={leadCallStart?.customerId===briefCustomerId&&leadCallStart.requestId===briefRequestId?leadCallStart.startedAt:null} onRecorded={()=>setLeadCallStart(null)} onSaved={refreshCallHistory} onActionSaved={leadActionSaved} onLeadChange={setHeaderLead}/>}
               {props.workspace === "prepare" && selected?.requestId && <CallNotes revision={callHistoryRevision+detailRevision} key={selected.requestId} requestId={selected.requestId} target={selectedNoteCall} onSaved={refreshCallHistory}/>}
               {props.children}
               {props.workspace === "prepare" && selected?.requestId && briefCustomerId && canViewFabienneCommission(phoneIdentity?.profile?.id) && <div className={styles.storeVisitAction}><StoreVisit key={selected.requestId} requestId={selected.requestId} customerId={briefCustomerId} staffId={phoneIdentity?.profile?.id} onSaved={refreshCallHistory}/></div>}

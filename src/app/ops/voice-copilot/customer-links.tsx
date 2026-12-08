@@ -6,7 +6,7 @@ import type {VoiceHotLead} from "@/lib/ops/voice-hot-leads";
 import type {CustomerLinkKind} from "@/lib/ops/voice-customer-links";
 import styles from "./phone-central.module.css";
 const names={quentin:"Quentin Board",inquiry:"Anfrage Board",offer:"Angebot"};
-export function CustomerLinks({customerId,requestId,context,lead}:{customerId:string;requestId:string;context:VoiceCustomerContext|null;lead?:VoiceHotLead|null}){
+export function CustomerLinks({customerId,requestId,context,lead,onOfferSelect,offerBusy}:{onOfferSelect?:(id:string)=>void;offerBusy?:boolean;customerId:string;requestId:string;context:VoiceCustomerContext|null;lead?:VoiceHotLead|null}){
  const [links,setLinks]=useState<Partial<Record<CustomerLinkKind,string>>>({});
  const [loaded,setLoaded]=useState(false),[failed,setFailed]=useState(false);
  const [kind,setKind]=useState<CustomerLinkKind>("offer"),[url,setUrl]=useState(""),[error,setError]=useState(""),[saving,setSaving]=useState(false);
@@ -28,14 +28,20 @@ export function CustomerLinks({customerId,requestId,context,lead}:{customerId:st
   }catch(e){setError(e instanceof Error?e.message:"Speichern fehlgeschlagen.");}finally{setSaving(false);}
  }
  const [failedImage,setFailedImage]=useState<string|null>(null);
- const boundOfferMatches=!links.offer || links.offer===context?.links?.offer;
+ const multipleOffers=(context?.offers?.length || 0)>1;
+ const boundOfferMatches=multipleOffers || !links.offer || links.offer===context?.links?.offer;
  const sentAt=boundOfferMatches && lead?.offerNumber && lead.offerNumber===context?.offer?.offerNumber ? lead.firstSentAt : null;
  const activity=boundOfferMatches?context?.offer?.activity:null;
  const price=boundOfferMatches?context?.offer?.price:null;
  return <section className={styles.customerLinks} aria-label="Kundenkarte">
  <div className={styles.customerLinkButtons}>
+ {multipleOffers&&<label className={styles.muted}>Angebot {Math.max(1,(context?.offers?.findIndex(o=>o.offerId===context.offer?.offerId)??0)+1)} von {context?.offers?.length}
+ <select aria-label="Angebot auswählen" value={context?.offer?.offerId || ""} disabled={offerBusy} onChange={event=>onOfferSelect?.(event.target.value)} style={{display:"block",width:"100%",padding:"8px",border:"1px solid #d5ded8",borderRadius:8,background:"white",color:"inherit",marginTop:4}}>
+ {context?.offers?.map(offer=><option key={offer.offerId || offer.label} value={offer.offerId || ""}>{offer.offerNumber || offer.label} · {({DRAFT:"Entwurf",SENT:"Gesendet",VIEWED:"Angesehen",ACCEPTED:"Gekauft",COMPLETED:"Gekauft",DOWNLOADED:"Gekauft",LOST:"Abgesagt",EXPIRED:"Abgelaufen"} as Record<string,string>)[offer.status] || offer.status}</option>)}
+ </select></label>}
+ {context?.offersComplete===false&&<small role="status">Weitere Angebote konnten nicht vollständig geprüft werden.</small>}
  {(["quentin","inquiry","offer"] as const).map(k=>{
-  const href=links[k]||(k==="offer"?context?.links?.offer:null);
+  const href=k==="offer"&&multipleOffers?context?.links?.offer:links[k]||(k==="offer"?context?.links?.offer:null);
   const label=k==="offer" && href && boundOfferMatches && context?.offer?.offerNumber ? "Angebot " + context.offer.offerNumber : names[k];
   const open=()=>{setKind(k);setUrl(href||"");setError("");dialog.current?.showModal();};
   const missing=!requestId?"Kein Vorgang ausgewählt":!loaded?"Wird geprüft …":failed?"Prüfung derzeit nicht möglich":k==="offer"?"Kein Angebot vorhanden":"Keine Karte verknüpft";
@@ -43,7 +49,7 @@ export function CustomerLinks({customerId,requestId,context,lead}:{customerId:st
   return <div className={styles.customerLinkRow} data-linked={Boolean(href)} key={k}>
    {href?<a className={styles.customerLinkButton} href={href} target="_blank" rel="noreferrer"><Icon size={15}/>{label}<ArrowUpRight size={13}/></a>
     :<button className={styles.customerLinkButton} type="button" disabled={!requestId} title={missing} onClick={open}><Icon size={15}/>{names[k]}<Plus size={13}/></button>}
-   {href&&requestId&&<button className={styles.editLink} type="button" aria-label={names[k]+"-Link ändern"} onClick={open}><Pencil size={12}/></button>}
+   {href&&requestId&&!(k==="offer"&&multipleOffers)&&<button className={styles.editLink} type="button" aria-label={names[k]+"-Link ändern"} onClick={open}><Pencil size={12}/></button>}
   </div>;
  })}
  {price?<span className={styles.offerValue}><strong>{new Intl.NumberFormat("de-DE",{style:"currency",currency:price.currency}).format(price.amount)}</strong><small>{price.taxBasis==="gross"?"inkl. MwSt.":price.taxBasis==="net"?"zzgl. MwSt.":"Angebotswert"}</small>{sentAt&&<small><time dateTime={sentAt} title="Angebot gesendet am">({new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin"}).format(new Date(sentAt))})</time></small>}</span>:loaded&&!links.offer&&!context?.links?.offer&&<small className={styles.muted}>Kein Angebot vorhanden</small>}

@@ -356,5 +356,5 @@ export async function declineOfferById(offerId:string,input:{expectedUpdatedAt:s
  if(!response.ok)throw new OpsOfferApiError(normalizeOfferApiText(payload?.error)||"Absage nicht bestätigt.",response.status,normalizeOfferApiCode(payload?.code));
  if(payload?.ok!==true||payload.offerId!==offerId||payload.status!=="LOST"||payload.followupsStopped!==true)
   throw new OpsOfferApiError("Absage nicht bestätigt. Bitte den Angebotsstatus prüfen.",502,"decline_unconfirmed");
- return {offerId,status:"LOST" as const,queueCleanupConfirmed:payload.queueCleanupConfirmed===true};
+ return {offerId,status:"LOST" as const,queueCleanupConfirmed:payload.queueCleanupConfirmed===true,declineSync:payload.declineSync?.ok===true?{ok:true}:payload.declineSync?.ok===false?{ok:false}:null};
 }

@@ -274,30 +274,30 @@ export function HotLeads({staffId,onSelect,busy,revision,mode="leads",onChanged,
  </section>;
 }
 
-export function LeadPlanner({customerId,requestId,revision,callStartedAt,onRecorded,onSaved,onLeadChange,compact=false,onActionSaved}:{onActionSaved?:(action:UndoableLeadAction)=>void;compact?:boolean;customerId:string;requestId:string;revision:number;callStartedAt:string|null;onRecorded:()=>void;onSaved:()=>void;onLeadChange?:(lead:VoiceHotLead|null)=>void}){
+export function LeadPlanner({customerId,requestId,offerId,revision,callStartedAt,onRecorded,onSaved,onLeadChange,compact=false,onActionSaved}:{onActionSaved?:(action:UndoableLeadAction)=>void;compact?:boolean;offerId?:string|null;customerId:string;requestId:string;revision:number;callStartedAt:string|null;onRecorded:()=>void;onSaved:()=>void;onLeadChange?:(lead:VoiceHotLead|null)=>void}){
  const [lead,setLead]=useState<VoiceHotLead|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[saving,setSaving]=useState(false),[refresh,setRefresh]=useState(0);
  useEffect(()=>{onLeadChange?.(lead);},[lead,onLeadChange]);
  const [date,setDate]=useState(''),[time,setTime]=useState(''),[agreementChannel,setAgreementChannel]=useState(''),[agreementEvidence,setAgreementEvidence]=useState('');
  const frozen=useRef<(Pick<VoiceHotLead,'stage'|'capturedAt'> & {baseline:VoiceHotLead['stage']})|null>(null);
  const confirm=useRef<HTMLDialogElement>(null),ignoreMissed=useRef(false);
  const missed=useRef<HTMLDialogElement>(null),callbackDialog=useRef<HTMLDialogElement>(null);
- useEffect(()=>{setLead(null);setAgreementChannel('');setAgreementEvidence('');frozen.current=null;setError('');setNotice('');callbackDialog.current?.close();missed.current?.close();confirm.current?.close();},[customerId,requestId]);
+ useEffect(()=>{setLead(null);setAgreementChannel('');setAgreementEvidence('');frozen.current=null;setError('');setNotice('');callbackDialog.current?.close();missed.current?.close();confirm.current?.close();},[customerId,requestId,offerId]);
  useEffect(()=>{if(callStartedAt&&lead){const baseline=frozen.current?.capturedAt===callStartedAt?frozen.current.baseline:lead.stage;frozen.current={stage:stageAtCallStart(baseline,lead.firstSentAt,callStartedAt),baseline,capturedAt:callStartedAt};}},[callStartedAt,lead]);
  useEffect(()=>{
   const controller=new AbortController();
-  void fetch('/api/ops/voice-copilot/hot-leads?'+new URLSearchParams({customerIds:customerId}),{cache:'no-store',signal:controller.signal})
+  void fetch('/api/ops/voice-copilot/hot-leads?'+new URLSearchParams({customerIds:customerId,...(offerId?{offerId}:{})}),{cache:'no-store',signal:controller.signal})
    .then(r=>readPhoneCentralResponse<{results:VoiceHotLead[]}>(r,'Anrufplanung konnte nicht geladen werden.'))
    .then(r=>{if(!controller.signal.aborted)setLead(r.results.find(x=>x.requestId===requestId||x.id===requestId)??null);})
    .catch(e=>{if(!controller.signal.aborted){setLead(null);setError(e.message);}});
   return()=>controller.abort();
- },[customerId,requestId,revision,refresh]);
+ },[customerId,requestId,offerId,revision,refresh]);
  async function save(status:'reached'|'not_reached'|'scheduled'|'ignored'|'no_followup'|'active',day:string|null=null,clock='',followup?:'scheduled'|'ignored',callback=false,agreement=false){
   if(!lead||saving)return;setSaving(true);setError('');setNotice('');
   const actionId=crypto.randomUUID();
   try{
    const captured=!callback&&(status==='reached'||status==='not_reached')?frozen.current:null;
    const dueAt=day&&clock?Temporal.ZonedDateTime.from(`${day}T${clock}[Europe/Berlin]`,{disambiguation:'reject'}).toInstant().toString():null;
-   const result=await readPhoneCentralResponse<{state?:{alreadySaved?:boolean;status?:string}}>(await fetch('/api/ops/voice-copilot/hot-leads',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({...(agreement&&agreementChannel?{agreementChannel,agreementEvidence}:{}),...(callback?{action:'received_callback'}:{}),id:lead.id,customerId:lead.customerId,status,sourceAt:lead.sourceAt,revision:lead.revision,stage:captured?.stage??lead.stage,capturedAt:captured?.capturedAt??new Date().toISOString(),actionId,followup,dueDate:day,dueAt})}),'Speichern fehlgeschlagen. Bitte aktualisieren.');
+   const result=await readPhoneCentralResponse<{state?:{alreadySaved?:boolean;status?:string}}>(await fetch('/api/ops/voice-copilot/hot-leads',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({...(agreement&&agreementChannel?{agreementChannel,agreementEvidence}:{}),...(callback?{action:'received_callback'}:{}),id:lead.id,customerId:lead.customerId,offerId:lead.offerId,status,sourceAt:lead.sourceAt,revision:lead.revision,stage:captured?.stage??lead.stage,capturedAt:captured?.capturedAt??new Date().toISOString(),actionId,followup,dueDate:day,dueAt})}),'Speichern fehlgeschlagen. Bitte aktualisieren.');
    if(!result.state?.alreadySaved)onActionSaved?.({actionId,customer:lead.company||lead.displayName||'Kontakt'});
    if(['reached','not_reached','ignored','no_followup'].includes(status)){frozen.current=null;onRecorded();}
    missed.current?.close();confirm.current?.close();callbackDialog.current?.close();

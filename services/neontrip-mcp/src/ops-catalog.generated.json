@@ -9936,7 +9936,7 @@
     },
     {
       "source": "src/app/api/ops/voice-copilot/context/route.ts",
-      "sha256": "a8fc5901ad940f5088597f2b7acbf3f62e41e175f7e97de7e197285604e2ed91",
+      "sha256": "5a74c4f0eae6a56bf5413458dadb95a45ad387299f4f2b126a462fd1034bb3bf",
       "methods": [
         "GET"
       ],
@@ -9974,7 +9974,7 @@
     },
     {
       "source": "src/app/api/ops/voice-copilot/hot-leads/route.ts",
-      "sha256": "bc1108970d4b8e7e3c49f292571822aa0ecf4f58e3f91c17542fef0e3c45221e",
+      "sha256": "a7a847ae70ed7db75024f88e54987f4606b8f0268069a3ea7478ba6f02a14fd7",
       "methods": [
         "GET",
         "PATCH"
@@ -10322,7 +10322,7 @@
     },
     {
       "source": "src/lib/ops/offers.ts",
-      "sha256": "17c34558e1bfe2a4e7298b360871e4b53cb4ff111bef9c911fd353394aa1386a"
+      "sha256": "cd212ffc6873df4a65ab65b99cebbbb6a953d050ae5cf994401ebb858d540f2e"
     },
     {
       "source": "src/lib/ops/company-brain.ts",
@@ -10486,7 +10486,7 @@
     },
     {
       "source": "src/lib/ops/voice-knowledge.ts",
-      "sha256": "f3d2c49a71aee66bed0e5a9c177dd6ba0569e4552d28de0c1e24505f94f5aef8"
+      "sha256": "d427aadafbb5a115c6ef5ff29b682fd35cb3a9a5679beeceb000e000ab0c2844"
     },
     {
       "source": "src/lib/ops/voice-platform-contract.ts",
@@ -10506,7 +10506,7 @@
     },
     {
       "source": "src/lib/ops/voice-history.ts",
-      "sha256": "f025223bab67d471c7441606b92aa82375284578e85a586505ddfc59dc1b46fe"
+      "sha256": "89ace5d80252d81e6466e4bccb6b49df608bdeef3f91d042279b3f4e702d083a"
     },
     {
       "source": "src/lib/ops/voice-phone-contract.ts",

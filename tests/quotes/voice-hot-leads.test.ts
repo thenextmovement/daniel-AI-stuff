@@ -91,7 +91,7 @@ test('today inquiry queue uses Berlin dates; optional overdue is only three days
  assert.deepEqual((await listVoiceHotLeads('inquiries_overdue','newest',0,new Date('2026-12-01T12:00:00Z'))).results.map(x=>x.id),['three','yesterday','today']);
  }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
 });
-test('latest sent sorting preserves first sent phase and today includes a new version of an older offer',async()=>{
+test('each offer keeps its own first sent date and today includes the newly sent sibling',async()=>{
  const oldFetch=globalThis.fetch,env={...process.env};
  const base={request_id:'req',customer_id:'customer',trello_card_id:null,title:'Test',status:'new',deal_status:'open',name:'Test',company:null,company_name:null,email:null,phone:null,additional_phones:[],estimated_amount:null,list_status:null,revision:0,blocked:false,callback_at:null,created_at:'2026-11-20T12:00:00Z'};
  const rows=[{...base,id:'newVersion',offer_ids:['old','new']},{...base,id:'other',offer_ids:['other']}];
@@ -101,7 +101,7 @@ test('latest sent sorting preserves first sent phase and today includes a new ve
  Object.assign(process.env,{SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic',NEONTRIP_OFFERS_BASE_URL:'https://offers.invalid',NEONTRIP_OFFERS_INTERNAL_API_KEY:'synthetic'});
  globalThis.fetch=async input=>Response.json(new URL(String(input)).hostname==='offers.invalid'?{results:offers,nextCursor:null}:rows);
  const result=await listVoiceHotLeads('today','sent',0,new Date('2026-12-01T12:00:00Z'));
- assert.deepEqual(result.results.map(x=>x.id),['newVersion','other']);assert.equal(result.results[0].firstSentAt,'2026-11-20T13:00:00Z');
+ assert.deepEqual(result.results.map(x=>x.id),['newVersion','other']);assert.equal(result.results[0].firstSentAt,'2026-12-01T11:00:00Z');
  assert.deepEqual((await listVoiceHotLeads('offers_today','sent',0,new Date('2026-12-01T12:00:00Z'))).results.map(x=>x.id),['newVersion']);
  }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
 });
@@ -334,4 +334,20 @@ test('directory explains a confirmed purchase without treating other blocked req
   assert.equal(results.find(r=>r.id===blocked)?.purchaseCompleted,false);
   assert.ok(results.every(r=>!r.canSchedule));
  } finally {globalThis.fetch=oldFetch;for(const key of Object.keys(process.env))if(!(key in env))delete process.env[key];Object.assign(process.env,env);}
+});
+
+import {rowOffer,offerCanBeScheduled} from "../../src/lib/ops/voice-hot-leads";
+test("accepted sibling neither hides nor lends dates to the selected open offer; contact gates remain closed",()=>{
+ const row={offer_ids:["open","bought"],blocked:true,contact_blocked:false,status:"new",deal_status:"open"} as Parameters<typeof rowOffer>[0];
+ const open={id:"open",closed:false,status:"SENT",createdAt:"2026-12-01T10:00:00Z",sentAt:"2026-12-02T10:00:00Z",latestSentAt:"2026-12-02T10:00:00Z"} as Parameters<typeof rowOffer>[1][number];
+ const bought={...open,id:"bought",closed:true,status:"COMPLETED",createdAt:"2026-12-03T10:00:00Z",sentAt:"2026-11-01T10:00:00Z"};
+ assert.equal(rowOffer(row,[bought,open])?.id,"open");
+ assert.equal(rowOffer(row,[bought,open])?.sentAt,open.sentAt);
+ assert.equal(rowOffer(row,[bought,open],"bought")?.id,"bought");
+ assert.equal(rowOffer(row,[bought,open],"foreign"),undefined);
+ assert.equal(offerCanBeScheduled(row,open),true);
+ assert.equal(offerCanBeScheduled(row,bought),false);
+ assert.equal(offerCanBeScheduled({...row,contact_blocked:true},open),false);
+ assert.equal(offerCanBeScheduled({...row,contact_blocked:undefined},open),false);
+ assert.equal(offerCanBeScheduled({...row,status:"lost"},open),false);
 });

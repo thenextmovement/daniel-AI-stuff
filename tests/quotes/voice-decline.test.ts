@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {getVoiceDeclineOffer} from "../../src/lib/ops/voice-hot-leads";
 const requestId="11111111-1111-4111-8111-111111111111";
 const customerId="22222222-2222-4222-8222-222222222222";
-test("decline requires one canonical bound open offer and never chooses a second or accepted offer",async()=>{
+test("decline targets the explicitly selected linked offer and rejects foreign or accepted offers",async()=>{
  const original=globalThis.fetch,env={...process.env};
  let status="SENT",count=1,reference=requestId,card:string|null=null,candidateCard:string|null=null;
  const offer={id:"offer_test",offerNumber:"TEST-1",trelloCardId:null,status:"SENT",totalGross:100,currency:"EUR",createdAt:"2026-12-01T10:00:00Z",sentAt:null,viewedAt:null,closed:false};
@@ -18,13 +18,14 @@ test("decline requires one canonical bound open offer and never chooses a second
   assert.equal((await getVoiceDeclineOffer(customerId,requestId,"offer_test")).offerId,"offer_test");
   await assert.rejects(()=>getVoiceDeclineOffer(customerId,requestId,"wrong"));
   reference="99999999-9999-4999-8999-999999999999";await assert.rejects(()=>getVoiceDeclineOffer(customerId,requestId,"offer_test"));
-  reference="";await assert.rejects(()=>getVoiceDeclineOffer(customerId,requestId,"offer_test"));
+  reference="";assert.equal((await getVoiceDeclineOffer(customerId,requestId,"offer_test")).offerId,"offer_test");
   candidateCard="aabbccddeeff001122334455";card=candidateCard;
   assert.equal((await getVoiceDeclineOffer(customerId,requestId,"offer_test")).offerId,"offer_test");
   card="ffeeddccbbaa554433221100";await assert.rejects(()=>getVoiceDeclineOffer(customerId,requestId,"offer_test"));
   reference=requestId;await assert.rejects(()=>getVoiceDeclineOffer(customerId,requestId,"offer_test"));
+  card=candidateCard+":special:123";assert.equal((await getVoiceDeclineOffer(customerId,requestId,"offer_test")).offerId,"offer_test");
   card=null;candidateCard=null;
-  count=2;await assert.rejects(()=>getVoiceDeclineOffer(customerId,requestId,"offer_test"));
+  count=2;assert.equal((await getVoiceDeclineOffer(customerId,requestId,"offer_test")).offerId,"offer_test");
   count=1;status="ACCEPTED";await assert.rejects(()=>getVoiceDeclineOffer(customerId,requestId,"offer_test"));
   status="LOST";await assert.rejects(()=>getVoiceDeclineOffer(customerId,requestId,"offer_test"));
   assert.equal((await getVoiceDeclineOffer(customerId,requestId,"offer_test",true)).status,"LOST");

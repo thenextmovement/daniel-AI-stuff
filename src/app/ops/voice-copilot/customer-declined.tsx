@@ -19,8 +19,8 @@ export function CustomerDeclined({customerId,requestId,offerId,disabled,onSaved}
   e.preventDefault();if(!preview||pending.current)return;pending.current=true;setBusy(true);setError("");setAttempted(true);
   try{
    const r=await fetch("/api/ops/voice-copilot/decline",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({customerId,requestId,offerId:preview.offerId,expectedUpdatedAt:preview.updatedAt,idempotencyKey:key.current,reason,confirmed:true})});
-   const d=await r.json();if(!r.ok||!d.ok||d.status!=="LOST")throw Error(d.error||"Absage nicht bestätigt. Bitte mit denselben Angaben erneut prüfen.");
-   setSuccess(d.queueCleanupConfirmed?"Angebot als verloren gespeichert. Nachfass-E-Mails sind gestoppt.":"Angebot als verloren gespeichert. Nachfassen gesperrt; Queue-Bereinigung wird intern geprüft.");
+   const d=await r.json();if(!r.ok && r.status>=400 && r.status<500)setAttempted(false);if(!r.ok||!d.ok||d.status!=="LOST")throw Error(d.error||"Absage nicht bestätigt. Bitte mit denselben Angaben erneut prüfen.");
+   setSuccess(d.declineSync?.ok===false?"Absage im Angebot gespeichert. Übernahme des Grunds in die OPS-Auswertung noch nicht bestätigt; Prüfung erforderlich.":d.queueCleanupConfirmed?"Angebot als verloren gespeichert. Nachfass-E-Mails sind gestoppt.":"Angebot als verloren gespeichert. Nachfassen gesperrt; Queue-Bereinigung wird intern geprüft.");
    dialog.current?.close();onSaved();
   }catch(e){setError(e instanceof Error?e.message:"Absage nicht bestätigt. Bitte mit denselben Angaben erneut prüfen.");}
   finally{pending.current=false;setBusy(false);}
@@ -31,8 +31,9 @@ export function CustomerDeclined({customerId,requestId,offerId,disabled,onSaved}
   <dialog ref={dialog} className={styles.phoneDialog+" "+styles.declineDialog} aria-labelledby={title} onCancel={e=>{if(busy)e.preventDefault();}}>
    <form onSubmit={save}><h3 id={title}>Absage bestätigen</h3>
     {preview?<><p><strong>{preview.customerName}</strong><br/>Angebot {preview.offerNumber}</p>
-     <p>Dieses Angebot wird in der Angebotssoftware als verloren markiert. Nachfass-E-Mails werden gestoppt und der Vorgang verschwindet aus Hot Leads. Es wird keine Kundenmail gesendet.</p>
+     <p>Dieses Angebot wird in der Angebotssoftware als verloren markiert. Nachfass-E-Mails werden gestoppt für dieses Angebot. Andere offene Angebote bleiben erhalten. Es wird keine Kundenmail gesendet.</p>
      <label>Absagegrund (optional)<textarea className={styles.declineReason} value={reason} maxLength={1000} disabled={busy||attempted} onChange={e=>setReason(e.target.value)}/></label>
+     {attempted&&!busy&&<p>Die Speicherung ist noch nicht bestätigt. Bitte zuerst mit denselben Angaben erneut prüfen, damit keine doppelte Absage entsteht.</p>}
     </>:busy?<p role="status">Angebot wird geprüft …</p>:null}
     {error&&<p role="alert">{error}</p>}
     <div className={styles.actions}><button type="button" className={styles.button} disabled={busy} onClick={()=>dialog.current?.close()}>Abbrechen</button>

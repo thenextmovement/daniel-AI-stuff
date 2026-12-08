@@ -91,6 +91,8 @@ export type VoiceCustomerContext = {
     application: string | null;
     deliveryTime: string | null;
   };
+  offers?: Array<NonNullable<VoiceCustomerContext["offer"]>>;
+  offersComplete?: boolean;
   offer: {
     activity?: {status: "ok" | "unavailable"; views: number; activeSeconds: number; lastActiveAt: string | null; pdfDownloads: number};
     thumbnailUrl?: string | null;
@@ -796,13 +798,44 @@ export async function loadVoiceOfferActivity(offerId:string):Promise<NonNullable
   } catch { return {status:"unavailable",views:0,activeSeconds:0,lastActiveAt:null,pdfDownloads:0}; }
 }
 
-export async function getVoiceCustomerContext(requestIdInput: unknown, options?: { customerId?: string | null; mailQuestion?: string; overview?: boolean; activity?: boolean }): Promise<VoiceCustomerContext> {
+export async function getVoiceCustomerContext(requestIdInput: unknown, options?: { customerId?: string | null; mailQuestion?: string; overview?: boolean; activity?: boolean; offerId?: string | null }): Promise<VoiceCustomerContext> {
   const requestId = requiredText(requestIdInput, "Request-ID", 160, 3);
   const record = await loadVoiceContextRecord(requestId, options?.customerId);
   if (record.requestId !== requestId) {
     throw new QuoteValidationError("Request-ID konnte nicht eindeutig gebunden werden.", ["request_binding_mismatch"], 409);
   }
   const boundOffer = await resolveVoiceOffer(record);
+  const offerChoices: Array<NonNullable<VoiceCustomerContext["offer"]>> = boundOffer.offer ? [boundOffer.offer] : [];
+  let offersComplete = true;
+  try {
+    const rows = await supabaseRequest<Array<{offer_ids: string[]}>>("voice_hot_lead_candidates", undefined, {
+      select:"offer_ids",request_id:"eq."+encodeURIComponent(record.requestId),customer_id:"eq."+record.masterCustomerId,limit:2,
+    });
+    if (rows.length !== 1) throw Error("offer_list_binding_unconfirmed");
+    const ids = [...new Set(rows[0].offer_ids || [])];
+    if (ids.length > 100) throw Error("too_many_offers");
+    for (let offset=0;offset<ids.length;offset+=5) {
+      const results = await Promise.allSettled(ids.slice(offset,offset+5).filter(id=>!offerChoices.some(o=>o.offerId===id)).map(async id=>{
+        const snapshot=await getOfferById(id);
+        const foreignRequest=snapshot.requestId || snapshot.request_id;
+        if(snapshot.offerId!==id || (foreignRequest && foreignRequest!==record.requestId)) throw Error("offer_binding_mismatch");
+        const choice=mapOfferForVoice(snapshot);
+        if(choice)offerChoices.push(choice);
+      }));
+      if(results.some(result=>result.status==="rejected"))offersComplete=false;
+    }
+  } catch { offersComplete=false; }
+  offerChoices.sort((a,b)=>(a.offerNumber || a.label).localeCompare(b.offerNumber || b.label,"de",{numeric:true}));
+  if(options?.offerId) {
+    const selected=offerChoices.find(offer=>offer.offerId===options.offerId);
+    if(!selected)throw new QuoteValidationError("Das ausgewählte Angebot konnte nicht sicher geladen werden.",["offer_binding_mismatch"],409);
+    boundOffer.offer=selected;
+  } else {
+    // An accepted sibling must not hide an offer that is still open.
+    const openOffers=offerChoices.filter(offer=>["DRAFT","SENT","VIEWED"].includes(offer.status));
+    boundOffer.offer=(boundOffer.offer && openOffers.includes(boundOffer.offer) ? boundOffer.offer : openOffers.at(-1)) || boundOffer.offer;
+  }
+  if(boundOffer.offer)boundOffer.status="ok";
   if (options?.activity && boundOffer.offer?.source === "offers" && boundOffer.offer.offerId)
     boundOffer.offer.activity = await loadVoiceOfferActivity(boundOffer.offer.offerId);
   const mirrorOutlook = selectVoiceMirrorOutlook(record);
@@ -867,7 +900,7 @@ export async function getVoiceCustomerContext(requestIdInput: unknown, options?:
       application: record.request?.application || null,
       deliveryTime: record.request?.deliveryTime || null,
     },
-    offer: boundOffer.offer,
+    offer: boundOffer.offer, offers: offerChoices, offersComplete,
     outlook,
     outlookMatchCount: outlookMatches.length,
     outlookOrganizationMatchCount: outlookMatches.filter((message) => message.scope === "organization").length,
