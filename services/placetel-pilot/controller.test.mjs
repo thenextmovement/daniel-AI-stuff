@@ -50,3 +50,25 @@ test("cancel while identity is being set never dials",async t=>{
  assert.equal(actions.some(([,path])=>path.endsWith("/dial")),false);
  assert.equal(calls.get(row.id).state,"ended");
 });
+test("answered call records the mixed bridge before joining either party",async t=>{
+ const {calls,row}=setup(t);calls.claim(row.id,"browser");const actions=[];
+ const control=new PilotController(calls,async(...a)=>{actions.push(a);return {};});
+ await control.event({type:"ChannelStateChange",channel:{id:row.customerChannel,state:"Up"}});
+ const recording=actions.findIndex(([,p])=>p.endsWith("/record")),join=actions.findIndex(([,p])=>p.endsWith("/addChannel"));
+ assert.ok(recording>=0&&recording<join);
+ assert.equal(actions[recording][2].name,"pilot-"+row.id);
+ assert.equal(calls.get(row.id).recordingStatus,"recording");
+ await control.event({type:"RecordingFinished",recording:{name:"pilot-"+row.id,duration:12}});
+ assert.equal(calls.get(row.id).recordingStatus,"ready");
+});
+test("recording failure remains visible without breaking the conversation",async t=>{
+ const {calls,row}=setup(t);calls.claim(row.id,"browser");let joined=false;
+ const control=new PilotController(calls,async(_m,p)=>{if(p.endsWith("/record"))throw new Error("disk_full");if(p.endsWith("/addChannel"))joined=true;return {};});
+ await control.event({type:"ChannelStateChange",channel:{id:row.customerChannel,state:"Up"}});
+ assert.equal(joined,true);assert.equal(calls.get(row.id).state,"connected");assert.equal(calls.get(row.id).recordingStatus,"failed");
+});
+test("caller number and allowed presentation are set before provider dial",async t=>{
+ const {calls,row}=setup(t);const actions=[];const control=new PilotController(calls,async(...a)=>{actions.push(a);return {};});control.ready=true;
+ await control.event({type:"StasisStart",args:[row.id],channel:{id:"browser",name:"PJSIP/ops-pilot-1"}});
+ for(const [variable,value] of [["CALLERID(num)","021154257240"],["CALLERID(num-pres)","allowed_not_screened"],["CONNECTEDLINE(all,i)","NEONTRIP <021154257240>"],["CONNECTEDLINE(pres,i)","allowed_not_screened"]])assert.ok(actions.some(([,p,q])=>p.endsWith("/variable")&&q.variable===variable&&q.value===value));
+});

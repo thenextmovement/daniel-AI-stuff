@@ -1,3 +1,4 @@
+import {recordingAudio,processRecordings} from "./recordings.mjs";
 import http from "node:http";
 import {readFileSync} from "node:fs";
 import {timingSafeEqual} from "node:crypto";
@@ -42,6 +43,13 @@ const server=http.createServer(async(req,res)=>{
    let body="";for await(const chunk of req){body+=chunk;if(body.length>8000)throw new Error("payload_too_large");}
    return reply(200,{call:calls.reserve(JSON.parse(body))});
   }
+  const audio=req.url?.match(/^\/calls\/([a-f0-9-]{36})\/audio$/);
+  if(audio&&req.method==="GET") {
+   const call=calls.get(audio[1]);
+   if(call.state!=="ended"||!["ready","processing","complete"].includes(call.recordingStatus))return reply(409,{error:"recording_not_ready"});
+   const body=await recordingAudio(call.id,name=>fetch(ariBase+"/recordings/stored/"+name+"/file",{headers:{authorization:"Basic "+Buffer.from("ops-pilot:"+secret.ariPassword).toString("base64")},signal:AbortSignal.timeout(60000)}));
+   res.setHeader("content-type","audio/mpeg");res.setHeader("content-length",body.length);res.end(body);return;
+  }
   const match=req.url?.match(/^\/calls\/([a-f0-9-]{36})(\/stop)?$/);
   if(match){if(match[2]&&req.method==="POST"){
     try{calls.get(match[1]);}catch{
@@ -84,7 +92,8 @@ setInterval(async()=>{
   if(!controller.ready)faults.add("phone_unavailable");
   if(calls.list().some(r=>r.state==="stopping"&&Date.now()-r.cancelRequestedAt>=30000))faults.add("hangup_unconfirmed");
   if(calls.list().some(r=>synced.get(r.id)!==r.revision&&Date.now()-r.createdAt>=30000))faults.add("tracking_unconfirmed");
-  for(const code of ["phone_unavailable","hangup_unconfirmed","tracking_unconfirmed"]){
+  if(calls.list().some(r=>r.recordingStatus==="failed"||(r.state==="ended"&&["ready","processing"].includes(r.recordingStatus)&&Date.now()-r.endedAt>600000)))faults.add("recording_unconfirmed");
+  for(const code of ["phone_unavailable","hangup_unconfirmed","tracking_unconfirmed","recording_unconfirmed"]){
    if(!faults.has(code)){faultSince.delete(code);continue;}
    if(!faultSince.has(code))faultSince.set(code,Date.now());
    if(Date.now()-faultSince.get(code)<30000||Date.now()-(noticeAt.get(code)||0)<3600000)continue;
@@ -96,3 +105,12 @@ setInterval(async()=>{
  }finally{alerting=false;}
 },10000);
 
+
+let processingRecording=false;
+setInterval(async()=>{
+ if(processingRecording)return;processingRecording=true;
+ try{await processRecordings(calls,ari,async id=>{
+  const response=await fetch("https://ops.neontrip.de/api/internal/voice-pilot-recording",{method:"POST",headers:{authorization:"Bearer "+secret.apiToken,"content-type":"application/json"},body:JSON.stringify({id}),signal:AbortSignal.timeout(600000)});
+  if(!response.ok)throw new Error("transcription_unconfirmed");return response.json();
+ });}catch{console.error("pilot_recording_worker_unconfirmed");}finally{processingRecording=false;}
+},20000);

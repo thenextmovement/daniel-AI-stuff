@@ -1,4 +1,3 @@
-import {PILOT_PHONE} from "./calls.mjs";
 export class PilotController {
  constructor(calls,ari){this.calls=calls;this.ari=ari;this.pending=new Set();this.ready=false;}
  async stop(id){
@@ -13,6 +12,11 @@ export class PilotController {
   return this.calls.get(id);
  }
  async event(e){
+  if(["RecordingFinished","RecordingFailed"].includes(e.type)){
+   const id=e.recording?.name?.match(/^pilot-([a-f0-9-]{36})$/)?.[1];
+   if(id&&this.calls.list().some(r=>r.id===id))this.calls.recording(id,e.type==="RecordingFinished"?"ready":"failed",e.recording.duration);
+   return;
+  }
   if(!e.channel?.id)return;
   const channel=e.channel.id;
   if(e.type==="StasisStart"){
@@ -32,10 +36,21 @@ export class PilotController {
     await this.ari("POST","/channels/"+encodeURIComponent(channel)+"/ring");
     if(this.calls.get(id).cancelRequestedAt!==null)return;
     await this.ari("POST","/channels/create",{channelId:r.customerChannel,endpoint:"PJSIP/"+r.phone+"@placetel",app:"ops-pilot",appArgs:id+",customer",originator:channel});
+    // A browser SIP identity is not a public caller ID. Set presentation explicitly.
+    for(const [variable,value] of [["CALLERID(num)","021154257240"],["CALLERID(name)","NEONTRIP"],["CALLERID(num-pres)","allowed_not_screened"],["CALLERID(name-pres)","allowed_not_screened"]]){
+     if(this.calls.get(id).cancelRequestedAt!==null)return;
+     await this.ari("POST","/channels/"+r.customerChannel+"/variable",{variable,value});
+    }
     // Verified outgoing number assigned to this dedicated Placetel pilot.
     for(const header of ["P-Preferred-Identity","P-Asserted-Identity"]){
      if(this.calls.get(id).cancelRequestedAt!==null)return;
      await this.ari("POST","/channels/"+r.customerChannel+"/variable",{variable:"PJSIP_HEADER(add,"+header+")",value:"<sip:021154257240@fpbx.de>"});
+    }
+    // ARI create/dial uses connected-line presentation for the outgoing SIP identity.
+    // Set both fields together: per-field updates can reset the name/number before dial.
+    for(const [variable,value] of [["CONNECTEDLINE(all,i)","NEONTRIP <021154257240>"],["CONNECTEDLINE(pres,i)","allowed_not_screened"]]){
+     if(this.calls.get(id).cancelRequestedAt!==null)return;
+     await this.ari("POST","/channels/"+r.customerChannel+"/variable",{variable,value});
     }
     // A late allocation is harmless: no SIP call is sent until this separate command.
     this.pending.delete(id);
@@ -56,7 +71,12 @@ export class PilotController {
    try{
     await this.ari("POST","/channels/"+encodeURIComponent(r.agentChannel)+"/answer");
     if(this.calls.get(r.id).state!=="connected"){await this.stop(r.id);return;}
-    await this.ari("POST","/bridges/"+r.id,{type:"mixing"});
+    await this.ari("POST","/bridges/"+r.id,{type:"mixing,proxy_media"});
+    this.calls.recording(r.id,"starting");
+    try{
+     await this.ari("POST","/bridges/"+r.id+"/record",{name:"pilot-"+r.id,format:"wav",ifExists:"fail",beep:false,terminateOn:"none"});
+     this.calls.recording(r.id,"recording");
+    }catch{this.calls.recording(r.id,"failed");}
     await this.ari("POST","/bridges/"+r.id+"/addChannel",{channel:[r.agentChannel,r.customerChannel].join(",")});
     if(this.calls.get(r.id).state!=="connected")await this.stop(r.id);
    }catch{await this.stop(r.id);}

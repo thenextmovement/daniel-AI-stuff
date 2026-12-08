@@ -91,6 +91,17 @@ export function VoiceHistoryPanel({
       generation.current += 1;
     };
   }, [requestId, initialSessionId]);
+  useEffect(() => {
+    if (!requestId || entries.length > 20) return;
+    const timer = setInterval(() => void loadHistory(), 10000);
+    return () => clearInterval(timer);
+  }, [requestId, entries.length]);
+  useEffect(() => {
+    const pending = transcript && transcript.session.interactionMode === "browser_phone" && ["processing", "retrying"].includes(transcript.session.recordingStatus || "");
+    if (!pending) return;
+    const timer = setInterval(() => void open(transcript.session.id), 10000);
+    return () => clearInterval(timer);
+  }, [transcript?.session.id, transcript?.session.recordingStatus]);
   return (
     <section className={inline ? "grid min-w-0 gap-2" : "grid gap-3 rounded-lg border border-stone-200 bg-white p-4"}>
       {inline && !transcript && !error && <p role="status">Mitschrift wird geladen …</p>}
@@ -132,7 +143,7 @@ export function VoiceHistoryPanel({
           <span className="mt-1 block text-xs text-stone-500">
             {entry.captureStatus === "complete"
               ? "Transkript abgeschlossen"
-              : "Transkript teilweise / noch laufend"}
+              : entry.interactionMode === "browser_phone" ? (entry.recordingStatus === "complete" ? "Transkript vorhanden · nur eine Stimme erkannt" : entry.recordingStatus === "retrying" ? "Transkription verzögert · erneuter Versuch folgt" : "Aufzeichnung vorhanden · Transkription läuft") : "Transkript teilweise / noch laufend"}
           </span>
           {entry.summary ? (
             <span className="mt-2 block text-sm">{entry.summary}</span>
@@ -172,6 +183,8 @@ export function VoiceHistoryPanel({
           <p className="text-xs text-stone-500">
             Automatische Transkription. Erkennungsfehler sind möglich.
           </p>
+          {transcript.session.interactionMode === "browser_phone" && ["processing", "retrying"].includes(transcript.session.recordingStatus || "") && <p role="status" className="text-sm text-stone-600">{transcript.session.recordingStatus === "retrying" ? "Die Transkription ist verzögert. Ein erneuter Versuch folgt automatisch." : "Die Aufzeichnung wird transkribiert. Der Gesprächsverlauf erscheint hier automatisch."}</p>}
+          {transcript.session.interactionMode === "browser_phone" && <audio controls preload="none" className="w-full" aria-label="Gesprächsaufzeichnung" src={"/api/ops/voice-copilot/recording?sessionId="+encodeURIComponent(transcript.session.id)}/>}
           <TranscriptMessages key={transcript.session.id} sessionId={transcript.session.id} employee={transcript.session.operatorName} passages={transcript.segments}/>
           {transcript.nextOffset !== null ? (
             <button

@@ -1,5 +1,6 @@
 const recent=new Map<string,number>();
 const descriptions:Record<string,string>={
+ recording_unconfirmed:"Eine Browser-Gesprächsaufzeichnung ist fehlgeschlagen oder ihre Transkription seit zehn Minuten nicht bestätigt. Bitte Aufnahme- und Transkriptstatus prüfen.",
  decline_unconfirmed:"Eine telefonische Absage ist nicht bestätigt. Bitte Angebotsstatus und Nachfass-Queue prüfen; nicht mit einem neuen Vorgang wiederholen.",
  commission_review:"Die Provisionsansicht benötigt eine Zuordnungs- oder Betragsprüfung. Bitte die offenen Einträge in voice_commission_offers prüfen; ungeklärte Beträge werden nicht gutgeschrieben.",
  commission_unavailable:"Die Provisionsberechnung konnte nicht geladen werden. Bitte Datenbank und OPS-Provisionsansicht prüfen.",

@@ -22,6 +22,7 @@ export type VoiceHistoryEntry = {
   endedAt: string | null;
   status: string;
   captureStatus: string;
+  recordingStatus?: string;
   summary: string | null;
   summarySource: string | null;
   isTest: boolean;
@@ -160,6 +161,7 @@ function mapSession(row: SessionRow): VoiceHistoryEntry {
     endedAt: row.ended_at,
     status: row.status,
     captureStatus: row.capture_status,
+    recordingStatus: typeof row.context_snapshot?.recording_status === "string" ? row.context_snapshot.recording_status : undefined,
     summary: row.summary,
     summarySource: row.summary_source,
     isTest: row.mode === "internal_test",

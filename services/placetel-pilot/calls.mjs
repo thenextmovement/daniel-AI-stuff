@@ -16,6 +16,7 @@ export class PilotCalls {
   if(this.list().some(r=>r.state!=="ended"&&r.staffId===input.staffId))throw new Error("call_already_active");
   this.rows[input.id]={...Object.fromEntries(fields.map(k=>[k,input[k]])),state:"reserved",direction:"outbound",createdAt:this.clock(),expiresAt:this.clock()+90000,agentChannel:null,customerChannel:"pilot-"+input.id,answeredAt:null,disconnectedAt:null,durationConfirmed:false,endedAt:null,talkSeconds:0,cancelRequestedAt:null,trackingSynced:false};this.save();return this.get(input.id);
  }
+ recording(id,status,duration){const r=this.rows[id];if(!r)throw new Error("call_missing");if(r.recordingStatus==="complete"||(["ready","processing"].includes(r.recordingStatus)&&["starting","recording"].includes(status)))return;r.recordingStatus=status;if(Number.isFinite(duration))r.recordingSeconds=duration;this.save();}
  claim(id,agentChannel){const r=this.rows[id];if(!r||r.state!=="reserved"||this.clock()>=r.expiresAt)throw new Error("call_not_dispatchable");r.state="dialing";r.agentChannel=agentChannel;this.save();return this.get(id);}
  cancel(id){const r=this.rows[id];if(!r)throw new Error("call_missing");if(r.state!=="ended"){r.cancelRequestedAt??=this.clock();r.state="stopping";this.save();}return this.get(id);}
  answer(id){const r=this.rows[id];if(!r||r.state!=="dialing"||r.cancelRequestedAt!==null)return false;r.answeredAt=this.clock();r.state="connected";this.save();return true;}
