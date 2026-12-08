@@ -11,12 +11,16 @@ const MAILBOX_ID = "4d977ed3-c401-43e5-ad00-b171a294e787";
 const uuid = (value: unknown) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 /** Graph wraps HTML. Compare all visible text, plus the signature asset URLs separately. */
-export function installationBodyHash(value: string) {
-  return hash(value.replace(/<(head|style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+function installationBodyText(value: string) {
+  return value.replace(/<(head|style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
     .replace(/<[^>]*>/g, " ")
     .replace(/&#(x[0-9a-f]+|[0-9]+);/gi, (_, code) => String.fromCodePoint(code[0].toLowerCase() === "x" ? parseInt(code.slice(1), 16) : Number(code)))
-    .replace(/&(nbsp|amp|lt|gt|quot|apos);/gi, (_, name) => ({ nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" } as Record<string, string>)[name.toLowerCase()] || "")
-    .replace(/\s+/g, " ").trim());
+    .replace(/&(nbsp|amp|lt|gt|quot|apos|reg);/gi, (_, name) => ({ nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", reg: "®" } as Record<string, string>)[name.toLowerCase()] || "")
+    .replace(/\s+/g, " ").trim();
+}
+
+export function installationBodyHash(value: string) {
+  return hash(installationBodyText(value));
 }
 
 function attachmentEvidence(attachments: unknown) {
@@ -43,7 +47,7 @@ export async function reserveInstallationDelivery(input: Obj) {
   const owner = randomUUID();
   const expected = prepared.ready ? {
     subject: prepared.subject, recipient: prepared.graphDraft.toRecipients[0].emailAddress.address,
-    bodyHash: installationBodyHash(prepared.bodyHtml), attachments: attachmentEvidence(prepared.graphDraft.attachments),
+    bodyHash: installationBodyHash(prepared.bodyHtml), bodyHashVersion: 2, attachments: attachmentEvidence(prepared.graphDraft.attachments),
     notificationKey: prepared.selection.notificationKey, sentFolderId: input.sentFolderId,
     assetUrls: [...prepared.bodyHtml.matchAll(/<img\b[^>]*src="([^"]+)"/gi)].map(m => m[1]),
   } : null;
@@ -59,11 +63,14 @@ export async function reserveInstallationDelivery(input: Obj) {
 
 export function validateInstallationMessage(message: Obj, expected: Obj, sent: boolean) {
   const recipients = (key: string) => Array.isArray(message[key]) ? message[key] : [];
+  const body = installationBodyText(str(message.body?.content));
+  // Existing reservations hashed the signature with a literal &reg; entity.
+  const bodyMatches = hash(body) === expected.bodyHash || (expected.bodyHashVersion === undefined && hash(body.replaceAll("®", "&reg;")) === expected.bodyHash);
   if (!str(message.id) || message.isDraft !== !sent || message.subject !== expected.subject
     || recipients("toRecipients").length !== 1 || str(recipients("toRecipients")[0]?.emailAddress?.address).toLowerCase() !== expected.recipient
     || recipients("ccRecipients").length || recipients("bccRecipients").length
     || recipients("replyTo").length !== 1 || str(recipients("replyTo")[0]?.emailAddress?.address).toLowerCase() !== MAILBOX
-    || installationBodyHash(str(message.body?.content)) !== expected.bodyHash
+    || !bodyMatches
     || !expected.assetUrls.every((url: string) => str(message.body?.content).replaceAll("&amp;", "&").includes(url.replaceAll("&amp;", "&")))
     || !Array.isArray(message.internetMessageHeaders)
     || message.internetMessageHeaders.filter((h: Obj) => str(h.name).toLowerCase() === "x-neontrip-installation-key" && h.value === expected.notificationKey).length !== 1

@@ -30,6 +30,18 @@ test("real PDF content and full text survive Graph wrapping", () => {
   validateInstallationMessage({ ...draft, body: {content:`<html><head><style>p { color: black }</style></head><body>${prepared.bodyHtml}</body></html>`} }, expected, false);
   validateInstallationMessage(sent, expected, true);
 });
+test("Graph can return the registered trademark as literal text for existing and new drafts", () => {
+  assert.equal(installationBodyHash("&reg;"), installationBodyHash("®"));
+  assert.notEqual(installationBodyHash("&amp;reg;"), installationBodyHash("®"));
+  const graphDraft = { ...draft, body: { content: prepared.bodyHtml.replaceAll("&reg;", "®") } };
+  assert.notEqual(graphDraft.body.content, prepared.bodyHtml);
+  validateInstallationMessage(graphDraft, { ...expected, bodyHashVersion: 2 }, false);
+
+  const legacyHash = installationBodyHash(prepared.bodyHtml.replaceAll("&reg;", "&amp;reg;"));
+  assert.notEqual(legacyHash, expected.bodyHash);
+  validateInstallationMessage(graphDraft, { ...expected, bodyHash: legacyHash }, false);
+  assert.throws(() => validateInstallationMessage(graphDraft, { ...expected, bodyHash: legacyHash, bodyHashVersion: 2 }, false));
+});
 for (const [name, mutate] of Object.entries({
   recipient: (m:any): any => m.toRecipients[0].emailAddress.address = "other@example.test",
   cc: (m:any): any => m.ccRecipients = [{emailAddress:{address:"other@example.test"}}],
