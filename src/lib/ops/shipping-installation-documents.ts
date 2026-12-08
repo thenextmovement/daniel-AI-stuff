@@ -64,6 +64,8 @@ function classify(item: RecordValue) {
   // Canonical service/surcharge lines are not additional physical products.
   // Match the complete known title so an unknown sign cannot bypass review.
   if (/^3d standardversand ca\. \d+ werktage$/.test(title)
+    || /^(express-produktion|eilauftrag) \d+ tage$/.test(title)
+    || /^zusatzliche \d+ meter kabellange$/.test(title)
     || title === "liefertermin standardlieferung"
     || title === "outdoor/ip67 ausfuhrung") return "accessory";
   if (/^(wandmontage|wall.mount|deckenabhang|deckenabhaeng|drahtseil|abhangeset|abhaengeset|hangeset|haengeset|hanging.kit)/.test(title)) return "mounting";

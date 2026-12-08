@@ -149,3 +149,15 @@ test("a standard delivery date does not block a shipped LED sign, while an unrec
   const unknown = { ...service, title: "Liefertermin Standardlieferung Sonderprodukt" };
   assert.deepEqual(selectInstallationDocuments(order([led, unknown]), "456").reviewReasons, ["unknown_product"]);
 });
+
+test("rush production and extra cable lines preserve LED mounting documents", () => {
+  const expected = selectInstallationDocuments(order(), "456");
+  for (const title of ["Express-Produktion 9 Tage", "Eilauftrag 3 Tage", "Zusätzliche 2 Meter Kabellänge"]) {
+    const addon = { id: 3, title, quantity: 1 };
+    assert.deepEqual(selectInstallationDocuments(order([led, wall, addon]), "456"), expected);
+    assert.deepEqual(
+      selectInstallationDocuments(order([led, wall, { ...addon, title: title + " Leuchtkasten" }]), "456").reviewReasons,
+      ["unknown_product"],
+    );
+  }
+});
