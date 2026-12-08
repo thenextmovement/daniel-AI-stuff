@@ -6,6 +6,7 @@ services:
     restart: unless-stopped
     volumes:
       - /opt/neontrip/ops-pilot-rahim/secrets:/run/secrets:ro
+      - pilot-recordings:/var/spool/asterisk/recording
     ports:
       - "5062:5062/udp"
       - "12000-12100:12000-12100/udp"
@@ -42,3 +43,4 @@ networks:
     external: true
 volumes:
   pilot-data: {}
+  pilot-recordings: {}
