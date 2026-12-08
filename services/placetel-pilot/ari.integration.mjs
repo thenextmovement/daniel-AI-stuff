@@ -22,11 +22,18 @@ try{
  await until(()=>events.some(e=>e.type==="ChannelStateChange"&&e.channel.id==="pilot-integration"&&e.channel.state==="Up"));
  assert.equal((await api("POST","/bridges/recording-test",{type:"mixing,proxy_media"})).status,200);
  assert.equal((await api("POST","/bridges/recording-test/record",{name:"recording-test",format:"wav",ifExists:"overwrite",beep:"false",terminateOn:"none"})).status,201);
+ const snoop=await api("POST","/channels/pilot-integration/snoop/role-integration",{spy:"in",whisper:"none",app:"pilot-integration"});
+ assert.equal(snoop.status,200);
+ assert.equal((await api("POST","/channels/role-integration/record",{name:"role-integration",format:"wav",ifExists:"overwrite",beep:"false",terminateOn:"none"})).status,201);
  assert.equal((await api("POST","/bridges/recording-test/addChannel",{channel:"pilot-integration"})).status,204);
  await new Promise(r=>setTimeout(r,1500));
  assert.equal((await api("DELETE","/channels/pilot-integration")).status,204);
  assert.equal((await api("DELETE","/bridges/recording-test")).status,204);
  await until(()=>events.some(e=>e.type==="RecordingFinished"&&e.recording.name==="recording-test"));
+ await api("DELETE","/channels/role-integration");
+ await until(()=>events.some(e=>e.type==="RecordingFinished"&&e.recording.name==="role-integration"));
+ const roleAudio=await api("GET","/recordings/stored/role-integration/file");
+ assert.equal(roleAudio.status,200);assert.ok((await roleAudio.arrayBuffer()).byteLength>1000,"incoming channel recording must retain media while the source is bridged");
  const audio=await api("GET","/recordings/stored/recording-test/file");
  assert.equal(audio.status,200);assert.ok((await audio.arrayBuffer()).byteLength>1000,"bridge audio must contain media");
  await until(()=>events.some(e=>e.type==="ChannelDestroyed"&&e.channel.id==="pilot-integration"));

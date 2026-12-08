@@ -8,12 +8,18 @@ export class PilotController {
    try{await this.ari("DELETE","/channels/"+encodeURIComponent(channel));}catch(e){if(e.status!==404)absent=false;}
    try{await this.ari("GET","/channels/"+encodeURIComponent(channel));absent=false;}catch(e){if(e.status!==404)absent=false;}
   }
-  if(absent){this.calls.ended(id);try{await this.ari("DELETE","/bridges/"+id);}catch{}}
+  if(absent){
+   for(const role of ["operator","customer"])try{await this.ari("DELETE","/channels/role-"+role+"-"+id);}catch{}
+   this.calls.ended(id);try{await this.ari("DELETE","/bridges/"+id);}catch{}}
   return this.calls.get(id);
  }
  async event(e){
   if(["RecordingFinished","RecordingFailed"].includes(e.type)){
-   const id=e.recording?.name?.match(/^pilot-([a-f0-9-]{36})$/)?.[1];
+   const match=e.recording?.name?.match(/^pilot-([a-f0-9-]{36})(?:-(operator|customer))?$/);
+   const id=match?.[1];
+   if(id&&match[2]&&this.calls.list().some(r=>r.id===id)){
+    this.calls.recordingChannel(id,match[2],e.type==="RecordingFinished"?"ready":"failed");return;
+   }
    if(id&&this.calls.list().some(r=>r.id===id))this.calls.recording(id,e.type==="RecordingFinished"?"ready":"failed",e.recording.duration);
    return;
   }
@@ -22,6 +28,11 @@ export class PilotController {
   if(e.type==="StasisStart"){
    const id=e.args?.[0];
    let r;try{r=this.calls.get(id);}catch{await this.ari("DELETE","/channels/"+encodeURIComponent(channel));return;}
+   if(e.args?.[1]==="recording"){
+    const role=e.args[2];
+    if(!["operator","customer"].includes(role)||channel!=="role-"+role+"-"+id||r.state!=="connected")await this.ari("DELETE","/channels/"+encodeURIComponent(channel));
+    return;
+   }
    if(e.args?.[1]==="customer"){
     if(channel!==r.customerChannel){await this.ari("DELETE","/channels/"+encodeURIComponent(channel));return;}
     // Allocation enters Stasis before dialing. Only an Up event proves an answer.
@@ -77,6 +88,17 @@ export class PilotController {
      await this.ari("POST","/bridges/"+r.id+"/record",{name:"pilot-"+r.id,format:"wav",ifExists:"fail",beep:false,terminateOn:"none"});
      this.calls.recording(r.id,"recording");
     }catch{this.calls.recording(r.id,"failed");}
+    await Promise.all([["operator",r.agentChannel],["customer",r.customerChannel]].map(async([role,leg])=>{
+     const snoop="role-"+role+"-"+r.id;
+     this.calls.recordingChannel(r.id,role,"starting");
+     try{
+      await this.ari("POST","/channels/"+encodeURIComponent(leg)+"/snoop/"+snoop,{spy:"in",whisper:"none",app:"ops-pilot",appArgs:r.id+",recording,"+role});
+      const offsetMs=Math.max(0,this.calls.clock()-this.calls.get(r.id).answeredAt);
+      this.calls.recordingChannel(r.id,role,"starting",offsetMs);
+      await this.ari("POST","/channels/"+snoop+"/record",{name:"pilot-"+r.id+"-"+role,format:"wav",ifExists:"fail",beep:false,terminateOn:"none"});
+      this.calls.recordingChannel(r.id,role,"recording",offsetMs);
+     }catch{this.calls.recordingChannel(r.id,role,"failed");try{await this.ari("DELETE","/channels/"+snoop);}catch{}}
+    }));
     await this.ari("POST","/bridges/"+r.id+"/addChannel",{channel:[r.agentChannel,r.customerChannel].join(",")});
     if(this.calls.get(r.id).state!=="connected")await this.stop(r.id);
    }catch{await this.stop(r.id);}

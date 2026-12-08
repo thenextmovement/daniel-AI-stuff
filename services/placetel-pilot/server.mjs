@@ -43,11 +43,12 @@ const server=http.createServer(async(req,res)=>{
    let body="";for await(const chunk of req){body+=chunk;if(body.length>8000)throw new Error("payload_too_large");}
    return reply(200,{call:calls.reserve(JSON.parse(body))});
   }
-  const audio=req.url?.match(/^\/calls\/([a-f0-9-]{36})\/audio$/);
+  const audio=req.url?.match(/^\/calls\/([a-f0-9-]{36})\/audio(?:\/(operator|customer))?$/);
   if(audio&&req.method==="GET") {
    const call=calls.get(audio[1]);
    if(call.state!=="ended"||!["ready","processing","complete"].includes(call.recordingStatus))return reply(409,{error:"recording_not_ready"});
-   const body=await recordingAudio(call.id,name=>fetch(ariBase+"/recordings/stored/"+name+"/file",{headers:{authorization:"Basic "+Buffer.from("ops-pilot:"+secret.ariPassword).toString("base64")},signal:AbortSignal.timeout(60000)}));
+   if(audio[2]&&call.recordingChannels?.[audio[2]]?.status!=="ready")return reply(409,{error:"recording_role_not_ready"});
+   const body=await recordingAudio(call.id,name=>fetch(ariBase+"/recordings/stored/"+name+"/file",{headers:{authorization:"Basic "+Buffer.from("ops-pilot:"+secret.ariPassword).toString("base64")},signal:AbortSignal.timeout(60000)}),"/data/audio",audio[2]||null);
    res.setHeader("content-type","audio/mpeg");res.setHeader("content-length",body.length);res.end(body);return;
   }
   const match=req.url?.match(/^\/calls\/([a-f0-9-]{36})(\/stop)?$/);
@@ -114,3 +115,14 @@ setInterval(async()=>{
   if(!response.ok)throw new Error("transcription_unconfirmed");return response.json();
  });}catch{console.error("pilot_recording_worker_unconfirmed");}finally{processingRecording=false;}
 },20000);
+
+// Read-only media diagnostics are independent of dialing, recording and hangup.
+let samplingQuality=false;
+setInterval(async()=>{
+ if(samplingQuality)return;samplingQuality=true;
+ try{
+  await Promise.all(calls.list().filter(r=>r.state==="connected").flatMap(r=>[["operator",r.agentChannel],["customer",r.customerChannel]].map(async([role,channel])=>{
+   try{const stats=await ari("GET","/channels/"+encodeURIComponent(channel)+"/rtp_statistics");calls.quality(r.id,role,stats);}catch{/* Missing samples are not a healthy measurement. */}
+  })));
+ }finally{samplingQuality=false;}
+},5000);

@@ -17,6 +17,21 @@ export class PilotCalls {
   this.rows[input.id]={...Object.fromEntries(fields.map(k=>[k,input[k]])),state:"reserved",direction:"outbound",createdAt:this.clock(),expiresAt:this.clock()+90000,agentChannel:null,customerChannel:"pilot-"+input.id,answeredAt:null,disconnectedAt:null,durationConfirmed:false,endedAt:null,talkSeconds:0,cancelRequestedAt:null,trackingSynced:false};this.save();return this.get(input.id);
  }
  recording(id,status,duration){const r=this.rows[id];if(!r)throw new Error("call_missing");if(r.recordingStatus==="complete"||(["ready","processing"].includes(r.recordingStatus)&&["starting","recording"].includes(status)))return;r.recordingStatus=status;if(Number.isFinite(duration))r.recordingSeconds=duration;this.save();}
+ recordingChannel(id,role,status,offsetMs){
+  if(!["operator","customer"].includes(role))throw new Error("invalid_role");
+  const r=this.rows[id];if(!r)throw new Error("call_missing");
+  r.recordingChannels ||= {};const current=r.recordingChannels[role];
+  if(current?.status==="ready"&&status!=="failed")return;
+  r.recordingChannels[role]={...current,status,...(Number.isFinite(offsetMs)?{offsetMs}:{})};this.save();
+ }
+ quality(id,role,stats){
+  const r=this.rows[id];if(!r||r.state==="ended"||!["operator","customer"].includes(role))return;
+  const values=Object.fromEntries(["rxcount","txcount","rxploss","txploss","rxjitter","txjitter","rtt"].filter(k=>Number.isFinite(stats?.[k])&&stats[k]>=0).map(k=>[k,stats[k]]));
+  if(!Object.keys(values).length)return;
+  r.audioQuality ||= {};const old=r.audioQuality[role]||{};
+  r.audioQuality[role]={...old,...values,sampledAt:this.clock(),samples:(old.samples||0)+1,peakRxJitter:Math.max(old.peakRxJitter||0,values.rxjitter||0),peakRtt:Math.max(old.peakRtt||0,values.rtt||0)};
+  // Persist with the next call state change, not with disk writes on the audio sampling path.
+ }
  claim(id,agentChannel){const r=this.rows[id];if(!r||r.state!=="reserved"||this.clock()>=r.expiresAt)throw new Error("call_not_dispatchable");r.state="dialing";r.agentChannel=agentChannel;this.save();return this.get(id);}
  cancel(id){const r=this.rows[id];if(!r)throw new Error("call_missing");if(r.state!=="ended"){r.cancelRequestedAt??=this.clock();r.state="stopping";this.save();}return this.get(id);}
  answer(id){const r=this.rows[id];if(!r||r.state!=="dialing"||r.cancelRequestedAt!==null)return false;r.answeredAt=this.clock();r.state="connected";this.save();return true;}

@@ -185,7 +185,7 @@ export function VoiceHistoryPanel({
           </p>
           {transcript.session.interactionMode === "browser_phone" && ["processing", "retrying"].includes(transcript.session.recordingStatus || "") && <p role="status" className="text-sm text-stone-600">{transcript.session.recordingStatus === "retrying" ? "Die Transkription ist verzögert. Ein erneuter Versuch folgt automatisch." : "Die Aufzeichnung wird transkribiert. Der Gesprächsverlauf erscheint hier automatisch."}</p>}
           {transcript.session.interactionMode === "browser_phone" && <audio controls preload="none" className="w-full" aria-label="Gesprächsaufzeichnung" src={"/api/ops/voice-copilot/recording?sessionId="+encodeURIComponent(transcript.session.id)}/>}
-          <TranscriptMessages key={transcript.session.id} sessionId={transcript.session.id} employee={transcript.session.operatorName} passages={transcript.segments}/>
+          <TranscriptMessages key={transcript.session.id} sessionId={transcript.session.id} employee={transcript.session.operatorName} customer={transcript.session.customerName} passages={transcript.segments}/>
           {transcript.nextOffset !== null ? (
             <button
               type="button"

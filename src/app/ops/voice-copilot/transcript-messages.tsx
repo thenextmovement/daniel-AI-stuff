@@ -18,8 +18,8 @@ function inferEmployee(passages: Passage[]) {
   return voices.size === 1 ? evidence[0].speaker : null;
 }
 
-export function TranscriptMessages({sessionId, employee, passages}: {
-  sessionId: string; employee: string; passages: Passage[];
+export function TranscriptMessages({sessionId, employee, customer, passages}: {
+  sessionId: string; employee: string; customer?: string; passages: Passage[];
 }) {
   const storageKey = "ops-transcript-employee-" + sessionId;
   const [choice, setChoice] = useState<Voice | null>(() => {
@@ -44,7 +44,7 @@ export function TranscriptMessages({sessionId, employee, passages}: {
     </details>}
     {passages.map(p => {
       const role = isVoice(p.speaker) && employeeVoice ? (p.speaker === employeeVoice ? "operator" : "customer") : p.speaker;
-      const label = role === "operator" ? (employee || "Mitarbeiter") : role === "customer" ? "Kunde" : role === "assistant" ? "KI-Assistent" : "Stimme " + (p.speaker === "speaker_2" ? "B" : p.speaker === "speaker_1" ? "A" : "unbekannt");
+      const label = role === "operator" ? (employee || "Mitarbeiter") : role === "customer" ? (customer || "Kunde") : role === "assistant" ? "KI-Assistent" : "Stimme " + (p.speaker === "speaker_2" ? "B" : p.speaker === "speaker_1" ? "A" : "unbekannt");
       const side = role === "operator" || role === "assistant" ? "outbound" : role === "customer" ? "inbound" : "unknown";
       return <div key={p.source_item_id} className={styles.historyMessage} data-kind={side}>
         <small><strong>{label}</strong> · {Math.floor(p.start_ms / 60000)}:{String(Math.floor(p.start_ms / 1000) % 60).padStart(2,"0")}{p.is_final ? "" : " · vorläufig"}</small>
