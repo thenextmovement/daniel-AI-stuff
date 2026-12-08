@@ -306,7 +306,7 @@ export function LeadPlanner({customerId,requestId,revision,callStartedAt,onRecor
   }catch(e){setError(e instanceof Error?e.message:'Speichern fehlgeschlagen.');setRefresh(n=>n+1);}finally{setSaving(false);}
  }
  if(!lead)return error?<p role="alert">{error}</p>:null;
- if(!lead.canSchedule)return null;
+ if(!lead.canSchedule)return lead.purchaseCompleted?<p className={styles.leadPlanningHint} role="status">Bereits gekauft – Nachfassen abgeschlossen</p>:null;
  const removed=['ignored','no_followup'].includes(lead.listStatus||'');
  const outcomes = <div className={styles.leadActions}><button type="button" disabled={saving} title="Speichert den Anruf als erreicht und entfernt den Kontakt aus der aktuellen Anrufliste. Einen weiteren Anruf kannst du separat planen." onClick={()=>void save('reached')}>Erreicht</button><button type="button" disabled={saving} title="Nicht erreicht: Erinnerung wählen oder Vorgang ignorieren." onClick={()=>missed.current?.showModal()}>Nicht erreicht</button></div>;
  return <section className={styles.leadPlanner} aria-label="Nächsten Anruf planen">{compact && !removed && outcomes}{compact&&error?<p role="alert" className={styles.searchError}>{error}</p>:null}{compact&&notice?<p role="status">{notice}</p>:null}{lead.canReceiveCallback?<button type="button" className={styles.button} disabled={saving} onClick={()=>callbackDialog.current?.showModal()}>Rückruf erhalten</button>:null}<details><summary className={styles.leadPlannerHead}>Nächsten Anruf planen<ChevronDown size={16}/></summary><LeadStages lead={lead}/>

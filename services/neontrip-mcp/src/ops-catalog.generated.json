@@ -10075,6 +10075,14 @@
       "coverage": "WebRTC/SDP audio transport requires a connected microphone client."
     },
     {
+      "source": "src/app/api/ops/voice-copilot/recording/route.ts",
+      "sha256": "4677af15f7efd86d15ae5512730dde046292c85ae0fd8185beae6690648a6ccc",
+      "methods": [
+        "GET"
+      ],
+      "coverage": "Authenticated browser audio playback for consent-bound stored calls; binary audio is not exposed as an MCP operation."
+    },
+    {
       "source": "src/app/api/ops/voice-copilot/session/route.ts",
       "sha256": "e32e9e9b10638215ae1fae0cdebd272a50c7abb56f2cdf74e1bd273d91f9b069",
       "methods": [

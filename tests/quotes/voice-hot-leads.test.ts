@@ -316,3 +316,22 @@ test('daily workset returns all ranked candidates in one read and removes explic
   assert.equal(page.results.length,30);assert.equal(page.nextOffset,30);
  }finally{globalThis.fetch=oldFetch;for(const key of Object.keys(process.env))if(!(key in env))delete process.env[key];Object.assign(process.env,env);}
 });
+
+test('directory explains a confirmed purchase without treating other blocked requests as bought',async()=>{
+ const {voiceDirectoryAmounts}=await import('../../src/lib/ops/voice-hot-leads');
+ const oldFetch=globalThis.fetch,env={...process.env};
+ const customer='22222222-2222-4222-8222-222222222222',purchased='11111111-1111-4111-8111-111111111111',blocked='33333333-3333-4333-8333-333333333333';
+ const base={customer_id:customer,created_at:'2026-12-01T10:00:00Z',status:'new',deal_status:'open',blocked:true,additional_phones:[],offer_ids:[],revision:0};
+ try {
+  Object.assign(process.env,{SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic',NEONTRIP_OFFERS_BASE_URL:'https://offers.invalid',NEONTRIP_OFFERS_INTERNAL_API_KEY:'synthetic'});
+  globalThis.fetch=async input=>{const url=new URL(String(input));
+   if(url.pathname.endsWith('/voice_hot_lead_candidates'))return Response.json([{...base,id:purchased,request_id:purchased},{...base,id:blocked,request_id:blocked}]);
+   if(url.pathname.endsWith('/sales_call_cadence_state')){assert.equal(url.searchParams.get('purchase_signal'),'eq.true');assert.equal(url.searchParams.get('cadence_finished'),'eq.true');return Response.json([{request_id:purchased}]);}
+   return Response.json(url.hostname==='offers.invalid'?{results:[],nextCursor:null}:[]);
+  };
+  const {results}=await voiceDirectoryAmounts([customer]);
+  assert.equal(results.find(r=>r.id===purchased)?.purchaseCompleted,true);
+  assert.equal(results.find(r=>r.id===blocked)?.purchaseCompleted,false);
+  assert.ok(results.every(r=>!r.canSchedule));
+ } finally {globalThis.fetch=oldFetch;for(const key of Object.keys(process.env))if(!(key in env))delete process.env[key];Object.assign(process.env,env);}
+});
