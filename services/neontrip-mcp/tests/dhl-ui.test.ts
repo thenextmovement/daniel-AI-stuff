@@ -85,15 +85,19 @@ test("inline editors reprice changed data and discard the previous selection; ca
  assert.equal(root.querySelector("form"),null);assert.ok(root.textContent.includes("40 × 30 × 20 cm"));
 });
 test('live booking needs separate human confirmation showing price; review alone never books',async()=>{
- const w=new Window();const root=w.document.createElement('main');w.document.body.append(root);let booked=0,reviewed=0;
+ const w=new Window();const root=w.document.createElement('main');w.document.body.append(root);let booked=0,reviewed=0;const downloads:any[]=[];
  const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error('preview only');},undefined,{
  review:async()=>{reviewed++;return {confirmationToken:'secret',expiresAt:Date.now()+60000,offer,warning:'Kostenpflichtige Buchung'};},
- book:async()=>{booked++;return {booked:true,trackingNumber:'1234567890',reference:'ORDER-1',labelCount:1};},label:async()=>{},track:async()=>({}),
+ book:async()=>{booked++;return {booked:true,trackingNumber:'1234567890',reference:'ORDER-1',labelCount:2};},label:async(reference,index)=>{downloads.push({reference,index});if(index===1)throw Error('download failed');},track:async()=>({}),
  });
  view.render({id:'p',version:1,expiresAt:Date.now()+60000,mode:'preview',bookingEnabled:true,draft:{...draft,bookingDetails:{reference:'ORDER-1',description:'LED sign'}},offers:[offer],warnings:[]});
  (root.querySelector('input[type="radio"]') as any).click();root.querySelector<HTMLButtonElement>('.confirm-preview')!.click();await new Promise(r=>setImmediate(r));
- assert.equal(reviewed,1);assert.equal(booked,0);assert.ok(root.textContent.includes('42,50'));assert.ok(root.textContent.includes('Versanddaten bestätigen'));
+ assert.equal(reviewed,1);assert.equal(booked,0);assert.equal(downloads.length,0);assert.ok(root.textContent.includes('42,50'));assert.ok(root.textContent.includes('Versanddaten bestätigen'));
  const approve=root.querySelector<HTMLButtonElement>('.booking-review .confirm-preview')!;approve.click();approve.click();await new Promise(r=>setImmediate(r));assert.equal(booked,1);assert.ok(root.textContent.includes('1234567890'));assert.ok(root.textContent.includes('PDF herunterladen'));
+ assert.deepEqual(downloads,[{reference:'ORDER-1',index:0},{reference:'ORDER-1',index:1}]);
+ assert.match(root.textContent,/Download an Codex übergeben/);assert.match(root.textContent,/Download nicht bestätigt/);
+ Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find(b=>b.textContent==='PDF herunterladen 2')!.click();await new Promise(r=>setImmediate(r));
+ assert.equal(downloads.length,3);assert.equal(booked,1);
  view.dispose();w.happyDOM.abort();
 });
 

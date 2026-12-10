@@ -219,9 +219,20 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
      try{const booked=await booking.book(review.confirmationToken);if(!booked?.booked)throw Error("Keine bestätigte Buchung. Status im Chat prüfen, nicht erneut buchen.");
       if(expiredTimer)clearTimeout(expiredTimer);status.textContent="Gebucht · Sendungsnummer "+booked.trackingNumber+(booked.pickupConfirmation?" · Abholung bestätigt: "+booked.pickupConfirmation:review.pickup?" · Abholung NICHT bestätigt – bitte prüfen.":" · Keine zusätzliche Abholung.");
       panel.replaceChildren(el("h2","Versanddokumente"));
-      for(let index=0;index<booked.labelCount;index++){const download=el("button","PDF herunterladen "+(index+1));download.type="button";download.addEventListener("click",async()=>{try{await booking.label(booked.reference,index);}catch(e){status.textContent="PDF-Download fehlgeschlagen. Label im Chat für "+booked.reference+" erneut abrufen; nicht neu buchen.";}});panel.append(download);}
+      const downloads:Array<()=>Promise<void>>=[];
+      for(let index=0;index<booked.labelCount;index++){
+       const download=el("button","PDF herunterladen "+(index+1));download.type="button";
+       const downloadStatus=el("p","","hint");downloadStatus.setAttribute("role","status");
+       const save=async()=>{if(download.disabled)return;download.disabled=true;downloadStatus.textContent="PDF "+(index+1)+" wird heruntergeladen …";
+        try{await booking.label(booked.reference,index);downloadStatus.textContent="PDF "+(index+1)+": Download an Codex übergeben. Im lokalen Download-Ordner prüfen.";}
+        catch{downloadStatus.textContent="PDF "+(index+1)+": Download nicht bestätigt. Bitte erneut herunterladen oder das Label im Chat für "+booked.reference+" abrufen. Sendung ist bereits gebucht – nicht erneut buchen.";}
+        finally{download.disabled=false;}
+       };
+       download.addEventListener("click",()=>void save());panel.append(download,downloadStatus);downloads.push(save);
+      }
       if(!booked.labelCount)panel.append(el("p","Label fehlt. Sendung ist gebucht – nicht erneut buchen. Bitte bei DHL prüfen."));
       const track=el("button","Tracking aktualisieren");track.type="button";track.addEventListener("click",async()=>{track.disabled=true;try{const result=await booking.track(booked.reference);const output=el("pre",JSON.stringify(result,null,2));panel.querySelector("pre")?.remove();panel.append(output);}catch{status.textContent="Tracking derzeit nicht verfügbar. Später erneut prüfen.";}finally{track.disabled=false;}});panel.append(track);
+      for(const save of downloads)await save();
      }catch(e){status.textContent=e instanceof Error?e.message:"Ergebnis unklar. Nicht erneut buchen; Status im Chat prüfen.";}
     });
     return;
