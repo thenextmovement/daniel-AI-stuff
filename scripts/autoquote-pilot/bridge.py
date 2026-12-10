@@ -10,6 +10,9 @@ import subprocess
 import sys
 import tempfile
 
+from correction import classify
+from trello_live import get_card
+
 CARD = "6b1a995ed8ce8f368d7e371f"
 BOARD = "63d10c34105771f01ccf4296"
 LIST = "6b1a8638fbead44d363b97ba"
@@ -29,8 +32,10 @@ FIELDS = {
 def mcp(tool, job_file):
     tool_name = {"trello": "get_current_card", "supabase_quoting": "get_offer_references"}[tool]
     job = json.loads(Path(job_file).read_text())
-    value = job["card"] if tool == "trello" else job["positions"]
-    tools = [{"name": tool_name, "description": "Read the current n8n job snapshot from " + tool,
+    value = None if tool == "trello" else job["positions"]
+    description = ("Read the authorized pilot card directly from Trello" if tool == "trello"
+                   else "Read the current Supabase quoting references supplied by n8n")
+    tools = [{"name": tool_name, "description": description,
               "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
               "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}}]
     for line in sys.stdin:
@@ -46,6 +51,11 @@ def mcp(tool, job_file):
         elif method == "tools/list":
             result["result"] = {"tools": tools}
         elif method == "tools/call" and request["params"].get("name") == tool_name:
+            if tool == "trello":
+                value = get_card()
+                if "actions" in job["card"]:
+                    allowed = {a["id"] for a in job["card"]["actions"]}
+                    value["actions"] = [a for a in value["actions"] if a["id"] in allowed]
             result["result"] = {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}]}
         elif method == "ping":
             result["result"] = {}
@@ -60,6 +70,9 @@ def run(command):
         raise ValueError("Skill digest mismatch")
     if command == "autoquote-health-v1":
         print(json.dumps({"host": os.uname().nodename, "skillSha256": SKILL_HASH}))
+        return
+    if command.startswith("autoquote-correction-v1 "):
+        classify(command.split(" ", 1)[1], Path(__file__).resolve(), skill_bytes.decode())
         return
     match = re.fullmatch(r"autoquote-hamburg-v1 ([A-Za-z0-9_-]{1,95000})", command)
     if not match:
@@ -141,6 +154,6 @@ if __name__ == "__main__":
             mcp(*sys.argv[2:])
         else:
             run(os.environ.get("SSH_ORIGINAL_COMMAND", ""))
-    except (ValueError, KeyError, StopIteration, RuntimeError, subprocess.TimeoutExpired) as exc:
+    except (ValueError, KeyError, StopIteration, RuntimeError, subprocess.SubprocessError) as exc:
         print("AutoQuote pilot failed: " + (str(exc) if isinstance(exc, (ValueError, RuntimeError)) else type(exc).__name__), file=sys.stderr)
         sys.exit(1)
