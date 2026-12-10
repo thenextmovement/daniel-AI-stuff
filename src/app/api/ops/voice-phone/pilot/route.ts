@@ -1,3 +1,5 @@
+import {listVoiceDirectory} from "@/lib/ops/voice-directory";
+import {exactIncomingCustomer} from "@/lib/ops/voice-phone-incoming";
 import {parsePhoneNumberFromString} from "libphonenumber-js";
 import {NextRequest,NextResponse} from "next/server";
 import {authorizeVoiceCopilotApi,readVoiceCopilotJson,voiceCopilotApiFailure} from "@/lib/ops/voice-copilot-api";
@@ -7,11 +9,18 @@ import {loadVoiceContextRecord} from "@/lib/ops/voice-context-record";
 import {voiceDirectoryAmounts} from "@/lib/ops/voice-hot-leads";
 import {customerPhones} from "@/lib/ops/voice-customer-phones";
 import {requireVoiceUuid} from "@/lib/ops/voice-platform-contract";
-import {pilotRequest,type PilotCall} from "@/lib/ops/voice-pilot";
+import {pilotRequest,INBOUND_STAFF,type PilotCall} from "@/lib/ops/voice-pilot";
 import {supabaseRequest} from "@/lib/quotes/supabase-rest";
 import {QuoteValidationError} from "@/lib/quotes/validation";
 export const dynamic="force-dynamic";
 const reply=(body:unknown)=>NextResponse.json(body,{headers:{"cache-control":"no-store"}});
+const callerNames=new Map<string,{name:string;until:number}>();
+async function callerName(phone:string){
+ if(!phone)return "Unbekannte Rufnummer";
+ const cached=callerNames.get(phone);if(cached&&cached.until>Date.now())return cached.name;
+ try{const d=await listVoiceDirectory(phone);const customer=exactIncomingCustomer(phone,d.results,d.nextOffset);const name=customer?.displayName||customer?.company||"";
+ if(callerNames.size>200)callerNames.clear();callerNames.set(phone,{name,until:Date.now()+60000});return name;}catch{return "";}
+}
 async function identity(){const current=await currentPhoneDevice();if(!current)throw new QuoteValidationError("Bitte verbinde diesen Laptop zuerst mit deinem persönlichen Telefonkonto.",["phone_identity_required"],403);return current;}
 export async function GET(request:NextRequest){
  const denied=await authorizeVoiceCopilotApi(request);if(denied)return denied;
@@ -20,16 +29,43 @@ export async function GET(request:NextRequest){
   if(process.env.OPS_PILOT_ENABLED!=="true")return reply({enabled:false});
   const id=request.nextUrl.searchParams.get("id");
   if(id){const {call}=await pilotRequest<{call:PilotCall}>("/calls/"+requireVoiceUuid(id,"Anruf"));if(call.staffId!==current.staff.id||call.deviceId!==current.device.id)throw new QuoteValidationError("Falsche Telefonzuordnung.",[],403);return reply({call});}
-  const config=await pilotRequest<{ready:boolean;sipUsername:string;sipPassword:string}>("/config");
+  if(request.nextUrl.searchParams.has("incoming")){
+   if(current.staff.id!==INBOUND_STAFF)return reply({incoming:[]});
+   const {calls}=await pilotRequest<{calls:PilotCall[]}>("/calls");
+   return reply({incoming:await Promise.all(calls.filter(c=>c.direction==="inbound"&&c.staffId===current.staff.id&&c.state==="ringing"&&(c.expiresAt||0)>Date.now()).map(async c=>({id:c.id,phone:c.phone,expiresAt:c.expiresAt,displayName:await callerName(c.phone)})))});
+  }
+  const config=await pilotRequest<{ready:boolean;sipUsername:string;sipPassword:string;incomingPublicKey:string}>("/config");
   const {calls}=await pilotRequest<{calls:PilotCall[]}>("/calls");
-  return reply({enabled:true,...config,active:calls.find(c=>c.state!=="ended"&&c.deviceId===current.device.id)||null});
+  return reply({enabled:true,...config,incomingEnabled:current.staff.id===INBOUND_STAFF,active:calls.find(c=>c.state!=="ended"&&c.deviceId===current.device.id)||null});
  }catch(error){return voiceCopilotApiFailure(error,"pilot_status");}
 }
 export async function POST(request:NextRequest){
  const denied=await authorizeVoiceCopilotApi(request);if(denied)return denied;
  try{
   if(!phoneRequestIsSameOrigin(request.headers.get("origin"),request.headers.get("x-forwarded-host")||request.headers.get("host"),request.headers.get("sec-fetch-site"),process.env.NODE_ENV==="production"))throw new QuoteValidationError("Unzulässige Telefonaktion.",[],403);
-  const current=await identity();const input=await readVoiceCopilotJson(request);const id=requireVoiceUuid(input.id,"Anruf");
+  const current=await identity();const input=await readVoiceCopilotJson(request);
+  if(input.action==="subscribe"){
+   if(current.staff.id!==INBOUND_STAFF)throw new QuoteValidationError("Eingehende Anrufe sind nur für Fabienne im Test aktiv.",[],403);
+   return reply(await pilotRequest("/incoming/subscription",{staffId:current.staff.id,deviceId:current.device.id,expiresAt:current.device.expires_at,subscription:input.subscription}));
+  }
+  const id=requireVoiceUuid(input.id,"Anruf");
+  if(input.action==="accept"||input.action==="associate"){
+   if(current.staff.id!==INBOUND_STAFF)throw new QuoteValidationError("Eingehender Test nicht freigegeben.",[],403);
+   const {call}=await pilotRequest<{call:PilotCall}>("/calls/"+id);
+   if(call.direction!=="inbound"||call.staffId!==current.staff.id)throw new QuoteValidationError("Anruf nicht gefunden.",[],404);
+   if(input.action==="associate"){
+    if(call.deviceId!==current.device.id)throw new QuoteValidationError("Anruf gehört zu einem anderen Telefon.",[],403);
+    const customerId=input.customerId===null?null:requireVoiceUuid(input.customerId,"Kunde");
+    if(customerId&&!(await supabaseRequest<Array<{id:string}>>("master_customers",{},{select:"id",id:"eq."+customerId,limit:1})).length)throw new QuoteValidationError("Kunde nicht gefunden.",[],404);
+    return reply(await pilotRequest("/calls/"+id+"/associate",{staffId:current.staff.id,deviceId:current.device.id,customerId}));
+   }
+   if(!["ringing","reserved"].includes(call.state)||(call.expiresAt||0)<=Date.now())throw new QuoteValidationError("Dieser Anruf ist nicht mehr verfügbar.",[],409);
+   // Insert-first ownership claim: the primary key prevents two devices accepting the same call.
+   const existing=await supabaseRequest<Array<{device_id:string;staff_id:string;direction:string}>>("voice_pilot_calls",{},{select:"device_id,staff_id,direction",id:"eq."+id,limit:1});
+   if(existing.length&&(existing[0].device_id!==current.device.id||existing[0].staff_id!==current.staff.id||existing[0].direction!=="inbound"))throw new QuoteValidationError("Der Anruf wird bereits auf einem anderen Telefon angenommen.",[],409);
+   if(!existing.length)await supabaseRequest("voice_pilot_calls",{method:"POST",body:JSON.stringify({id,staff_id:current.staff.id,device_id:current.device.id,customer_id:null,request_id:null,phone:call.phone,stage:"free",direction:"inbound",created_at:new Date(call.createdAt).toISOString(),status_snapshot:{staffName:current.staff.display_name,incoming:true,customerAssociation:"none"}})});
+   return reply(await pilotRequest("/calls/"+id+"/accept",{staffId:current.staff.id,deviceId:current.device.id}));
+  }
   if(input.action==="stop"){
    const [row]=await supabaseRequest<Array<{id:string;staff_id:string;device_id:string;customer_id:string|null;request_id:string|null;stage:string;phone:string}>>("voice_pilot_calls",{},{select:"id,staff_id,device_id,customer_id,request_id,stage,phone",id:"eq."+id,staff_id:"eq."+current.staff.id,device_id:"eq."+current.device.id,limit:1});
    if(!row)throw new QuoteValidationError("Anrufzuordnung noch nicht bestätigt.",[],409);

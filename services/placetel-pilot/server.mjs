@@ -1,3 +1,4 @@
+import {IncomingPush} from "./incoming-push.mjs";
 import {recordingAudio,processRecordings} from "./recordings.mjs";
 import http from "node:http";
 import {readFileSync} from "node:fs";
@@ -15,6 +16,10 @@ async function ari(method,path,query={}){
  return response.status===204?null:response.json();
 }
 const controller=new PilotController(calls,ari);
+const incomingPush=new IncomingPush("/data/incoming-push.json",async entry=>{
+ const response=await fetch("https://ops.neontrip.de/api/internal/voice-pilot-events",{method:"POST",headers:{authorization:"Bearer "+secret.apiToken,"content-type":"application/json"},body:JSON.stringify({kind:"push_authorize",staffId:entry.staffId,deviceId:entry.deviceId}),signal:AbortSignal.timeout(8000)});
+ if(!response.ok)throw new Error("push_identity_unconfirmed");return (await response.json()).allowed===true;
+});
 let connecting=false;
 function connect(){
  if(connecting)return;connecting=true;
@@ -36,12 +41,23 @@ const server=http.createServer(async(req,res)=>{
  if(req.url==="/health")return reply(controller.ready?200:503,{ready:controller.ready});
  if(!auth(req))return reply(401,{error:"unauthorized"});
  try{
-  if(req.method==="GET"&&req.url==="/config")return reply(200,{ready:controller.ready,sipUsername:"ops-pilot",sipPassword:secret.sipPassword});
+  if(req.method==="GET"&&req.url==="/config")return reply(200,{ready:controller.ready,sipUsername:"ops-pilot",sipPassword:secret.sipPassword,incomingPublicKey:incomingPush.publicKey()});
   if(req.method==="GET"&&req.url==="/calls")return reply(200,{calls:calls.list()});
   if(req.method==="POST"&&req.url==="/calls"){
    if(!controller.ready)return reply(503,{error:"phone_unavailable"});
    let body="";for await(const chunk of req){body+=chunk;if(body.length>8000)throw new Error("payload_too_large");}
    return reply(200,{call:calls.reserve(JSON.parse(body))});
+  }
+  if(req.method==="POST"&&req.url==="/incoming/subscription"){
+   let body="";for await(const chunk of req){body+=chunk;if(body.length>8000)throw new Error("payload_too_large");}
+   return reply(200,incomingPush.subscribe(JSON.parse(body)));
+  }
+  const incoming=req.url?.match(/^\/calls\/([a-f0-9-]{36})\/(accept|associate)$/);
+  if(incoming&&req.method==="POST"){
+   if(!controller.ready)throw new Error("phone_unavailable");
+   let body="";for await(const chunk of req){body+=chunk;if(body.length>8000)throw new Error("payload_too_large");}
+   const input=JSON.parse(body);
+   return reply(200,{call:incoming[2]==="accept"?calls.acceptIncoming(incoming[1],input.staffId,input.deviceId):calls.associateIncoming(incoming[1],input.staffId,input.deviceId,input.customerId)});
   }
   const audio=req.url?.match(/^\/calls\/([a-f0-9-]{36})\/audio(?:\/(operator|customer))?$/);
   if(audio&&req.method==="GET") {
@@ -79,7 +95,7 @@ server.listen(Number(process.env.PORT||8766),"0.0.0.0");connect();
 // Retry durable snapshots independently of the browser. A failed acknowledgement never drops data.
 const synced=new Map();let syncing=false;
 setInterval(async()=>{if(syncing)return;syncing=true;try{
- for(const row of calls.list()){
+ for(const row of calls.list().filter(r=>r.deviceId)){
   if(synced.get(row.id)===row.revision)continue;
   try{const response=await fetch("https://ops.neontrip.de/api/internal/voice-pilot-events",{method:"POST",headers:{authorization:"Bearer "+secret.apiToken,"content-type":"application/json"},body:JSON.stringify(row),signal:AbortSignal.timeout(8000)});if(!response.ok)throw new Error();synced.set(row.id,row.revision);}catch{console.error("pilot_tracking_sync_unconfirmed",row.id);}
  }
@@ -92,7 +108,7 @@ setInterval(async()=>{
   const faults=new Set();
   if(!controller.ready)faults.add("phone_unavailable");
   if(calls.list().some(r=>r.state==="stopping"&&Date.now()-r.cancelRequestedAt>=30000))faults.add("hangup_unconfirmed");
-  if(calls.list().some(r=>synced.get(r.id)!==r.revision&&Date.now()-r.createdAt>=30000))faults.add("tracking_unconfirmed");
+  if(calls.list().some(r=>r.deviceId&&synced.get(r.id)!==r.revision&&Date.now()-r.createdAt>=30000))faults.add("tracking_unconfirmed");
   if(calls.list().some(r=>r.recordingStatus==="failed"||(r.state==="ended"&&["ready","processing"].includes(r.recordingStatus)&&Date.now()-r.endedAt>600000)))faults.add("recording_unconfirmed");
   for(const code of ["phone_unavailable","hangup_unconfirmed","tracking_unconfirmed","recording_unconfirmed"]){
    if(!faults.has(code)){faultSince.delete(code);continue;}
@@ -126,3 +142,5 @@ setInterval(async()=>{
   })));
  }finally{samplingQuality=false;}
 },5000);
+
+let pushing=false;setInterval(async()=>{if(pushing)return;pushing=true;try{for(const r of calls.list())await incomingPush.notify(r);}catch{console.error("incoming_notification_unconfirmed");}finally{pushing=false;}},2000);

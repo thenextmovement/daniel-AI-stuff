@@ -1,0 +1,60 @@
+"use client";
+import {useEffect,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
+import styles from './phone-central.module.css';
+type Incoming={id:string;phone:string;expiresAt:number;displayName?:string};
+export function PilotIncoming({publicKey,busy,onAccept}:{publicKey:string;busy:boolean;onAccept:(id:string)=>Promise<void>}){
+ const [incoming,setIncoming]=useState<Incoming[]>([]);const [enabled,setEnabled]=useState(false);const [error,setError]=useState('');
+ const worker=useRef<ServiceWorkerRegistration|null>(null);const dismissed=useRef(new Set<string>());const prior=useRef<string[]>([]);
+ async function enable(ask:boolean){
+  if(!('serviceWorker' in navigator)||!('Notification' in window)){setError('Dieser Browser unterstützt keine Anrufmeldungen. Bitte Chrome verwenden.');return;}
+  if(ask&&Notification.permission==='default')await Notification.requestPermission();
+  if(Notification.permission!=='granted'){if(ask)setError('Bitte Benachrichtigungen für OPS in Chrome und macOS zulassen.');return;}
+  try{
+   const registration=await navigator.serviceWorker.register('/ops-incoming-sw.js',{scope:'/'});await navigator.serviceWorker.ready;worker.current=registration;
+   const bytes=Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+   const subscription=await registration.pushManager.getSubscription()||await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
+   const response=await fetch('/api/ops/voice-phone/pilot',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'subscribe',subscription})});
+   if(!response.ok)throw new Error();setEnabled(true);setError('');
+  }catch{setError('Anrufmeldungen noch nicht aktiviert. Bitte erneut versuchen.');}
+ }
+ useEffect(()=>{void enable(false);},[publicKey]);
+ useEffect(()=>{
+  let live=true,running=false;
+  const poll=async()=>{
+   if(running)return;running=true;
+   try{
+    const response=await fetch('/api/ops/voice-phone/pilot?incoming=1',{cache:'no-store'});if(!response.ok)throw new Error();const data=await response.json();if(!live)return;
+    const calls:Incoming[]=data.incoming||[];
+    for(const id of prior.current.filter(id=>!calls.some(c=>c.id===id)))worker.current?.active?.postMessage({type:'incoming-close',id});
+    prior.current=calls.map(c=>c.id);
+    for(const call of calls){
+     if(localStorage.getItem('ops-dismissed-'+call.id))dismissed.current.add(call.id);
+     if(enabled&&worker.current?.active){const channel=new MessageChannel();channel.port1.onmessage=e=>{if(e.data.dismissed){dismissed.current.add(call.id);setIncoming(current=>current.filter(c=>c.id!==call.id));}channel.port1.close();};worker.current.active.postMessage({type:'incoming-show',call},[channel.port2]);}
+    }
+    setIncoming(calls.filter(c=>!dismissed.current.has(c.id)));
+   }catch{if(live)setError('Eingehende Anrufe können gerade nicht geprüft werden.');}finally{running=false;}
+  };
+  void poll();const timer=setInterval(()=>void poll(),2500);
+  const focus=()=>void poll();window.addEventListener('focus',focus);
+  return()=>{live=false;clearInterval(timer);window.removeEventListener('focus',focus);};
+ },[enabled]);
+ function dismiss(id:string){dismissed.current.add(id);localStorage.setItem('ops-dismissed-'+id,'1');worker.current?.active?.postMessage({type:'incoming-dismiss',id});setIncoming(current=>current.filter(c=>c.id!==id));}
+ const first=incoming[0];
+ return <>
+  <div style={{fontSize:13,marginTop:8}}>{enabled?<span>Stille Anrufmeldungen für Fabienne aktiv</span>:<button type="button" className={styles.button} onClick={()=>void enable(true)}>Anrufmeldungen zulassen</button>}{error&&<p role="status">{error}</p>}</div>
+  {first&&typeof document!=='undefined'&&createPortal(<section role="dialog" aria-label="Eingehender Anruf" style={{position:'fixed',bottom:24,right:24,zIndex:10000,background:'white',border:'1px solid #c9d7cf',borderRadius:18,boxShadow:'0 12px 48px #0003',padding:24,width:'min(380px,calc(100vw - 48px))',color:'#22372d',fontFamily:'-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif',boxSizing:'border-box'}}>
+   <button type="button" aria-label="Diesen Anruf ausblenden" onClick={()=>dismiss(first.id)} style={{float:'right',background:'none',border:0,fontSize:24,cursor:'pointer'}}>×</button>
+   <strong>Eingehender Anruf</strong><p style={{fontSize:20,fontWeight:600}}>{first.displayName||first.phone||'Unbekannte Rufnummer'}</p>
+   {first.displayName&&<p>{first.phone}</p>}<p>Erst mit „Abnehmen“ wird verbunden.</p>
+   <button type="button" className={styles.button+' '+styles.primary} style={{background:'#21714d',color:'#fff',border:'1px solid #21714d',font:'inherit'}} disabled={busy} onClick={()=>void onAccept(first.id).then(()=>{worker.current?.active?.postMessage({type:'incoming-close',id:first.id});setIncoming(current=>current.filter(c=>c.id!==first.id));})}>Abnehmen</button>
+   <small style={{display:'block',marginTop:12}}>× blendet nur diesen Anruf aus. Der nächste wird wieder angezeigt.</small>
+  </section>,document.body)}
+ </>;
+}
+export function IncomingCustomer({callId,customerId,onChange}:{callId:string;customerId:string|null;onChange:(call:import('@/lib/ops/voice-pilot').PilotCall)=>void}){
+ const [query,setQuery]=useState('');const [results,setResults]=useState<Array<{customerId:string;displayName:string;email?:string;company?:string}>>([]);const [selected,setSelected]=useState('');const [error,setError]=useState('');const [saving,setSaving]=useState(false);
+ useEffect(()=>{if(query.trim().length<2){setResults([]);return;}const abort=new AbortController();const timer=setTimeout(()=>{void fetch('/api/ops/voice-copilot/context?directory=1&query='+encodeURIComponent(query),{signal:abort.signal,cache:'no-store'}).then(async r=>{if(!r.ok)throw new Error();return r.json();}).then(data=>setResults(data.results||[])).catch(()=>{if(!abort.signal.aborted)setError('Kundensuche momentan nicht verfügbar.');});},300);return()=>{clearTimeout(timer);abort.abort();};},[query]);
+ async function assign(id:string|null,name=''){setSaving(true);setError('');try{const r=await fetch('/api/ops/voice-phone/pilot',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'associate',id:callId,customerId:id})});if(!r.ok)throw new Error();onChange((await r.json()).call);setSelected(name);setQuery('');}catch{setError('Zuordnung nicht gespeichert. Bitte erneut versuchen.');}finally{setSaving(false);}}
+ return <details><summary>Kunde zuordnen (optional)</summary><p>{customerId?'Zugeordnet: '+(selected||'Kunde'):'Ohne Kundenzuordnung'}</p>{customerId&&<button type="button" disabled={saving} onClick={()=>void assign(null)}>Zuordnung entfernen</button>}<input aria-label="Kunde für eingehendes Gespräch suchen" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name, E-Mail oder Rufnummer …"/>{results.map(c=><button type="button" key={c.customerId} disabled={saving} style={{display:'block',marginTop:8}} onClick={()=>void assign(c.customerId,c.displayName)}>{c.displayName}{c.company?' · '+c.company:''}</button>)}{error&&<p role="alert">{error}</p>}</details>;
+}
