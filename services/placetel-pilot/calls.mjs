@@ -1,3 +1,5 @@
+import {parsePhoneNumberFromString} from "libphonenumber-js";
+import {randomUUID} from "node:crypto";
 import {existsSync,readFileSync,writeFileSync,renameSync,mkdirSync,openSync,fsyncSync,closeSync} from "node:fs";
 import {dirname} from "node:path";
 export const PILOT_STAFF="c618927b-6b4e-425d-917a-be72e7b905bf";
@@ -17,6 +19,26 @@ export class PilotCalls {
   if(this.rows[input.id]){if(fields.some(k=>this.rows[input.id][k]!==input[k]))throw new Error("call_binding_conflict");return this.get(input.id);}
   if(this.list().some(r=>r.state!=="ended"&&r.staffId===input.staffId))throw new Error("call_already_active");
   this.rows[input.id]={...Object.fromEntries(fields.map(k=>[k,input[k]])),state:"reserved",direction:"outbound",createdAt:this.clock(),expiresAt:this.clock()+90000,agentChannel:null,customerChannel:"pilot-"+input.id,answeredAt:null,disconnectedAt:null,durationConfirmed:false,endedAt:null,talkSeconds:0,cancelRequestedAt:null,trackingSynced:false};this.save();return this.get(input.id);
+ }
+ receiveIncoming(channel,phone){
+  const existing=this.list().find(r=>r.customerChannel===channel);if(existing)return existing;
+  if(typeof channel!=="string"||!channel||channel.length>150)throw new Error("invalid_channel");
+  const id=randomUUID();
+  const parsed=typeof phone==="string"?parsePhoneNumberFromString(phone,"DE"):undefined;
+  this.rows[id]={id,staffId:"0f828912-0611-4c89-a8d5-89ff52a6c202",deviceId:null,customerId:null,requestId:null,stage:"free",phone:parsed?.isValid()?parsed.number:"",direction:"inbound",state:"ringing",createdAt:this.clock(),expiresAt:this.clock()+60000,agentChannel:null,customerChannel:channel,answeredAt:null,disconnectedAt:null,durationConfirmed:false,endedAt:null,talkSeconds:0,cancelRequestedAt:null,trackingSynced:false};
+  this.save();return this.get(id);
+ }
+ acceptIncoming(id,staffId,deviceId){
+  const r=this.rows[id];
+  if(!r||r.direction!=="inbound"||r.staffId!==staffId||typeof deviceId!=="string"||!deviceId||deviceId.length>100)throw new Error("pilot_not_allowed");
+  if(r.state==="reserved"&&r.deviceId===deviceId&&this.clock()<r.expiresAt)return this.get(id);
+  if(r.state!=="ringing"||this.clock()>=r.expiresAt)throw new Error("call_not_dispatchable");
+  if(this.list().some(other=>other.id!==id&&other.staffId===staffId&&!["ringing","ended"].includes(other.state)))throw new Error("call_already_active");
+  r.deviceId=deviceId;r.state="reserved";r.expiresAt=Math.min(r.expiresAt,this.clock()+20000);this.save();return this.get(id);
+ }
+ associateIncoming(id,staffId,deviceId,customerId){
+  const r=this.rows[id];if(!r||r.direction!=="inbound"||r.staffId!==staffId||r.deviceId!==deviceId||!["reserved","dialing","connected"].includes(r.state)||(customerId!==null&&!(/^[a-f0-9-]{36}$/).test(customerId)))throw new Error("pilot_not_allowed");
+  r.customerId=customerId;this.save();return this.get(id);
  }
  recording(id,status,duration){const r=this.rows[id];if(!r)throw new Error("call_missing");if(r.recordingStatus==="complete"||(["ready","processing"].includes(r.recordingStatus)&&["starting","recording"].includes(status)))return;r.recordingStatus=status;if(Number.isFinite(duration))r.recordingSeconds=duration;this.save();}
  recordingChannel(id,role,status,offsetMs){
