@@ -1,5 +1,19 @@
 # NEONTRIP paid purchase measurement — release candidate
 
+## Focused consent-pixel repair — 2026-12-10
+
+The October rollout description below is historical; it is not the current release state. On 10 December the live public Shopify configuration still advertises custom pixel `292290827`, “NEONTRIP Messwiderruf”, script version `1`. The current repository source reproduces one irreversible revoke request on `checkout_started` with initial `marketingAllowed:false` / `analyticsProcessingAllowed:false`, without any `visitorConsentCollected` event. Initial effective processing flags do not prove an explicit withdrawal.
+
+The focused candidate changes only the revoke-only custom pixel and its tests: a consent-collection event must first be observed before an effective denial can call the existing revoke endpoint. Initial unknown/false states do not grant permission, emit purchases, upload conversions, or mutate the stored context. A real observed denial still uses the existing conservative all-purpose revocation; purpose-specific backend consent reduction is not implemented by this pixel-only repair. Already revoked contexts are never restored. A provider response is credited only to the same checkout reference that was actually sent.
+
+Validation: seven isolated VM tests plus JavaScript syntax check; the old initial-false failure was reproduced first. Cases cover initial unknown/false followed by grant, explicit denial before or after a checkout reference, no grant/restoration API, later newly consented checkout, duplicate acknowledgements, retry only on a natural event, invalid/ambiguous capability, and an in-flight response for a previous checkout. No production checkout, test conversion, or real revocation was sent.
+
+For deployment, first read and back up the exact currently installed Shopify pixel code, compare against this repository's pre-change source, then replace only that custom pixel's code and save. Preserve pixel identity, privacy settings and all other pixels. Re-read the complete code after saving and compare its hash. The existing user-approved direct pixel repair is separate from publishing this repository commit: any potentially deploying Ops main push still requires approval of the exact clean commit under `AGENTS.md`. Runtime revocation and later natural purchase attribution remain separate evidence after code publication. No existing historical identifiers may be restored or invented.
+
+Separately verified: the live Ausleger frontend `commerce/direct.mjs` and `commerce/measurement.mjs` match the previously prepared 8 December attribution repair hashes (`680d5411bbd3b6bd511f70647f81b5cdfdc25c108a727a17e211c1eebf22bb1e` and `c5cedc1a5c4da80c2b690758252a1e003154b8a601023e69f2fb8bab3df0b591`). Offers `origin/main` includes its backend commit `3683f118c7df8c12ef26729ef388a9a218e3cd59`. These paths are preserved, not reimplemented. The public Offers health endpoint returns only `ok:true`; that is not proof of the deployed SHA or real purchase attribution.
+
+Sources: [Shopify effective privacy permissions](https://shopify.dev/docs/api/customer-privacy), [Shopify pixel privacy and consent events](https://shopify.dev/docs/api/web-pixels-api/pixel-privacy).
+
 Status: implemented locally on 2026-10-20; not migrated, installed, published or enabled in production.
 
 ## Contract and sources
