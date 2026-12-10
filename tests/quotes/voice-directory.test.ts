@@ -138,7 +138,7 @@ test("HTML gateway failures and malformed responses never become empty successfu
 });
 
 test("dial pad allows ordinary phone numbers but rejects control sequences and URL injection", () => {
-  assert.equal(dialPhoneNumber("030 123-4567"), "0301234567");
+  assert.equal(dialPhoneNumber("030 123-4567"), "+49301234567");
   assert.equal(dialPhoneNumber("+49 (30) 1234567"), "+49301234567");
   assert.equal(dialPhoneNumber("+49 (0)30 1234567"), "+49301234567");
   for (const value of ["", "+", "112", "*21*123456#", "123456;ext=1", "javascript:123456", "+49+30123456", "1".repeat(16)]) {
@@ -187,4 +187,9 @@ test("additional numbers find a customer without a primary number", async () => 
 test('phone actions show known conflict guidance without leaking arbitrary backend errors',async()=>{
  await assert.rejects(()=>readPhoneCentralResponse(Response.json({ok:false,error:'Dieser Eintrag wurde inzwischen geändert. Bitte aktualisieren.',issues:['revision_conflict']},{status:409}),'Fallback'),/inzwischen geändert/);
  await assert.rejects(()=>readPhoneCentralResponse(Response.json({ok:false,error:'secret backend detail'},{status:502}),'Fallback'),/^Error: Fallback$/);
+});
+
+
+test("dial numbers normalize country codes without replacing foreign countries", () => {
+ for (const [input, expected] of [["01771795303","+491771795303"],["0041 44 668 18 00","+41446681800"],["+41 (0)44 668 18 00","+41446681800"],["0043 1 58058","+43158058"],["+43 (0)1 58058","+43158058"],["+33 1 42 68 53 00","+33142685300"]]) assert.equal(dialPhoneNumber(input),expected);
 });

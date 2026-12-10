@@ -48,3 +48,16 @@ test("each of the six monthly bonuses starts exactly at its threshold",()=>{
  }
  for(const [turnover,total] of COMMISSION_TIERS)assert.equal(commissionTotal(turnover*100,0).signCents,total*100);
 });
+
+
+test("sale breakdown preserves credited totals and only links exact Shopify orders", async()=>{
+ const {commissionSales}=await import("../../src/lib/ops/voice-commission");
+ const rows=[{offer_id:"one",signed_at:"2026-12-01T10:00:00Z",sign_net_cents:12345},{offer_id:"two",signed_at:"2026-12-02T10:00:00Z",sign_net_cents:6789}];
+ const match={offer_id:"one",customer_name:"Testkunde",offer_number:"A/N TEST",shopify_order_id:"123456",shopify_order_name:"#123"};
+ const sales=commissionSales(rows,[match,match,{...match,offer_id:"other",shopify_order_id:"999"},{...match,offer_id:"two",shopify_order_id:"javascript:bad"}]);
+ assert.equal(sales.length,2);
+ assert.equal(sales.reduce((sum,sale)=>sum+sale.signNetCents,0),19134);
+ assert.equal(sales[0].shopifyOrders.length,1);
+ assert.equal(sales[0].shopifyOrders[0].url,"https://galaxybuzzdk.myshopify.com/admin/orders/123456");
+ assert.equal(sales[1].shopifyOrders.length,0);
+});

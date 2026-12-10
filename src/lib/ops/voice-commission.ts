@@ -33,3 +33,18 @@ export function liveTalkSeconds(call:{answeredAt:number|null;endedAt:number|null
  if(call.state==="ended")return call.talkSeconds;
  return Math.max(0,Math.floor(((call.endedAt??now)-call.answeredAt)/1000));
 }
+
+
+export type CommissionSale = {offerId:string;customerName:string;offerNumber:string;signedAt:string;signNetCents:number;shopifyOrders:{id:string;name:string;url:string}[]};
+export type CommissionSaleSource = {offer_id:string;customer_name:string|null;offer_number:string|null;shopify_order_id:string|null;shopify_order_name:string|null};
+export function commissionSales(rows:{offer_id:string;signed_at:string;sign_net_cents:number|null}[],sources:CommissionSaleSource[]):CommissionSale[] {
+ return rows.map(row=>{
+  const matches=sources.filter(source=>source.offer_id===row.offer_id);
+  const orders=new Map<string,CommissionSale["shopifyOrders"][number]>();
+  for(const source of matches){
+   const id=source.shopify_order_id?.replace(/^gid:\/\/shopify\/Order\//,"");
+   if(id&&/^\d+$/.test(id))orders.set(id,{id,name:source.shopify_order_name||id,url:"https://galaxybuzzdk.myshopify.com/admin/orders/"+id});
+  }
+  return {offerId:row.offer_id,customerName:matches.find(source=>source.customer_name)?.customer_name||"Kunde nicht hinterlegt",offerNumber:matches.find(source=>source.offer_number)?.offer_number||row.offer_id,signedAt:row.signed_at,signNetCents:Number(row.sign_net_cents),shopifyOrders:[...orders.values()]};
+ });
+}

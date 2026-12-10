@@ -1,9 +1,9 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {COMMISSION_BONUSES,COMMISSION_STAFF,canViewFabienneCommission,commissionBreakdown} from "@/lib/ops/voice-commission";
+import {COMMISSION_BONUSES,COMMISSION_STAFF,canViewFabienneCommission,commissionBreakdown,type CommissionSale} from "@/lib/ops/voice-commission";
 import {ArrowUpRight, ChevronDown, CircleAlert, Target, Wallet, X} from "lucide-react";
 import styles from "./commission-panel.module.css";
-type Data={month:string;signNetCents:number;extrasNetCents:number;creditedOffers:number;reviewOffers:number;commission:{totalCents:number;signCents:number;extraCents:number};tiers:[number,number][];nextGoal:number|null;callCoverage:{totalRequests:number;calledRequests:number;allCalledRequests:number;manuallyConfirmedRequests:number;percent:number};updatedAt:string};
+type Data={sales:CommissionSale[];month:string;signNetCents:number;extrasNetCents:number;creditedOffers:number;reviewOffers:number;commission:{totalCents:number;signCents:number;extraCents:number};tiers:[number,number][];nextGoal:number|null;callCoverage:{totalRequests:number;calledRequests:number;allCalledRequests:number;manuallyConfirmedRequests:number;percent:number};updatedAt:string};
 const money=(cents:number)=>new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"}).format(cents/100);
 function CommissionPlanner() {
  const [sign,setSign]=useState("89000"),[extras,setExtras]=useState("5000");
@@ -61,9 +61,10 @@ function CommissionPlanner() {
  </section>;
 }
 export function CommissionPanel({staffId}:{staffId?:string}) {
+ const salesDialog=useRef<HTMLDialogElement>(null);
  const dialog=useRef<HTMLDialogElement>(null);const [open,setOpen]=useState(false);const [data,setData]=useState<Data|null>(null);const [error,setError]=useState("");const [loading,setLoading]=useState(false);
  const allowed=canViewFabienneCommission(staffId);const own=staffId===COMMISSION_STAFF;
- useEffect(()=>{if(!allowed){dialog.current?.close();setOpen(false);setData(null);}},[allowed]);
+ useEffect(()=>{if(!allowed){salesDialog.current?.close();dialog.current?.close();setOpen(false);setData(null);}},[allowed]);
  useEffect(()=>{
   if(!open||!allowed)return;
   let live=true;const controller=new AbortController();let running=false;
@@ -84,7 +85,7 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
    <Wallet size={18} aria-hidden="true"/><span>{own?"Meine Provision & Ziele":"Fabiennes Provision & Ziele"}</span><ArrowUpRight size={17} aria-hidden="true"/>
   </button>
  </div>
- <dialog ref={dialog} onClose={()=>setOpen(false)} aria-labelledby="commission-title" className={styles.dialog}>
+ <dialog ref={dialog} onClose={()=>{salesDialog.current?.close();setOpen(false);}} aria-labelledby="commission-title" className={styles.dialog}>
   <header className={styles.header}>
    <div><p className={styles.eyebrow}>Telefonverkauf · {month||"Provision & Ziele"}</p><h2 id="commission-title">{own?"Deine Provision & Ziele":"Fabiennes Provision & Ziele"}</h2></div>
    <button type="button" className={styles.close} onClick={()=>dialog.current?.close()} aria-label="Provisionsansicht schließen"><X size={20} aria-hidden="true"/></button>
@@ -113,7 +114,7 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
      {data.callCoverage.manuallyConfirmedRequests>0&&<p className={styles.manualConfirmation}>{data.callCoverage.manuallyConfirmedRequests} davon manuell bestätigt</p>}
     </section>
     <dl className={styles.metrics}>
-     <div><dt>Schildumsatz netto</dt><dd>{money(data.signNetCents)}</dd></div>
+     <div><dt><button type="button" className={styles.salesTrigger} aria-label="Schildumsatz netto – Verkäufe anzeigen" onClick={()=>salesDialog.current?.showModal()}>Schildumsatz netto <ArrowUpRight size={14} aria-hidden="true"/></button></dt><dd><button type="button" className={styles.salesTrigger} aria-label="Verkäufe zum Schildumsatz anzeigen" onClick={()=>salesDialog.current?.showModal()}>{money(data.signNetCents)}</button></dd></div>
      <div><dt>Zubehör & Versand netto</dt><dd>{money(data.extrasNetCents)}</dd></div>
      <div><dt>Zugeordnete Abschlüsse</dt><dd>{data.creditedOffers}</dd></div>
     </dl>
@@ -128,5 +129,19 @@ export function CommissionPanel({staffId}:{staffId?:string}) {
    </>}
   </div>
   <footer className={styles.footer}><span>Vorläufige Berechnung · keine Auszahlung</span>{loading?<span role="status">Wird aktualisiert …</span>:data&&<span>Stand: {new Date(data.updatedAt).toLocaleString("de-DE",{timeZone:"Europe/Berlin",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}</span>}</footer>
+ </dialog>
+ <dialog ref={salesDialog} className={styles.dialog} aria-labelledby="commission-sales-title" onClick={event=>{if(event.target===event.currentTarget){const r=event.currentTarget.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)salesDialog.current?.close();}}}>
+  <header className={styles.header}><div><p className={styles.eyebrow}>{month}</p><h2 id="commission-sales-title">Verkäufe · Schildumsatz netto</h2></div><button type="button" className={styles.close} aria-label="Verkaufsliste schließen" onClick={()=>salesDialog.current?.close()}><X size={20}/></button></header>
+  <div className={styles.body}>
+   <p>Alle Abschlüsse, die in Fabiennes Schildumsatz für diesen Monat eingerechnet sind. Die Beträge enthalten nur die Schilder, ohne Mehrwertsteuer, Zubehör und Versand.</p>
+   {error&&<p role="alert" className={styles.notice}>{error}</p>}
+   <ul className={styles.salesList}>{data?.sales.map(sale=><li key={sale.offerId}>
+    <div><strong>{sale.customerName}</strong><span>{sale.offerNumber} · {new Date(sale.signedAt).toLocaleDateString("de-DE",{timeZone:"Europe/Berlin"})}</span></div>
+    <strong>{money(sale.signNetCents)}</strong>
+    <div className={styles.saleLinks}>{sale.shopifyOrders.length?sale.shopifyOrders.map(order=><a key={order.id} href={order.url} target="_blank" rel="noopener noreferrer">Shopify {order.name} <ArrowUpRight size={14}/></a>):<span>Shopify-Bestellung noch nicht verknüpft</span>}</div>
+   </li>)}</ul>
+   {data?.sales.length===0&&<p>Noch keine zugeordneten Verkäufe in diesem Monat.</p>}
+  </div>
+  <footer className={styles.footer}><span>{data?.creditedOffers??0} zugeordnete Abschlüsse</span><strong>Summe netto: {money(data?.signNetCents??0)}</strong></footer>
  </dialog></>;
 }

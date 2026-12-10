@@ -1,7 +1,11 @@
+import {parsePhoneNumberFromString} from "libphonenumber-js/core";
+import metadata from "libphonenumber-js/metadata.min.json";
+
 export function dialPhoneNumber(value: string) {
   if (!/^[+\d\s()./-]+$/.test(value)) return null;
-  const phone = value.replace(/^(\+|00)49\s*\(0\)/, "$149").replace(/[\s()./-]/g, "");
-  return /^\+?\d{6,15}$/.test(phone) ? phone : null;
+  const normalized = value.trim().replace(/^00/, "+");
+  const phone = parsePhoneNumberFromString(normalized, "DE", metadata);
+  return phone?.isPossible() ? phone.number : null;
 }
 
 export async function readPhoneCentralResponse<T>(response: Response, fallback: string): Promise<T> {
