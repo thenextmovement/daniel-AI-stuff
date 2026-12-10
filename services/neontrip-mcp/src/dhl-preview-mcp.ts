@@ -1,6 +1,6 @@
 import {registerDhlBookingTools} from "./dhl-booking-mcp.js";
 import {readFileSync} from "node:fs";
-import {randomUUID} from "node:crypto";
+import {randomUUID,createHash} from "node:crypto";
 import {fileURLToPath} from "node:url";
 import {resolve,dirname} from "node:path";
 import {z} from "zod";
@@ -9,7 +9,7 @@ import {registerAppTool,registerAppResource} from "@modelcontextprotocol/ext-app
 import {draftSchema,type Draft,type PreviewStore,type Offer,type Preview} from "./dhl-preview.js";
 import type {Identity} from "./types.js";
 import type {AuditSink} from "./audit.js";
-export const DHL_UI_URI="ui://neontrip/dhl-preview.html";
+export const DHL_UI_URI="ui://neontrip/dhl-preview-"+createHash("sha256").update(readDhlUi()).digest("hex").slice(0,16)+".html";
 export type DhlPreviewContext={booking?:import("./dhl-booking.js").BookingService;onPreview?:(preview:Preview)=>void;store:PreviewStore;rates:(draft:Draft)=>Promise<{offers:Offer[];warnings:string[]}>};
 const reference=z.object({previewId:z.uuid(),version:z.number().int().positive()}).strict();
 const prepare=z.object({draft:draftSchema,previous:reference.optional()}).strict();
@@ -50,6 +50,6 @@ export function registerDhlPreviewTools(server:McpServer,identity:Identity,conte
    return result;
   });
  }
- if(context.booking)registerDhlBookingTools(server,identity,context.booking,audit);
- registerAppResource(server,"DHL Versandvorschau",DHL_UI_URI,{},async()=>({contents:[{uri:DHL_UI_URI,mimeType:"text/html;profile=mcp-app",text:readDhlUi(),_meta:{"openai/ui":{availableDisplayModes:["inline"],preferredDisplayMode:"inline"},ui:{csp:{connectDomains:[],resourceDomains:[]}}}}]}));
+ if(context.booking)registerDhlBookingTools(server,identity,context.booking,audit,DHL_UI_URI);
+ for(const uri of [DHL_UI_URI,"ui://neontrip/dhl-preview.html"])registerAppResource(server,uri===DHL_UI_URI?"DHL Versandvorschau":"DHL Versandvorschau (Kompatibilität)",uri,{},async()=>({contents:[{uri,mimeType:"text/html;profile=mcp-app",text:readDhlUi(),_meta:{"openai/ui":{availableDisplayModes:["inline"],preferredDisplayMode:"inline"},ui:{csp:{connectDomains:[],resourceDomains:[]}}}}]}));
 }

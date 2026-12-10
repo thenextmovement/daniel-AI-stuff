@@ -24,7 +24,7 @@ test("scoped HTTP MCP preview, resource, state across calls and no booking tool"
  const capabilities=await rpc("tools/call",{name:"neontrip_capabilities",arguments:{}});
  assert.deepEqual(capabilities.result.structuredContent.data.capabilities.map((x:any)=>x.name).sort(),[...names].sort());
  const render=catalog.result.tools.find((x:any)=>x.name==="dhl_show_preview");
- assert.equal(render._meta.ui.resourceUri,"ui://neontrip/dhl-preview.html");
+ assert.match(render._meta.ui.resourceUri,/^ui:\/\/neontrip\/dhl-preview-[a-f0-9]{16}\.html$/);
  const prepared=await rpc("tools/call",{name:"dhl_prepare_preview",arguments:{draft:{...draft,shippingDates:[new Date(now+86400000).toISOString().replace(/\.\d{3}Z$/,"Z")]}}});
  const p=prepared.result.structuredContent;assert.equal(p.mode,"preview");assert.equal(p.offers.length,1);
  const shown=await rpc("tools/call",{name:"dhl_show_preview",arguments:{previewId:p.id,version:p.version}});
@@ -35,7 +35,9 @@ test("scoped HTTP MCP preview, resource, state across calls and no booking tool"
  const invalid=await rpc("tools/call",{name:"dhl_confirm_preview",arguments:{previewId:p.id,version:p.version,offerId:p.offers[0].id,pickup:{readyByTime:"18:00",closeTime:"16:00"}}});
  assert.ok(invalid.error||invalid.result?.isError);
  assert.equal(confirmed.result.structuredContent.booked,false);
- const resource=await rpc("resources/read",{uri:"ui://neontrip/dhl-preview.html"});
+ const resource=await rpc("resources/read",{uri:render._meta.ui.resourceUri});
+ assert.equal(resource.result.contents[0].uri,render._meta.ui.resourceUri);
+ assert.match(resource.result.contents[0].text,/delivery-date-button/);
  assert.equal(resource.result.contents[0].mimeType,"text/html;profile=mcp-app");
  assert.ok(requests.every(u=>u==="https://express.api.dhl.com/mydhlapi/test/rates"));
  cfg.identities[0]!.scopes=["system:read"];
