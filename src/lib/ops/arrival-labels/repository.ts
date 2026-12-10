@@ -1,3 +1,4 @@
+import { correctShopifyShippingHouseNumber } from "./clients";
 import { prepareFirstParcelSelection } from './first-parcel';
 import { randomUUID } from "node:crypto";
 import { SupabaseRestError, supabaseRequest, supabaseRpc } from "@/lib/quotes/supabase-rest";
@@ -304,6 +305,7 @@ export type ArrivalBrowserPurchaseJobRow = {
   package_weight_grams: 500;
   maximum_purchase_cents: number;
   observed_purchase_cents: number | null;
+  purchased_at?: string | null;
   incoming_dhl_tracking_number: string;
   incoming_dhl_last_six: string;
   status: "queued" | "claimed" | "validated" | "dispatching" | "purchased" | "artifact_uploaded" | "completed" | "retryable_error" | "manual_review" | "cancelled";
@@ -331,7 +333,28 @@ export async function claimArrivalBrowserPurchase(input: { workerId: string; lea
     p_acrylic_capable: input.acrylicCapable === true,
     p_reprint_capable: input.reprintCapable === true,
   });
-  return rows[0] || null;
+  const job = rows[0];
+  if (!job) return null;
+  // Historical/reprint/post-dispatch jobs never trigger address writes.
+  if (job.status === "claimed" && !job.reuse_existing_dpd_tracking && !job.dpd_tracking_number
+    && !job.purchased_at && !job.original_pdf_sha256 && !job.print_job_id) {
+    try {
+      await correctShopifyShippingHouseNumber(job.shopify_order_id, async change => {
+        const cases = await supabaseRequest<{run_id:string}[]>("arrival_label_cases",undefined,
+          {select:"run_id",id:`eq.${job.case_id}`,limit:1});
+        if (!cases[0]?.run_id) throw new Error("Adresskorrektur ohne Audit-Zuordnung.");
+        await recordArrivalEvent({runId:cases[0].run_id,caseId:job.case_id,
+          eventKey:`browser-purchase:${job.id}:shipping-address-house-number`,
+          eventType:"shipping_address_house_number_correction",payload:{orderId:job.shopify_order_id,...change}});
+      });
+    } catch {
+      // Safe pre-dispatch failure: no order URL is returned to the buyer.
+      await updateArrivalBrowserPurchase({jobId:job.id,workerId:input.workerId,result:"retryable_error",
+        error:"Lieferadresse vor Browser-Start nicht sicher geprueft oder korrigiert; kein Labelkauf."});
+      return null;
+    }
+  }
+  return job;
 }
 
 export async function loadOwnedArrivalBrowserPurchase(input: { jobId: string; workerId: string }) {

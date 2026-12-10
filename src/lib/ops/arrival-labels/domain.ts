@@ -94,6 +94,17 @@ export type ShopifyShippingAddressEvidence = {
   countryCodeV2: string | null;
 };
 
+// A pure house number in address2 is not a company or delivery instruction.
+// Restrict this lossless field move to domestic street addresses without digits.
+export function houseNumberFromAddressSupplement(address: ShopifyShippingAddressEvidence | null) {
+  const street = address?.address1?.trim() || "";
+  const number = address?.address2?.trim() || "";
+  if (address?.countryCodeV2 !== "DE" || !street || !/[\p{L}]/u.test(street)
+    || /\d/.test(street) || /\b(postfach|packstation|paketshop|postfiliale)\b/i.test(street)
+    || !/^[1-9]\d{0,4}(?: ?[a-z])?$/i.test(number)) return null;
+  return { address1: `${street} ${number}`, address2: "" };
+}
+
 export type ShopifyFinancialStatus =
   | "paid"
   | "pending"

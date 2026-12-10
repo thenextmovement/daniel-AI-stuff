@@ -11,6 +11,9 @@ import {
   ARRIVAL_LABEL_TIMEZONE,
   normalizeHumanText,
   orderNameFromTrelloCard,
+  houseNumberFromAddressSupplement,
+  assessShopifyAutomationGate,
+  assessDestinationGate,
 } from "./domain";
 
 import { deriveReplacementRound, type ShipmentAction } from "./shipment-round";
@@ -467,6 +470,67 @@ export function createShopifyClient(): ArrivalDataClients["shopify"] {
       return [...new Map(mapped.map((order) => [order.id, order])).values()];
     },
   };
+}
+
+// Runs only for an owned, pre-dispatch purchase claim, before the worker opens
+// EasyDPD. Correct the canonical source instead of only a stale case snapshot.
+export async function correctShopifyShippingHouseNumber(
+  id: string,
+  beforeWrite: (change: { before: { address1: string | null; address2: string | null }; after: { address1: string; address2: string } }) => Promise<void>,
+) {
+  if (!/^gid:\/\/shopify\/Order\/\d+$/.test(id)) throw new ArrivalIntegrationError("Shopify-Bestellkennung fehlt.", "shopify_order_invalid");
+  const config = shopifyConfig();
+  if (config.domain !== "galaxybuzzdk.myshopify.com") throw new ArrivalIntegrationError("NEONTRIP-Produktionsshop ist nicht konfiguriert.", "shopify_store_mismatch");
+  const endpoint = `https://${config.domain}/admin/api/${config.version}/graphql.json`;
+  const headers = { "Content-Type": "application/json", "X-Shopify-Access-Token": config.token };
+  const fields = `id name cancelledAt displayFinancialStatus displayFulfillmentStatus note tags customAttributes { key value }
+    shippingLines(first: 100) { nodes { title code } }
+    shippingAddress { name company address1 address2 zip city provinceCode country countryCodeV2 }`;
+  const read = async () => {
+    const response = await fetchWithRetry(endpoint, {method:"POST", headers,
+      body:JSON.stringify({query:`query ArrivalShippingAddress($id: ID!) { order(id: $id) { ${fields} } }`,variables:{id}}),
+    }, {integration:"shopify_shipping_address_read",attempts:1,timeoutMs:10_000});
+    const payload = await response.json();
+    const raw = payload?.data?.order;
+    if (payload?.errors?.length || !raw || raw.id !== id || !raw.shippingAddress
+      || typeof raw.name !== "string" || !raw.name
+      || !(raw.note === null || typeof raw.note === "string")
+      || !Array.isArray(raw.tags) || !raw.tags.every((tag: unknown) => typeof tag === "string")
+      || !Array.isArray(raw.customAttributes) || !raw.customAttributes.every((attribute: JsonRecord) =>
+        attribute && typeof attribute.key === "string" && typeof attribute.value === "string")
+      || !["name","company","address1","address2","zip","city","provinceCode","country","countryCodeV2"].every(key =>
+        Object.hasOwn(raw.shippingAddress,key) && (raw.shippingAddress[key] === null || typeof raw.shippingAddress[key] === "string"))) {
+      throw new ArrivalIntegrationError("Aktuelle Lieferadresse ist nicht vollstaendig belegt.", "shipping_address_evidence_missing");
+    }
+    return raw;
+  };
+  const raw = await read();
+  const order = mapShopifyOrder(raw,config.domain);
+  const correction = houseNumberFromAddressSupplement(order?.shippingAddress || null);
+  if (!correction) return false;
+  if (!order || raw.cancelledAt !== null || !["UNFULFILLED","PARTIALLY_FULFILLED"].includes(raw.displayFulfillmentStatus)
+    || assessShopifyAutomationGate(order).blocked || assessDestinationGate(order,null).blocked) {
+    throw new ArrivalIntegrationError("Lieferadresse darf fuer diesen Auftrag nicht automatisch korrigiert werden.", "shipping_address_order_held");
+  }
+  // Reserve the audit evidence (including the original field split) before any
+  // provider write. No change to customer master data, billing or other fields.
+  await beforeWrite({before:{address1:raw.shippingAddress.address1,address2:raw.shippingAddress.address2},after:correction});
+  try {
+    // Never retry a mutation after an ambiguous response. Reconcile by reading.
+    await fetchWithRetry(endpoint,{method:"POST",headers,body:JSON.stringify({
+      query:`mutation ArrivalShippingAddressCorrection($input: OrderInput!) { orderUpdate(input: $input) { order { id } userErrors { field message } } }`,
+      variables:{input:{id,shippingAddress:correction}},
+    })},{integration:"shopify_shipping_address_correction",attempts:1,timeoutMs:10_000});
+  } catch {
+    // A timeout can follow a persisted correction. The fresh read below decides.
+  }
+  const after = await read();
+  const expected = {...raw.shippingAddress,...correction};
+  if (!Object.keys(expected).every(key => after.shippingAddress[key] === expected[key])
+    || after.cancelledAt !== null || !["UNFULFILLED","PARTIALLY_FULFILLED"].includes(after.displayFulfillmentStatus)) {
+    throw new ArrivalIntegrationError("Adresskorrektur ist nicht sicher bestaetigt; kein Labelkauf.", "shipping_address_correction_unconfirmed");
+  }
+  return true;
 }
 
 // Fetch by immutable ID, never by a bounded recent-order search or cached snapshot.

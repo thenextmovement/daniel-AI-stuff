@@ -74,3 +74,7 @@ Stand: 2026-07-21, verifiziert gegen Ops `origin/main` auf Commit `d3e14db4e1da4
 - `[verifiziert]` Dokumentiert sind Sales-Vergabe-UI, API und Domänenlogik, Offer-Annahme, Completed-Offers-/Shopify-Abgleich, Zahlungs- und Bestandskundenlogik, Supplier-Zuweisung, PDF/E-Mail-Pfade, Trello-Projektionen, statische n8n-Entwürfe, Tests, Migrationen und relevante Git-Historie.
 - `[verifiziert]` Es wurden keine produktiven Daten, Secret-Werte oder personenbezogenen Live-Datensätze in dieses Paket übernommen.
 - `[offen]` Behauptungen aus dem alten Chat, die nur über eingeloggte Produktionsoberflächen oder externe Systeme prüfbar wären, bleiben ausdrücklich als nicht verifiziert markiert.
+
+## Versand: Hausnummern im Zusatzfeld (10.12.2026)
+
+Lokal vorbereiteter, noch nicht veröffentlichter Kandidat: Im bestehenden Label-Claim werden eindeutige deutsche Hausnummern aus `address2` vor Browser-Start in die Bestell-Lieferstraße übernommen, mit privatem Vorab-Audit und bestätigtem Shopify-Readback. Keine Kundenstamm-/Rechnungsänderung und keine Wiederaufnahme alter Kaufversuche. Umfang, Tests und Rückweg: [Betriebsstandard](../../operations/dhl-dpd-arrival-labels-operating-standard.md#reparaturkandidat-10122026-hausnummer-im-adresszusatz).
