@@ -1,3 +1,4 @@
+import {parsePhoneNumberFromString} from "libphonenumber-js";
 import {NextRequest,NextResponse} from "next/server";
 import {authorizeVoiceCopilotApi,readVoiceCopilotJson,voiceCopilotApiFailure} from "@/lib/ops/voice-copilot-api";
 import {currentPhoneDevice} from "@/lib/ops/voice-phone-identity";
@@ -30,21 +31,33 @@ export async function POST(request:NextRequest){
   if(!phoneRequestIsSameOrigin(request.headers.get("origin"),request.headers.get("x-forwarded-host")||request.headers.get("host"),request.headers.get("sec-fetch-site"),process.env.NODE_ENV==="production"))throw new QuoteValidationError("Unzulässige Telefonaktion.",[],403);
   const current=await identity();const input=await readVoiceCopilotJson(request);const id=requireVoiceUuid(input.id,"Anruf");
   if(input.action==="stop"){
-   const [row]=await supabaseRequest<Array<{id:string;staff_id:string;device_id:string;customer_id:string;request_id:string;stage:string;phone:string}>>("voice_pilot_calls",{},{select:"id,staff_id,device_id,customer_id,request_id,stage,phone",id:"eq."+id,staff_id:"eq."+current.staff.id,device_id:"eq."+current.device.id,limit:1});
+   const [row]=await supabaseRequest<Array<{id:string;staff_id:string;device_id:string;customer_id:string|null;request_id:string|null;stage:string;phone:string}>>("voice_pilot_calls",{},{select:"id,staff_id,device_id,customer_id,request_id,stage,phone",id:"eq."+id,staff_id:"eq."+current.staff.id,device_id:"eq."+current.device.id,limit:1});
    if(!row)throw new QuoteValidationError("Anrufzuordnung noch nicht bestätigt.",[],409);
    return reply(await pilotRequest("/calls/"+id+"/stop",{id,staffId:row.staff_id,deviceId:row.device_id,customerId:row.customer_id,requestId:row.request_id,stage:row.stage,phone:row.phone}));
   }
   if(process.env.OPS_PILOT_ENABLED!=="true")throw new QuoteValidationError("OPS-Telefonie ist nicht aktiviert.",[],503);
-  if(input.action!=="start"||typeof input.requestId!=="string")throw new QuoteValidationError("Ungültiger Anruf.",[],422);
-  const customerId=requireVoiceUuid(input.customerId,"Kunde");const record=await loadVoiceContextRecord(input.requestId,customerId);
-  const phone=typeof input.phone==="string"?input.phone:"";
-  if(!(await customerPhones(customerId,record.phone)).includes(phone))throw new QuoteValidationError("Die Rufnummer gehört nicht zum ausgewählten Kunden.",[],403);
-  const existing=await supabaseRequest<Array<{id:string;staff_id:string;device_id:string;customer_id:string;request_id:string;stage:string;phone:string}>>("voice_pilot_calls",{},{select:"id,staff_id,device_id,customer_id,request_id,stage,phone",id:"eq."+id,limit:1});
-  if(existing[0]&&[existing[0].staff_id!==current.staff.id,existing[0].device_id!==current.device.id,existing[0].customer_id!==customerId,existing[0].request_id!==record.requestId,existing[0].phone!==phone].some(Boolean))throw new QuoteValidationError("Anrufkennung bereits vergeben.",[],409);
-  const lead=existing.length?null:(await voiceDirectoryAmounts([customerId])).results.find(item=>item.requestId===record.requestId);
-  if(!existing.length&&!lead)throw new QuoteValidationError("Die aktuelle Anrufphase konnte nicht bestätigt werden. Bitte aktualisieren.",[],409);
-  const stage=existing[0]?.stage||(lead?.stage===3?"follow_up":lead?.stage===2?"offer":"request");
-  if(!existing.length)await supabaseRequest("voice_pilot_calls",{method:"POST",body:JSON.stringify({id,staff_id:current.staff.id,device_id:current.device.id,customer_id:customerId,request_id:record.requestId,phone,stage,status_snapshot:{leadStage:lead?.stage,leadCapturedAt:lead?.capturedAt,firstSentAt:lead?.firstSentAt,request:record.request.status,quote:record.quote,offerId:record.offerTracking?.offerId||null,offerAvailable:record.optionalSources.offer,staffName:current.staff.display_name},direction:"outbound"})});
-  return reply(await pilotRequest("/calls",{id,staffId:current.staff.id,deviceId:current.device.id,customerId,requestId:record.requestId,phone,stage}));
+  if(input.action!=="start")throw new QuoteValidationError("Ungültiger Anruf.",[],422);
+  const free=input.mode==="free";
+  if(input.mode!==undefined&&!free)throw new QuoteValidationError("Ungültiger Anrufmodus.",[],422);
+  const customerId=free&&(input.customerId===null||input.customerId===undefined)?null:requireVoiceUuid(input.customerId,"Kunde");
+  if(free&&input.requestId)throw new QuoteValidationError("Freie Anrufe werden nur dem Kunden zugeordnet.",[],422);
+  const record=free?null:await loadVoiceContextRecord(typeof input.requestId==="string"?input.requestId:"",customerId!);
+  const requestId=record?.requestId||null;
+  const parsed=typeof input.phone==="string"?parsePhoneNumberFromString(input.phone,"DE"):undefined;
+  if(!parsed?.isValid()||parsed.ext)throw new QuoteValidationError("Bitte eine vollständige gültige Telefonnummer eingeben.",[],422);
+  const phone=parsed.number;
+  if(!free&&!(await customerPhones(customerId!,record!.phone)).includes(phone))throw new QuoteValidationError("Die Rufnummer gehört nicht zum ausgewählten Kunden.",[],403);
+  if(free&&customerId){
+   const customers=await supabaseRequest<Array<{id:string}>>("master_customers",{},{select:"id",id:"eq."+customerId,limit:1});
+   if(!customers.length)throw new QuoteValidationError("Kunde nicht gefunden.",[],404);
+  }
+  const existing=await supabaseRequest<Array<{id:string;staff_id:string;device_id:string;customer_id:string|null;request_id:string|null;stage:string;phone:string}>>("voice_pilot_calls",{},{select:"id,staff_id,device_id,customer_id,request_id,stage,phone",id:"eq."+id,limit:1});
+  if(existing[0]&&[existing[0].staff_id!==current.staff.id,existing[0].device_id!==current.device.id,existing[0].customer_id!==customerId,existing[0].request_id!==requestId,existing[0].phone!==phone,(existing[0].stage==="free")!==free].some(Boolean))throw new QuoteValidationError("Anrufkennung bereits vergeben.",[],409);
+  const lead=existing.length||free?null:(await voiceDirectoryAmounts([customerId!])).results.find(item=>item.requestId===requestId);
+  if(!free&&!existing.length&&!lead)throw new QuoteValidationError("Die aktuelle Anrufphase konnte nicht bestätigt werden. Bitte aktualisieren.",[],409);
+  const stage=existing[0]?.stage||(free?"free":lead?.stage===3?"follow_up":lead?.stage===2?"offer":"request");
+  const snapshot=record?{leadStage:lead?.stage,leadCapturedAt:lead?.capturedAt,firstSentAt:lead?.firstSentAt,request:record.request.status,quote:record.quote,offerId:record.offerTracking?.offerId||null,offerAvailable:record.optionalSources.offer}: {freeDial:true,customerAssociation:customerId?"explicit":"none"};
+  if(!existing.length)await supabaseRequest("voice_pilot_calls",{method:"POST",body:JSON.stringify({id,staff_id:current.staff.id,device_id:current.device.id,customer_id:customerId,request_id:requestId,phone,stage,status_snapshot:{...snapshot,staffName:current.staff.display_name},direction:"outbound"})});
+  return reply(await pilotRequest("/calls",{id,staffId:current.staff.id,deviceId:current.device.id,customerId,requestId,phone,stage}));
  }catch(error){return voiceCopilotApiFailure(error,"pilot_control");}
 }

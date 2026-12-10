@@ -10,7 +10,9 @@ export class PilotCalls {
  list(){return Object.values(this.rows).map(r=>structuredClone(r));}
  get(id){const r=this.rows[id];if(!r)throw new Error("call_missing");return structuredClone(r);}
  reserve(input){
-  if(!uuid.test(input.id)||!(/^[a-f0-9-]{36}$/).test(input.staffId)||!(/^\+[1-9][0-9]{7,14}$/).test(input.phone)||!["request","offer","follow_up"].includes(input.stage)||["deviceId","customerId","requestId"].some(k=>typeof input[k]!=="string"||!input[k]||input[k].length>100))throw new Error("pilot_not_allowed");
+  const identifier=value=>typeof value==="string"&&value.length>0&&value.length<=100;
+  const binding=input.stage==="free"?input.requestId===null&&(input.customerId===null||identifier(input.customerId)):identifier(input.customerId)&&identifier(input.requestId);
+  if(!uuid.test(input.id)||!(/^[a-f0-9-]{36}$/).test(input.staffId)||!(/^\+[1-9][0-9]{7,14}$/).test(input.phone)||!["request","offer","follow_up","free"].includes(input.stage)||!identifier(input.deviceId)||!binding)throw new Error("pilot_not_allowed");
   const fields=["id","staffId","phone","deviceId","customerId","requestId","stage"];
   if(this.rows[input.id]){if(fields.some(k=>this.rows[input.id][k]!==input[k]))throw new Error("call_binding_conflict");return this.get(input.id);}
   if(this.list().some(r=>r.state!=="ended"&&r.staffId===input.staffId))throw new Error("call_already_active");

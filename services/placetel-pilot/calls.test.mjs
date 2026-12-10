@@ -26,3 +26,20 @@ test("quality observations survive call completion without retaining network add
   assert.equal(q.rxcount,400);assert.equal(q.peakRxJitter,0.03);assert.equal(q.remote_address,undefined);assert.equal(q.txjitter,undefined);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+test("free dial persists without a customer and cannot be rebound on retry",t=>{
+ const {calls,path,clock}=setup(t);const free={...input,customerId:null,requestId:null,stage:"free"};
+ calls.reserve(free);const restarted=new PilotCalls(path,clock);
+ assert.equal(restarted.reserve(free).customerId,null);
+ assert.equal(restarted.get(input.id).phone,"+4915904209999");
+ assert.throws(()=>restarted.reserve({...free,customerId:"customer"}),/binding_conflict/);
+});
+test("free dial can bind only a customer without inventing a request",t=>{
+ const {calls}=setup(t);const row=calls.reserve({...input,requestId:null,stage:"free"});
+ assert.equal(row.customerId,"customer");assert.equal(row.requestId,null);
+});
+test("missing binding remains forbidden for lead calls and free calls cannot invent a phase",t=>{
+ const {calls}=setup(t);
+ assert.throws(()=>calls.reserve({...input,customerId:null,requestId:null}));
+ assert.throws(()=>calls.reserve({...input,stage:"free"}));
+ assert.equal(calls.list().length,0);
+});

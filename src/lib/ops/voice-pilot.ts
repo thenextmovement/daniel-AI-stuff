@@ -2,7 +2,7 @@ import {readFileSync} from "node:fs";
 import {QuoteValidationError} from "@/lib/quotes/validation";
 export const PILOT_STAFF="c618927b-6b4e-425d-917a-be72e7b905bf";
 export const PILOT_PHONE="+4915904209999";
-export type PilotCall={id:string;staffId:string;deviceId:string;customerId:string;requestId:string;phone:string;stage:string;state:string;createdAt:number;answeredAt:number|null;endedAt:number|null;talkSeconds:number;durationConfirmed:boolean;revision:number};
+export type PilotCall={id:string;staffId:string;deviceId:string;customerId:string|null;requestId:string|null;phone:string;stage:string;state:string;createdAt:number;answeredAt:number|null;endedAt:number|null;talkSeconds:number;durationConfirmed:boolean;revision:number};
 export function pilotToken():string|undefined {
  if(process.env.OPS_PILOT_SECRET_FILE){
   try {const value=JSON.parse(readFileSync(process.env.OPS_PILOT_SECRET_FILE,"utf8")).apiToken;return typeof value==="string"&&value.length>=32?value:undefined;}catch{return undefined;}

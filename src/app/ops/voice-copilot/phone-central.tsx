@@ -144,6 +144,8 @@ export function PhoneCentral(props: Props) {
   },[directoryIds,callHistoryRevision]);
   const [panel, setPanel] = useState<"contacts" | "dial">("contacts");
   const [number, setNumber] = useState("");
+  const [freeCustomer,setFreeCustomer]=useState<VoiceDirectoryContact|null>(null);
+  const [freeControls,setFreeControls]=useState<HTMLDivElement|null>(null);
   const [offset, setOffset] = useState(0);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [retry, setRetry] = useState(0);
@@ -374,7 +376,7 @@ export function PhoneCentral(props: Props) {
               </div>
             </div>
             <div className={styles.actions + " " + styles.headerActions}>
-              <PilotPhone staffId={phoneIdentity?.profile?.id} customerId={briefCustomerId} requestId={briefRequestId} phone={dialPhone} disabled={busy||contextLoading} onEnabled={setPilotEnabled} onBusy={setPilotBusy} onEnded={refreshCallHistory} onStarted={leadCallStarted}/>
+              <PilotPhone staffId={phoneIdentity?.profile?.id} freeDial={panel==="dial"} portalTarget={panel==="dial"?freeControls:null} customerId={panel==="dial"?freeCustomer?.customerId:briefCustomerId} requestId={panel==="dial"?"":briefRequestId} phone={panel==="dial"?freeDialPhone:dialPhone} disabled={busy||(panel!=="dial"&&contextLoading)} onEnabled={setPilotEnabled} onBusy={setPilotBusy} onEnded={refreshCallHistory} onStarted={leadCallStarted}/>
               {!pilotEnabled && briefCustomerId && briefRequestId && dialPhone && props.workspace === "prepare" &&
                 <PlacetelCallButton ref={placetelCall} key={briefCustomerId + ":" + briefRequestId} customerId={briefCustomerId}
                   requestId={briefRequestId} dialNumber={dialPhone} disabled={busy || contextLoading} onCallChange={refreshCallHistory} onNoteTarget={selectNoteTarget} onEnded={leadCallEnded} onStarted={leadCallStarted} />}
@@ -466,8 +468,8 @@ export function PhoneCentral(props: Props) {
       <div className={styles.layout}>
         <aside className={styles.left} aria-label="Kundensuche und Team">
           <div className={styles.panelTabs} aria-label="Telefonbereich">
-            <button type="button" aria-pressed={panel === "contacts"} onClick={() => setPanel("contacts")}><Users size={17} />Kunden</button>
-            <button type="button" aria-pressed={panel === "dial"} onClick={() => setPanel("dial")}><Grid2X2 size={17} />Wählen</button>
+            <button type="button" aria-pressed={panel === "contacts"} disabled={busy} onClick={() => setPanel("contacts")}><Users size={17} />Kunden</button>
+            <button type="button" aria-pressed={panel === "dial"} disabled={busy} onClick={() => {if(panel!=="dial"){setFreeCustomer(null);setQuery("");setOffset(0);changeNumber("");}setPanel("dial");}}><Grid2X2 size={17} />Wählen</button>
           </div>
           {panel === "contacts" ? <>
             <div className={`${styles.panelTabs} ${styles.contactTabs}`} aria-label="Kundenliste">
@@ -523,7 +525,7 @@ export function PhoneCentral(props: Props) {
               <input type="tel" inputMode="tel" autoComplete="off" maxLength={40} value={number} disabled={busy}
                 onChange={e => changeNumber(e.target.value)} placeholder="+49 …" />
             </label>
-            <p className={styles.directoryStatus}>{activeContact ? "Nummer des ausgewählten Kontakts" : "Freie Nummer · ohne Kundenzuordnung"}</p>
+            <p className={styles.directoryStatus}>{freeCustomer ? "Zuordnung: "+freeCustomer.displayName : "Freie Nummer · ohne Kundenzuordnung"}</p>
             <div className={styles.keypad}>
               {["1","2","3","4","5","6","7","8","9","+","0"].map(key =>
                 <button type="button" key={key} aria-label={key === "+" ? "Plus" : "Ziffer " + key} disabled={busy || number.length >= 40}
@@ -531,17 +533,26 @@ export function PhoneCentral(props: Props) {
               <button type="button" aria-label="Letzte Ziffer löschen" disabled={busy || !number}
                 onClick={() => changeNumber(number.slice(0,-1))}><Delete size={21}/></button>
             </div>
-            {canDial && freeDialPhone && !busy ? <button type="button" className={styles.button+" "+styles.primary+" "+styles.dialAction}
-              disabled={busy||!endpointReady} onClick={()=>void browserPhone.dial(activeContact?
-                {customerId:activeContact.customerId,requestId:activeContact.requestId}:{phone:freeDialPhone},outgoingRoute)}>{outgoingRoute==="mobile"?"Über mein Handy anrufen":"Im Browser anrufen"}</button>:null}
-            {freeDialPhone && !busy ? <button type="button" className={styles.button + " " + styles.primary + " " + styles.dialAction}
+            <div className={styles.dialAction} ref={setFreeControls}/>
+            {pilotEnabled&&<section aria-label="Optionale Kundenzuordnung">
+              <h3>Kunde zuordnen (optional)</h3>
+              {freeCustomer?<p>{freeCustomer.displayName} <button type="button" className={styles.button} disabled={busy} onClick={()=>setFreeCustomer(null)}>Zuordnung entfernen</button></p>:<p className={styles.small}>Ohne Kundenzuordnung · Die eingegebene Nummer wird angerufen.</p>}
+              <label className={styles.dialInput}><span className="sr-only">Kunden suchen für Anrufzuordnung</span><input value={query} disabled={busy} placeholder="Kunden suchen …" onChange={event=>{setQuery(event.target.value);setOffset(0);}}/></label>
+              {query.trim().length>=2&&<div aria-live="polite">
+                {loading?<p>Suche läuft …</p>:error?<p role="alert">{error}</p>:results.length?results.map(contact=><button key={contact.customerId} type="button" className={styles.button} style={{display:"block",width:"100%",marginTop:8,textAlign:"left"}} disabled={busy} onClick={()=>{setFreeCustomer(contact);setQuery("");setOffset(0);}}>{contact.displayName}{contact.company?" · "+contact.company:""}<small style={{display:"block"}}>{contact.email||contact.phone}</small></button>):<p>Kein Kunde gefunden.</p>}
+                {nextOffset!==null&&!error&&<button type="button" disabled={busy||loading} onClick={()=>setOffset(nextOffset)}>Weitere Kunden laden</button>}
+              </div>}
+            </section>}
+            {!pilotEnabled && canDial && freeDialPhone && !busy ? <button type="button" className={styles.button+" "+styles.primary+" "+styles.dialAction}
+              disabled={busy||!endpointReady} onClick={()=>void browserPhone.dial({phone:freeDialPhone},outgoingRoute)}>{outgoingRoute==="mobile"?"Über mein Handy anrufen":"Im Browser anrufen"}</button>:null}
+            {!pilotEnabled && freeDialPhone && !busy ? <button type="button" className={styles.button + " " + styles.primary + " " + styles.dialAction}
               onClick={event => openPhoneApp(event, freeDialPhone)}><Phone size={17}/>In Telefon-App anrufen</button> :
-              !browserPhone.call ? <button className={styles.button + " " + styles.primary + " " + styles.dialAction} disabled><Phone size={17}/>{browserPhone.externalIncoming?"Eingehender Anruf":browserPhone.incoming?"Eingehende Übergabe":busy?"Gespräch aktiv":"Nummer eingeben"}</button>:null}
+              !pilotEnabled && !browserPhone.call ? <button className={styles.button + " " + styles.primary + " " + styles.dialAction} disabled><Phone size={17}/>{browserPhone.externalIncoming?"Eingehender Anruf":browserPhone.incoming?"Eingehende Übergabe":busy?"Gespräch aktiv":"Nummer eingeben"}</button>:null}
             {number && !freeDialPhone ? <p className={styles.small}>Bitte eine vollständige Telefonnummer eingeben.</p> : null}
           </section>}
-          <div className={styles.providerNote}>
+          {!pilotEnabled&&<div className={styles.providerNote}>
             <Phone size={16}/><p><strong>Telefon-App auf diesem Gerät</strong>Für die Direktwahl muss Placetel auf diesem Gerät als Telefon-App eingerichtet sein.</p>
-          </div>
+          </div>}
           {phoneTeam.length ? <section className={styles.phoneTeam} aria-label="Telefonteam">
             <h3>Dein Team</h3>
             {phoneTeam.map(member=><div className={styles.phoneTeamMember} key={member.id}>
@@ -632,7 +643,7 @@ export function PhoneCentral(props: Props) {
               {props.workspace === "prepare" && selected?.requestId && briefCustomerId && canViewFabienneCommission(phoneIdentity?.profile?.id) && <div className={styles.storeVisitAction}><StoreVisit key={selected.requestId} requestId={selected.requestId} customerId={briefCustomerId} staffId={phoneIdentity?.profile?.id} onSaved={refreshCallHistory}/></div>}
             </section>
             <aside className={styles.context} aria-label="Kundenübersicht">
-              {!briefCustomerId && <RecentCalls busy={busy} onSelect={select} onNumber={phone=>{changeNumber(phone);setPanel("dial");}}/>}
+              {!briefCustomerId && <RecentCalls busy={busy} onSelect={select} onNumber={phone=>{setFreeCustomer(null);changeNumber(phone);setPanel("dial");}}/>}
               {briefCustomerId && <CustomerBrief key={briefCustomerId + ":" + briefRequestId}
                 id={briefCustomerId} requestId={briefRequestId} context={selected} revision={callHistoryRevision+detailRevision} onNoteTarget={(callId,time)=>{
                   selectNoteTarget(callId,time); document.getElementById("voice-call-note")?.focus();

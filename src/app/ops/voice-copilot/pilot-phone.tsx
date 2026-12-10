@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {createPortal} from "react-dom";
 import {RingbackTone} from "./ringback-tone";
 import type {SimpleUser} from "sip.js/lib/platform/web";
 import type {PilotCall} from "@/lib/ops/voice-pilot";
@@ -8,12 +9,12 @@ import styles from "./phone-central.module.css";
 type Config={enabled:boolean;ready:boolean;sipUsername:string;sipPassword:string;active:PilotCall|null};
 const path="/api/ops/voice-phone/pilot";
 async function request<T>(url:string,body?:unknown):Promise<T>{const response=await fetch(url,{method:body?"POST":"GET",credentials:"same-origin",headers:{"content-type":"application/json"},body:body?JSON.stringify(body):undefined,cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Telefonstatus nicht bestätigt.");return data;}
-export function PilotPhone(props:{staffId:string|undefined;customerId:string|undefined;requestId:string;phone:string|null;disabled:boolean;onEnabled:(enabled:boolean)=>void;onBusy:(busy:boolean)=>void;onEnded?:()=>void;onStarted?:(customerId:string,requestId:string,startedAt:string)=>void}){
+export function PilotPhone(props:{freeDial?:boolean;portalTarget?:HTMLElement|null;staffId:string|undefined;customerId:string|undefined;requestId:string;phone:string|null;disabled:boolean;onEnabled:(enabled:boolean)=>void;onBusy:(busy:boolean)=>void;onEnded?:()=>void;onStarted?:(customerId:string,requestId:string,startedAt:string)=>void}){
  const [config,setConfig]=useState<Config|null>(null);const [call,setCall]=useState<PilotCall|null>(null);const [error,setError]=useState("");const [starting,setStarting]=useState(false);
  const ringback=useRef<RingbackTone|null>(null);
  const audio=useRef<HTMLAudioElement>(null);const sip=useRef<SimpleUser|null>(null);const activeId=useRef<string|null>(null);const lock=useRef(false);const stopped=useRef(false);
  const allowed=Boolean(props.staffId);
- const eligible=Boolean(props.phone&&/^\+[1-9][0-9]{7,14}$/.test(props.phone)&&props.customerId&&props.requestId);
+ const eligible=Boolean(props.phone&&/^\+[1-9][0-9]{7,14}$/.test(props.phone)&&(props.freeDial||(props.customerId&&props.requestId)));
  const active=!!call&&call.state!=="ended";
  const [now,setNow]=useState(Date.now);
  useEffect(()=>{if(!active||!call?.answeredAt)return;setNow(Date.now());const tick=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(tick);},[active,call?.answeredAt]);
@@ -36,7 +37,7 @@ export function PilotPhone(props:{staffId:string|undefined;customerId:string|und
   try{const result=await request<{call:PilotCall}>(path,{action:"stop",id});setCall(result.call);if(result.call.state==="ended"){activeId.current=null;const user=sip.current;sip.current=null;await user?.disconnect();}}catch{setError("Auflegen noch nicht bestätigt. Bitte erneut auf Auflegen drücken.");}
  }
  async function start(){
-  if(lock.current||active||!config?.ready||!audio.current||!eligible||!props.customerId)return;
+  if(lock.current||active||!config?.ready||!audio.current||!eligible)return;
   lock.current=true;stopped.current=false;setStarting(true);setError("");const id=crypto.randomUUID();
   try{
    ringback.current??=new RingbackTone();
@@ -48,8 +49,8 @@ export function PilotPhone(props:{staffId:string|undefined;customerId:string|und
    const user=new SimpleUser("wss://ops.neontrip.de/ops-pilot/ws",{aor:"sip:ops-pilot@ops.neontrip.de",reconnectionAttempts:0,media:{constraints:{audio:true,video:false},remote:{audio:audio.current}},userAgentOptions:{authorizationUsername:config.sipUsername,authorizationPassword:config.sipPassword,logLevel:"error",logConfiguration:false},delegate:{onCallAnswered:()=>ringback.current?.stop(),onCallHangup:()=>ringback.current?.stop(),onServerDisconnect:()=>{ringback.current?.stop();if(activeId.current)void stop();}}});
    sip.current=user;await user.connect();if(stopped.current){await user.disconnect();return;}
    activeId.current=id;
-   setCall({id,staffId:props.staffId!,deviceId:"",customerId:props.customerId,requestId:props.requestId,phone:props.phone!,stage:"request",state:"reserved",createdAt:Date.now(),answeredAt:null,endedAt:null,talkSeconds:0,durationConfirmed:false,revision:0});
-   const result=await request<{call:PilotCall}>(path,{action:"start",id,customerId:props.customerId,requestId:props.requestId,phone:props.phone});setCall(result.call);props.onStarted?.(result.call.customerId,result.call.requestId,new Date(result.call.createdAt).toISOString());
+   setCall({id,staffId:props.staffId!,deviceId:"",customerId:props.customerId||null,requestId:props.freeDial?null:props.requestId,phone:props.phone!,stage:props.freeDial?"free":"request",state:"reserved",createdAt:Date.now(),answeredAt:null,endedAt:null,talkSeconds:0,durationConfirmed:false,revision:0});
+   const result=await request<{call:PilotCall}>(path,{action:"start",id,...(props.freeDial?{mode:"free"}:{}),customerId:props.customerId||null,requestId:props.freeDial?null:props.requestId,phone:props.phone});setCall(result.call);if(result.call.customerId&&result.call.requestId)props.onStarted?.(result.call.customerId,result.call.requestId,new Date(result.call.createdAt).toISOString());
    if(stopped.current){await stop();return;}
    if(result.call.state!=="reserved")throw new Error("Der Anruf wurde bereits verarbeitet. Kein erneutes Wählen.");
    await user.call("sip:"+id+"@ops.neontrip.de",{}, {requestDelegate:{
@@ -59,12 +60,13 @@ export function PilotPhone(props:{staffId:string|undefined;customerId:string|und
   }catch(e){ringback.current?.stop();setError(e instanceof Error?e.message:"Anruf nicht bestätigt.");if(activeId.current){await stop();}else{await sip.current?.disconnect();sip.current=null;}}
   finally{lock.current=false;setStarting(false);}
  }
- if(!allowed||!config?.enabled||(!props.customerId&&!active&&!starting))return null;
- return <div aria-label="OPS Telefon"><audio ref={audio} autoPlay/>
+ if(!allowed||!config?.enabled||(!props.freeDial&&!props.customerId&&!active&&!starting))return null;
+ const controls=<div aria-label="OPS Telefon" style={props.freeDial?{display:"grid",gap:8}:undefined}><audio ref={audio} autoPlay/>
   {active||starting?<button type="button" className={styles.button} style={{background:"#b42318",color:"white"}} onClick={()=>void stop()}>Auflegen{call?.state==="stopping"?" · Bestätigung ausstehend":""}</button>:<button type="button" className={styles.button+" "+styles.primary} disabled={props.disabled||!config.ready||!eligible} onClick={()=>void start()}>In OPS anrufen</button>}
-  {!eligible&&!active&&!starting&&<small role="status">{!props.phone?"Rufnummer fehlt oder ist nicht wählbar. Bitte über den Stift prüfen.":"Zum Anrufen bitte einen Vorgang auswählen."}</small>}
+  {!eligible&&!active&&!starting&&<small role="status">{!props.phone?(props.freeDial?"Bitte eine vollständige Telefonnummer eingeben.":"Rufnummer fehlt oder ist nicht wählbar. Bitte über den Stift prüfen."):"Zum Anrufen bitte einen Vorgang auswählen."}</small>}
   {(starting||call||active)&&<small role="status">{starting?"Verbindung wird vorbereitet …":call?.state==="connected"?("Gespräch verbunden · "+duration):call?.state==="ended"?`Gespräch beendet · ${call.talkSeconds} Sekunden${call.durationConfirmed?" bestätigt":" · Dauer noch nicht bestätigt"}`:active?"Anruf wird aufgebaut …":""}</small>}
   {call?.answeredAt&&active&&<strong role="timer" aria-label="Gesprächsdauer" style={{display:"block",fontVariantNumeric:"tabular-nums",fontSize:"1.5rem"}}>{duration}</strong>}
   {error&&<p role="alert">{error}</p>}
  </div>;
+ return props.portalTarget?createPortal(controls,props.portalTarget):controls;
 }
