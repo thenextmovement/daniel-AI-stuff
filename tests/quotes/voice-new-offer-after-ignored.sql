@@ -29,7 +29,7 @@ begin
   if k='missing_send' then delete from ops_offer_events;end if;
   if k='early_send' then insert into ops_offer_events values('external-request','offer','offer_sent',now()-interval '3 hours');end if;
   begin
-   perform save_voice_hot_lead_v2(r,c,'reached',now(),null,null,s.revision,2::smallint,gen_random_uuid(),now());
+   perform save_voice_hot_lead_v2(r,c,'scheduled',now(),current_date+1,null,s.revision,2::smallint,gen_random_uuid(),now());
    raise exception 'protected state accepted: %',k;
   exception when raise_exception then if sqlerrm<>'hot_lead_requires_reactivation' then raise;end if;end;
  end loop;
