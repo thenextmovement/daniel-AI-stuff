@@ -116,7 +116,7 @@ export type ShopifyOrderEvidence = {
   shippingAddress: ShopifyShippingAddressEvidence | null;
   customAttributes: Array<{ key: string; value: string }>;
   tags: string[];
-  lineItems: Array<{ title: string; quantity: number }>;
+  lineItems: Array<{ id?: string; title: string; quantity: number }>;
   shippingLines: Array<{ title: string; code: string | null }>;
   fulfillments: ShopifyFulfillmentEvidence[];
 };
@@ -737,6 +737,31 @@ export function resolveShopifyOrder(input: {
   orders: ShopifyOrderEvidence[];
   customerNameHints?: string[];
 }) {
+  // The production card already carries an immutable order/position binding.
+  // Do not fall back to a name when that binding is missing, malformed or conflicts.
+  const description = String(input.card.description || "");
+  if (description.includes("[SHOPIFY-CONFIGURATOR:")) {
+    const markers = [...description.matchAll(/\[SHOPIFY-CONFIGURATOR:([1-9]\d*):([1-9]\d*)\]/g)];
+    const markerCount = description.split("[SHOPIFY-CONFIGURATOR:").length - 1;
+    if (markers.length !== 1 || markerCount !== 1) {
+      return { order: null, error: "Shopify-Konfigurator-Kennung ist nicht eindeutig oder ungueltig." };
+    }
+    const [, orderId, lineItemId] = markers[0];
+    const exact = input.orders.filter(order => order.id === `gid://shopify/Order/${orderId}`);
+    if (exact.length !== 1 || !exact[0].lineItems.some(item => item.id === `gid://shopify/LineItem/${lineItemId}` && item.quantity > 0)) {
+      return { order: null, error: "Shopify-Konfigurator-Bestellung und Position sind nicht eindeutig belegt." };
+    }
+    const order = exact[0];
+    const explicitName = orderNameFromTrelloCard(input.card.name);
+    const cardId = String(input.card.id || "").trim().toLowerCase();
+    const linked = /^[a-f0-9]{24}$/.test(cardId)
+      ? input.orders.filter(candidate => trelloCardIdsFromOrderAttributes(candidate.customAttributes).includes(cardId)) : [];
+    if ((explicitName && order.name.toUpperCase() !== explicitName)
+      || linked.some(candidate => candidate.id !== order.id)) {
+      return { order: null, error: "Shopify-Konfigurator-Kennung widerspricht der Bestell- oder Kartenzuordnung." };
+    }
+    return { order, error: null as string | null };
+  }
   const cardId = String(input.card.id || "").trim().toLowerCase();
   if (/^[a-f0-9]{24}$/.test(cardId)) {
     const linked = input.orders.filter((order) => trelloCardIdsFromOrderAttributes(order.customAttributes).includes(cardId));

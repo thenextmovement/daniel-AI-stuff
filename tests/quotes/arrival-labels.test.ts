@@ -1370,3 +1370,26 @@ test('conflicting existing DPD labels do not select an arbitrary reprint', () =>
   assert.equal(result.status,'manual_review');
   assert.equal(result.reuseExistingDpdTracking,undefined);
 });
+
+
+test("configurator immutable order and position bypass same-name cancelled order", () => {
+  const current = {...standardOrder, id:'gid://shopify/Order/8728440996107', name:'#NEONT4895',
+    lineItems:[{id:'gid://shopify/LineItem/19988702462219',title:'NEONTRIP Konfiguration',quantity:1}]};
+  const cancelled = {...standardOrder,id:'gid://shopify/Order/8707697639691',name:'#NEONT4882',financialStatus:'refunded' as const};
+  const c = {...card('KONF | Ada Beispiel | 2262381833'),description:'[SHOPIFY-CONFIGURATOR:8728440996107:19988702462219]'};
+  const resolve = (description = c.description, orders = [cancelled,current], title = c.name) => resolveShopifyOrder({card:{...c,name:title,description},orders,customerNameHints:['Ada Beispiel']});
+  assert.equal(resolve().order?.id,current.id);
+  assert.equal(resolve().error,null);
+  assert.equal(resolve(c.description,[cancelled]).order,null);
+  assert.equal(resolve('[SHOPIFY-CONFIGURATOR:8728440996107:123]').order,null);
+  assert.equal(resolve('[SHOPIFY-CONFIGURATOR:invalid]').order,null);
+  assert.equal(resolve(c.description+'\n'+c.description).order,null);
+  assert.equal(resolve(c.description,[cancelled,current],'#NEONT4882 | Ada Beispiel').order,null);
+  assert.equal(resolve(c.description,[{...current,lineItems:current.lineItems.map(item=>({...item,quantity:0}))}]).order,null);
+  const conflictCard={...c,id:'0123456789abcdef01234567'};
+  assert.equal(resolveShopifyOrder({card:conflictCard,orders:[current,{...cancelled,customAttributes:[{key:'Trello Card ID',value:conflictCard.id}]}]}).order,null);
+  // Selecting a bound order must not bypass the existing terminal-payment gate.
+  const refunded = resolve(c.description,[{...current,financialStatus:'refunded'}]);
+  assert.equal(refunded.order?.id,current.id);
+  assert.equal(assessShopifyAutomationGate(refunded.order!).blocked,true);
+});

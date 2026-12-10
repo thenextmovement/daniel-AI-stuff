@@ -50,13 +50,15 @@ export function assessDhlRelease(evidence: DhlReleaseEvidence, now = Date.now())
   // Only this exact generic update can be superseded by later physical processing.
   // Unknown customs text, additional instructions and real holds remain blocking.
   const genericUpdate = 'customs clearance status updated. note - the customs clearance process may start while the shipment is in transit to the destination.';
-  const movements = events.filter(event => german(event) && /^(processed at|shipment has departed from a dhl facility)\b/.test(event.text) && !holdText.test(event.text));
+  const routineTransit = /^(?:arrived at (?:a )?dhl (?:sort|delivery) facility|processed at|shipment has departed from a dhl facility)(?: [a-z .-]+)?$/;
+  const cleanGermanMovement = (event: typeof events[number]) => german(event) && !holdText.test(event.text)
+    && (routineTransit.test(event.text.trim()) || /^(?:shipment is )?out with courier for delivery[.]?$/.test(event.text.trim()));
+  const movements = events.filter(cleanGermanMovement);
   const resolvedGenericUpdate = (event: typeof events[number]) =>
     german(event) && event.text.trim().replace(/\s+/g, ' ') === genericUpdate &&
     movements.some(movement => movement.time > event.time);
   // A routine transit scan with opaque supplementary text is resolved by a
   // strictly later clean German physical scan. Real hold/customs/action text is not.
-  const routineTransit = /^(?:arrived at (?:a )?dhl (?:sort|delivery) facility|processed at|shipment has departed from a dhl facility)(?: [a-z .-]+)?$/;
   const resolvedTransitSupplement = (event: typeof events[number]) => {
     const plain = event.text.replace('[unreviewed carrier details]', '').trim();
     return hasSupplement(event) && german(event) && routineTransit.test(plain)

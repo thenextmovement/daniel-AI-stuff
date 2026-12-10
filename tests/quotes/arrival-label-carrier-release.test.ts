@@ -40,9 +40,9 @@ test('later hold, renewed customs or return blocks', () => {
   }
 });
 const genericCustomsUpdate = 'Customs clearance status updated. Note - The Customs clearance process may start while the shipment is in transit to the destination.';
-test('standard customs update resolves only after strictly later German processing or departure', () => {
+test('standard customs update resolves only after strictly later clean German movement', () => {
   const update = event(genericCustomsUpdate, '2026-10-07T11:00:00Z');
-  for (const text of ['Processed at LEIPZIG - GERMANY', 'Shipment has departed from a DHL facility LEIPZIG - GERMANY']) {
+  for (const text of ['Processed at LEIPZIG - GERMANY', 'Shipment has departed from a DHL facility LEIPZIG - GERMANY', 'Arrived at DHL Delivery Facility  RATINGEN - GERMANY', 'Arrived at DHL Sort Facility LEIPZIG - GERMANY', 'Shipment is out with courier for delivery', 'Out with courier for delivery']) {
     const movement = event(text, '2026-10-07T11:30:00Z');
     assert.equal(assess([arrived, cleared, update, movement]).allowed, true);
     assert.equal(assess([movement, update, cleared, arrived]).allowed, true);
@@ -54,8 +54,9 @@ test('generic update without subsequent qualifying German movement remains block
     event('Processed at LEIPZIG', '2026-10-07T10:30:00Z'),
     event('Processed at LEIPZIG', '2026-10-07T11:00:00Z'),
     event('Processed at HONG KONG', '2026-10-07T11:30:00Z', 'HK'),
-    event('Arrived at DHL Sort Facility', '2026-10-07T11:30:00Z'),
-    event('Out with courier for delivery', '2026-10-07T11:30:00Z'),
+    event('Arrived at DHL Delivery Facility [Unreviewed carrier details]', '2026-10-07T11:30:00Z'),
+    event('Shipment is out with courier for delivery - customs documents required', '2026-10-07T11:30:00Z'),
+    event('Arrived at DHL Delivery Facility', '2026-10-07T11:00:00Z'),
   ]) assert.equal(assess([arrived, cleared, update, movement]).allowed, false);
 });
 test('movement never overrides real holds, unknown customs updates or supplemental instructions', () => {
@@ -227,4 +228,21 @@ test('ordinary supplemental transit details resolve on a later clean German phys
   assert.equal(assess([arrived, cleared, old, {...next, event_time:old.event_time}]).allowed, false);
   assert.equal(assess([arrived, cleared, old, {...next, event_location:'BE'}]).allowed, false);
   assert.equal(assess([arrived, cleared, old, {...next, carrier_status_text:next.carrier_status_text+' [Unreviewed carrier details]'}]).allowed, false);
+});
+
+// Regression: a departure and generic customs update can share a timestamp.
+// Ratingen arrival / courier departure must resolve only that generic update.
+test('Ratingen arrival after same-time departure and generic update releases December parcels', () => {
+  for (const [clearance, arrival] of [['03:19', '06:24'], ['01:37', '06:17']]) {
+    const e = (time: string, text: string) => event(text, `2026-12-10T${time}:00Z`, 'DE');
+    const events = [e(clearance, 'Clearance processing complete at COLOGNE - GERMANY'),
+      e('03:53', genericCustomsUpdate), e('03:53', 'Shipment has departed from a DHL facility COLOGNE - GERMANY'),
+      e(arrival, 'Arrived at DHL Delivery Facility  RATINGEN - GERMANY'), e('07:44', 'Shipment is out with courier for delivery')];
+    const check = (entries: ReturnType<typeof event>[]) => assessDhlRelease({events: entries, lastCheckedAt:'2026-12-10T08:03:00Z',statusReason:null}, Date.parse('2026-12-10T10:48:00Z'));
+    assert.equal(check(events).allowed, true);
+    assert.equal(check([...events].reverse()).allowed, true);
+    for (const text of ['Shipment on hold', 'Customs documents required', genericCustomsUpdate + ' [Unreviewed carrier details]']) {
+      assert.equal(check([...events, e('08:00', text)]).allowed, false);
+    }
+  }
 });

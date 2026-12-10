@@ -358,7 +358,7 @@ const ARRIVAL_ORDERS_QUERY = `
           country
           countryCodeV2
         }
-        lineItems(first: 100) { nodes { title quantity } }
+        lineItems(first: 100) { nodes { id title quantity } }
         shippingLines(first: 20) { nodes { title code } }
         fulfillments(first: 20) {
           id
@@ -540,7 +540,7 @@ function mapShopifyOrder(raw: JsonRecord, shopDomain: string): ShopifyOrderEvide
       }))
       : [],
     tags: Array.isArray(raw.tags) ? raw.tags.map(String) : [],
-    lineItems: lineItems.map((item) => ({ title: String(item.title || ""), quantity: Number(item.quantity || 0) })),
+    lineItems: lineItems.map((item) => ({ ...(typeof item.id === "string" ? { id: item.id } : {}), title: String(item.title || ""), quantity: Number(item.quantity || 0) })),
     shippingLines: shippingLines.map((line) => ({ title: String(line.title || ""), code: String(line.code || "").trim() || null })),
     fulfillments: fulfillments.flatMap((fulfillment) => {
       const trackingInfo = Array.isArray(fulfillment.trackingInfo) ? fulfillment.trackingInfo as JsonRecord[] : [];

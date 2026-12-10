@@ -131,3 +131,15 @@ test("Shopify fulfillment status reaches the arrival decision unchanged", async 
   const orders = await client.listRecentOrders("2026-11-24");
   assert.equal(orders[0].fulfillmentStatus, "FULFILLED");
 });
+
+test("Shopify line-item identity survives API mapping for configurator matching", async t => {
+  const client = setup(t);
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init: RequestInit) => {
+    assert.match(JSON.parse(String(init.body)).query, /lineItems\(first: 100\) \{ nodes \{ id title quantity \} \}/);
+    const payload = page([4895]);
+    payload.data.orders.nodes[0].lineItems.nodes = [{id:'gid://shopify/LineItem/19988702462219',title:'NEONTRIP Konfiguration',quantity:1}] as never[];
+    return Response.json(payload);
+  });
+  const orders = await client.listRecentOrders("2026-12-10");
+  assert.equal(orders[0].lineItems[0].id,'gid://shopify/LineItem/19988702462219');
+});
