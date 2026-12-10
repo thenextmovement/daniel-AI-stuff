@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {Window,type HTMLButtonElement,type HTMLInputElement} from "happy-dom";
+import {Window,type HTMLButtonElement,type HTMLInputElement,type HTMLElement as HappyHTMLElement} from "happy-dom";
 import {mountPreview} from "../src/ui/dhl-preview-view.js";
 import {draft,offer} from "./fixtures/dhl-preview.js";
 test.beforeEach(t=>{(t as import("node:test").TestContext).mock.timers.enable({apis:["Date"],now:new Date("2026-11-27T08:00:00Z")});});
@@ -188,4 +188,18 @@ test("deadline comparison errors keep confirmation blocked and empty results nev
  assert.equal(root.querySelectorAll('input[type="radio"]').length,0);assert.match(root.textContent,/Kein passendes Angebot/);
  assert.equal((root.querySelector('[aria-label="Abholdatum"]') as any).value,'2026-11-27');
  assert.equal(deadline.value,'2026-12-01');
+});
+
+test("delivery date button beside heading opens calendar and selection automatically refreshes prices",async(t)=>{
+ const w=new Window();const root=w.document.createElement('main');w.document.body.append(root);let calls=0;
+ const p:Preview={id:'calendar',version:1,expiresAt:Date.now()+600000,mode:'preview',draft,offers:[offer],warnings:[]};
+ const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error('must not confirm');},async a=>{calls++;return {...p,version:2,draft:a.draft,offers:[{...offer,amount:19.95,deliveryDate:'2026-11-30T12:00:00'}]};});
+ t.after(()=>{view.dispose();w.happyDOM.abort();});view.render(p);
+ const button=Array.from(root.querySelectorAll<HTMLButtonElement>('legend button')).find(b=>b.textContent==='Zustelldatum ändern');assert.ok(button);button.click();
+ (root.querySelector('[aria-label="Nächster Monat"]') as any).click();assert.match(root.querySelector('.calendar-heading')!.textContent,/Dezember 2026/);
+ (root.querySelector('[aria-label="Vorheriger Monat"]') as any).click();assert.match(root.querySelector('.calendar-heading')!.textContent,/November 2026/);
+ const calendar=root.querySelector<HappyHTMLElement>('.delivery-calendar')!;assert.equal(calendar.hidden,false);
+ (calendar.querySelector('[data-date="2026-11-30"]') as any).click();await new Promise(r=>setImmediate(r));
+ assert.equal(calls,1);assert.equal(root.querySelector<HappyHTMLElement>('.delivery-calendar')!.hidden,true);
+ assert.match(root.textContent,/19,95/);assert.match(root.textContent,/30.11.2026/);
 });
