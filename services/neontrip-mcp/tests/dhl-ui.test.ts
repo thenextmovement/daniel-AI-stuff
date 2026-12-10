@@ -153,3 +153,39 @@ test("late opening keeps today instead of silently scheduling tomorrow",async(t)
  assert.equal((root.querySelector('[aria-label="Abholdatum"]') as any).value,"2026-11-27");assert.equal(calls,0);
  assert.equal(root.querySelector<HTMLButtonElement>(".refresh-rates")!.disabled,true);
 });
+
+test("delivery deadline filters late and unknown offers and explicitly adopts alternative pickup",async(t)=>{
+ const w=new Window();const root=w.document.createElement('main');w.document.body.append(root);const calls:any[]=[];const confirms:any[]=[];
+ const p:Preview={id:'deadline',version:1,expiresAt:Date.now()+600000,mode:'preview',draft,offers:[offer],warnings:[]};
+ const view=mountPreview(root as unknown as HTMLElement,async a=>{confirms.push(a);return {booked:false,status:'preview_confirmed'};},async a=>{calls.push(a);return {...p,version:2,draft:a.draft,offers:a.draft.shippingDates.flatMap((date:string,i:number)=>[{...offer,id:date,shippingDate:date,deliveryDate:date.slice(0,10)+'T23:59:00'},{...offer,id:'late'+i,shippingDate:date,deliveryDate:'2026-12-10T09:00:00'},{...offer,id:'unknown'+i,shippingDate:date}])};});
+ t.after(()=>{view.dispose();w.happyDOM.abort();});view.render(p);
+ const deadline=root.querySelector<HTMLInputElement>('[aria-label="Zustellung spätestens am"]');assert.ok(deadline);
+ deadline.value='2026-12-02';deadline.dispatchEvent(new w.Event('change'));
+ root.querySelector<HTMLButtonElement>('.refresh-rates')!.click();await new Promise(r=>setImmediate(r));
+ assert.equal(calls.length,1);assert.equal(calls[0].draft.shippingDates.length,3);
+ assert.equal(root.querySelectorAll('input[type="radio"]').length,3);
+ assert.equal((root.querySelector('[aria-label="Abholdatum"]') as any).value,'2026-11-27');
+ assert.match(root.textContent,/Andere Abholung nötig/);
+ const choices=root.querySelectorAll<HTMLInputElement>('input[type="radio"]');choices[2]!.click();
+ assert.equal((root.querySelector('[aria-label="Abholdatum"]') as any).value,'2026-12-01');
+ assert.match(root.textContent,/Abholung geändert/);
+ root.querySelector<HTMLButtonElement>('.confirm-preview')!.click();await new Promise(r=>setImmediate(r));
+ assert.equal(confirms[0].offerId,'2026-12-01T10:00:00+01:00');
+ deadline.value='2026-11-28';deadline.dispatchEvent(new w.Event('change'));
+ assert.equal(root.querySelector<HTMLButtonElement>('.confirm-preview')!.disabled,true);
+});
+
+test("deadline comparison errors keep confirmation blocked and empty results never change pickup",async(t)=>{
+ const w=new Window();const root=w.document.createElement('main');let fail=true;let confirms=0;
+ const p:Preview={id:'deadline-error',version:1,expiresAt:Date.now()+600000,mode:'preview',draft,offers:[{...offer,deliveryDate:'2026-11-28T12:00:00'}],warnings:[]};
+ const view=mountPreview(root as unknown as HTMLElement,async()=>{confirms++;return {};},async a=>{if(fail)throw Error('DHL nicht erreichbar');return {...p,version:2,draft:a.draft,offers:[]};});
+ t.after(()=>{view.dispose();w.happyDOM.abort();});view.render(p);
+ const deadline=root.querySelector<HTMLInputElement>('[aria-label="Zustellung spätestens am"]')!;deadline.value='2026-12-01';deadline.dispatchEvent(new w.Event('change'));
+ root.querySelector<HTMLButtonElement>('.refresh-rates')!.click();await new Promise(r=>setImmediate(r));
+ assert.equal(root.querySelector<HTMLInputElement>('input[type="radio"]')!.disabled,true);
+ assert.equal(root.querySelector<HTMLButtonElement>('.confirm-preview')!.disabled,true);assert.equal(confirms,0);
+ fail=false;root.querySelector<HTMLButtonElement>('.refresh-rates')!.click();await new Promise(r=>setImmediate(r));
+ assert.equal(root.querySelectorAll('input[type="radio"]').length,0);assert.match(root.textContent,/Kein passendes Angebot/);
+ assert.equal((root.querySelector('[aria-label="Abholdatum"]') as any).value,'2026-11-27');
+ assert.equal(deadline.value,'2026-12-01');
+});

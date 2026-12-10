@@ -1,4 +1,4 @@
-import type {Draft,Preview} from "../dhl-preview.js";
+import type {Draft,Preview,Offer} from "../dhl-preview.js";
 export type Confirmation={previewId:string;version:number;offerId:string;pickup?:{readyByTime:string;closeTime:string}};
 export type BookingActions={review:(args:Record<string,unknown>)=>Promise<any>;book:(token:string)=>Promise<any>;label:(reference:string,index:number)=>Promise<void>;track:(reference:string)=>Promise<any>};
 export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promise<unknown>,update?:(args:{draft:Draft;previous?:{previewId:string;version:number}})=>Promise<Preview>,booking?:BookingActions){
@@ -12,35 +12,50 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
  const ready=el("select"),close=el("select");ready.setAttribute("aria-label","Abholzeit von");close.setAttribute("aria-label","Abholzeit bis");
  for(let hour=0;hour<24;hour++)for(const minute of ["00","30"]){const time=String(hour).padStart(2,"0")+":"+minute;for(const select of [ready,close]){const option=el("option",time);option.value=time;select.append(option);}}
  const pickupDate=el("input");pickupDate.type="date";pickupDate.setAttribute("aria-label","Abholdatum");
+ const deadline=el("input");deadline.type="date";deadline.setAttribute("aria-label","Zustellung spätestens am");let ratesDirty=false;
  const refresh=el("button","Tarife für diesen Termin laden","refresh-rates");refresh.type="button";
  const berlin=(value:Date)=>{
   const parts=new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23",timeZone:"Europe/Berlin"}).formatToParts(value);
   const get=(type:string)=>parts.find(p=>p.type===type)!.value;
   return {date:get("year")+"-"+get("month")+"-"+get("day"),time:get("hour")+":"+get("minute")};
  };
- const shippingTime=()=>{
+ const shippingTime=(date=pickupDate.value)=>{
   if(!pickupDate.value||!ready.value)return "";
-  const offset=new Intl.DateTimeFormat("en",{timeZone:"Europe/Berlin",timeZoneName:"longOffset"}).formatToParts(new Date(pickupDate.value+"T12:00:00Z")).find(p=>p.type==="timeZoneName")!.value.replace("GMT","");
-  return pickupDate.value+"T"+ready.value+":00"+offset;
+  const offset=new Intl.DateTimeFormat("en",{timeZone:"Europe/Berlin",timeZoneName:"longOffset"}).formatToParts(new Date(date+"T12:00:00Z")).find(p=>p.type==="timeZoneName")!.value.replace("GMT","");
+  return date+"T"+ready.value+":00"+offset;
  };
  const matches=(value:string)=>Date.parse(value)===Date.parse(shippingTime());
  const validSchedule=()=>Boolean(pickupDate.value&&pickupDate.value>=berlin(new Date()).date&&Date.parse(shippingTime())>Date.now()&&(!pickupEnabled.checked||ready.value<close.value));
+ const eligible=(o:Offer)=>!ratesDirty&&(deadline.value?Boolean(o.deliveryDate&&o.deliveryDate.slice(0,10)<=deadline.value&&berlin(new Date(o.shippingDate)).time===ready.value&&Date.parse(o.shippingDate)>Date.now()):matches(o.shippingDate));
  const pickupHint=el("p","Wunschfenster am Absenderort · noch nicht von DHL geprüft.","hint");
- const updateButton=()=>{button.disabled=busy||editing||!selected||!preview||Date.now()>=preview.expiresAt||!validSchedule()||!preview.offers.some(o=>o.id===selected&&matches(o.shippingDate));};
+ const updateButton=()=>{button.disabled=busy||editing||!selected||!preview||Date.now()>=preview.expiresAt||!validSchedule()||!preview.offers.some(o=>o.id===selected&&matches(o.shippingDate)&&eligible(o));};
  const updatePickup=()=>{
-  ready.disabled=pickupDate.disabled=pickupEnabled.disabled=busy||editing;
+  deadline.disabled=ready.disabled=pickupDate.disabled=pickupEnabled.disabled=busy||editing;
   close.disabled=busy||editing||!pickupEnabled.checked;
   refresh.disabled=busy||editing||!update||!validSchedule();
-  root.querySelectorAll<HTMLInputElement>('input[name="offer"]').forEach(r=>{r.disabled=busy||editing||!preview?.offers.some(o=>o.id===r.value&&matches(o.shippingDate));});
+  root.querySelectorAll<HTMLInputElement>('input[name="offer"]').forEach(r=>{r.disabled=busy||editing||!preview?.offers.some(o=>o.id===r.value&&eligible(o));});
   pickupHint.textContent=!validSchedule()?"Bitte einen zukünftigen Start und eine spätere Endzeit wählen. Für heute ggf. einen anderen Termin wählen.":pickupEnabled.checked?"Wunschfenster am Absenderort. Verfügbarkeit der Abholung wird vor der Buchung von DHL geprüft.":"Keine zusätzliche Abholung vorgesehen – etwa wenn der Fahrer ohnehin kommt.";
   updateButton();
  };
  const clearSelection=()=>{selected="";root.querySelectorAll<HTMLInputElement>('input[name="offer"]').forEach(r=>{r.checked=false;r.disabled=true;});updatePickup();};
- for(const field of [pickupDate,ready])field.addEventListener("change",()=>{clearSelection();status.textContent="Termin geändert. Bitte Tarife für diesen Termin laden.";});
+ for(const field of [pickupDate,ready])field.addEventListener("change",()=>{ratesDirty=true;clearSelection();status.textContent="Termin geändert. Bitte Tarife für diesen Termin laden.";});
+ deadline.addEventListener("change",()=>{if(preview)render(preview,true);ratesDirty=true;clearSelection();status.textContent="Zustellfrist geändert. Bitte passende Tarife laden.";});
  for(const field of [close,pickupEnabled])field.addEventListener("change",updatePickup);
  async function refreshRates(){
   if(busy||editing||!preview||!update||!validSchedule())return;
   const current=preview;const draft=structuredClone(current.draft);draft.shippingDates=[shippingTime()];
+  if(deadline.value){
+   if(deadline.value<pickupDate.value){status.textContent="Die Zustellfrist liegt vor der Abholung. Bitte Datum ändern.";return;}
+   const date=new Date(deadline.value+"T12:00:00Z");
+   for(let checked=0;checked<2;){
+    date.setUTCDate(date.getUTCDate()-1);
+    if(date.getUTCDay()===0||date.getUTCDay()===6)continue;
+    checked++;
+    const candidate=shippingTime(date.toISOString().slice(0,10));
+    if(Date.parse(candidate)>=Date.parse(shippingTime())&&Date.parse(candidate)<=Date.now()+10*86400000)draft.shippingDates.push(candidate);
+   }
+   draft.shippingDates=[...new Set(draft.shippingDates)].sort();
+  }
   busy=true;clearSelection();status.textContent="DHL-Tarife für den gewählten Termin werden geladen …";
   try{
    const next=await update({draft,...(Date.now()<current.expiresAt?{previous:{previewId:current.id,version:current.version}}:{})});
@@ -110,7 +125,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
    if(!Array.from(ready.options).some(o=>o.value===ready.value)&&today){const time=berlin(new Date(today)).time;const option=el("option",time);option.value=time;ready.append(option);ready.value=time;}
    close.value=ready.value<"18:00"?"18:00":"23:30";
   }
-  pickupDate.min=berlin(new Date()).date;
+  pickupDate.min=deadline.min=berlin(new Date()).date;ratesDirty=false;
   preview=p;selected="";busy=false;editing=false;updatePickup();status.textContent="";root.replaceChildren();
   const header=el("header");header.append(el("span","NEONTRIP / VERSAND","eyebrow"),el("h1","DHL Express"),el("p","Liefertermin und Preis auswählen","subtitle"));root.append(header);
   root.append(el("p",p.bookingEnabled?"Buchung erst nach Prüfung und ausdrücklicher Bestätigung.":"TESTMODUS · Es wird nichts gebucht.","banner"));
@@ -128,18 +143,21 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   parcels.append(el("p","Außenmaße und Bruttogewicht bitte prüfen. Änderungen einfach im Chat nennen.","hint"));
   if(p.draft.customsDeclarable)parcels.append(el("p","Zollsendung · Warenwert "+p.draft.declaredValue?.amount+" "+p.draft.declaredValue?.currency+" · Einfuhrabgaben zahlt der Empfänger.","hint"));
   root.append(parcels);addEditor(parcels,"parcels",p);
+  const deadlineSection=el("section",undefined,"card pickup");const deadlineLabel=el("label","Zustellung spätestens am (optional)");deadlineLabel.append(deadline);const deadlineFields=el("div",undefined,"pickup-times");deadlineFields.append(deadlineLabel);deadlineSection.append(deadlineFields,el("p","Filter nach DHL-Lieferprognose, keine Wunschdatum-Garantie. Vergleich: gewählte Abholung plus bis zu zwei Werktage (Mo–Fr) vor der Frist, innerhalb der nächsten zehn Tage. Für weitere Termine Abholdatum ändern.","hint"));root.append(deadlineSection);
+  if(deadline.value)deadlineSection.append(el("p","Geprüfte Versandtermine: "+p.draft.shippingDates.map(dateText).join(" · "),"hint"));
   const fieldset=el("fieldset");fieldset.append(el("legend","Versandangebot auswählen"));
   const offerGrid=el("div",undefined,"offer-grid");
-  for(const o of p.offers.filter(o=>matches(o.shippingDate)).sort((a,b)=>a.shippingDate.localeCompare(b.shippingDate)||a.amount-b.amount)){
+  for(const o of p.offers.filter(eligible).sort((a,b)=>a.shippingDate.localeCompare(b.shippingDate)||a.amount-b.amount)){
    const label=el("label",undefined,"offer");const input=el("input");input.type="radio";input.name="offer";input.value=o.id;
-   input.addEventListener("change",()=>{if(busy||editing)return;selected=o.id;status.textContent="";updatePickup();});
+   input.addEventListener("change",()=>{if(busy||editing)return;const changed=!matches(o.shippingDate);pickupDate.value=berlin(new Date(o.shippingDate)).date;selected=o.id;status.textContent=changed?"Abholung geändert auf "+dateText(o.shippingDate)+" · Zeitfenster "+ready.value+"–"+close.value+". Bitte vor Bestätigung prüfen.":"";updatePickup();});
    const info=el("div",undefined,"offer-info");const delivery=deliveryParts(o.deliveryDate);
    info.append(el("small","VORAUSS. ZUSTELLUNG"),el("strong",delivery.day,"delivery-day"),el("span",delivery.time,"delivery-time"),el("div","Versand: "+dateText(o.shippingDate)),el("small",o.productName));
+   if(!matches(o.shippingDate))info.append(el("strong","Andere Abholung nötig: "+dateText(o.shippingDate),"warning"));
    if(o.environment==="test")info.append(el("small","Sandbox · kein Live-Preis"));
    label.append(input,info,el("strong",new Intl.NumberFormat("de-DE",{style:"currency",currency:o.currency}).format(o.amount),"price"));offerGrid.append(label);
   }
   fieldset.append(offerGrid);
-  if(!p.offers.some(o=>matches(o.shippingDate)))fieldset.append(el("p","Für diesen Termin kein bestätigtes DHL-Angebot. Bitte Tarife laden oder einen anderen Termin wählen.","hint"));
+  if(!p.offers.some(eligible))fieldset.append(el("p",deadline.value?"Kein passendes Angebot mit DHL-Lieferprognose bis zur Zustellfrist. Bitte Tarife laden oder Abholung / Zustellfrist ändern.":"Für diesen Termin kein bestätigtes DHL-Angebot. Bitte Tarife laden oder einen anderen Termin wählen.","hint"));
   root.append(fieldset);
   root.append(el("p","Zustellzeiten gelten am Zielort.","hint"));
   const pickup=el("section",undefined,"card pickup");pickup.append(el("h2","Abholung · Vorschlag"));
