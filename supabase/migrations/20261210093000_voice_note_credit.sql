@@ -1,11 +1,11 @@
 begin;
 -- Rahim authorizes ongoing note-based administrative credits on 10 December.
--- Preserve the previously reviewed windows; new evidence must carry this policy.
+-- Reconcile December notes and future notes; additional evidence must carry this policy.
 alter table public.voice_manual_call_confirmations drop constraint voice_manual_call_confirmations_called_at_check;
 alter table public.voice_manual_call_confirmations add constraint voice_manual_call_confirmations_called_at_check check (
  (called_at >= '2026-11-30T23:00:00Z' and called_at < '2026-12-07T11:36:00Z')
  or (called_at >= '2026-12-07T23:00:00Z' and called_at <= '2026-12-08T15:15:16.788765Z')
- or (called_at > '2026-12-08T15:15:16.788765Z' and coalesce(source_snapshot->>'credit_policy'='fabienne_customer_notes_20261210',false))
+ or (called_at >= '2026-11-30T23:00:00Z' and coalesce(source_snapshot->>'credit_policy'='fabienne_customer_notes_20261210',false))
 );
 create or replace function public.credit_fabienne_customer_note(p_note_id uuid) returns boolean
 language plpgsql set search_path=public,pg_temp as $$
@@ -14,7 +14,7 @@ begin
  select * into a from public.workflow_audit_log where id=p_note_id;
  if not found or a.workflow_name is distinct from 'customer_records_console'
   or a.action is distinct from 'customer_record_note' or a.status is distinct from 'success'
-  or a.created_at is null or a.created_at <= '2026-12-08T15:15:16.788765Z'
+  or a.created_at is null or a.created_at < '2026-11-30T23:00:00Z'
   or nullif(btrim(a.metadata->>'note_text'),'') is null then return false;end if;
  select count(*) into matches from public.master_requests where request_id=a.metadata->>'request_id';
  if matches<>1 then raise exception 'Fabienne note credit: request missing or ambiguous' using errcode='23503';end if;

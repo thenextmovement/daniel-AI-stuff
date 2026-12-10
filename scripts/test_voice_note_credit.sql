@@ -17,7 +17,7 @@ insert into workflow_audit_log(document_id,workflow_name,action,status,metadata,
  ('request','other','customer_record_note','success','{"request_id":"request","note_text":"text"}','2026-12-09T10:01Z'),
  ('request','customer_records_console','customer_record_update','success','{"request_id":"request","note_text":"text"}','2026-12-09T10:01Z'),
  ('request','customer_records_console','customer_record_note','error','{"request_id":"request","note_text":"text"}','2026-12-09T10:01Z'),
- ('request','customer_records_console','customer_record_note','success','{"request_id":"request","note_text":"old note"}','2026-12-07T12:00Z');
+ ('request','customer_records_console','customer_record_note','success','{"request_id":"request","note_text":"old note"}','2026-11-30T12:00Z');
 do $$begin
  if (select count(*) from voice_manual_call_confirmations)<>1 then raise exception 'non-note/blank/failed/old source credited';end if;
  begin
@@ -40,11 +40,17 @@ update voice_manual_call_confirmations set revoked_at=null;
 do $$begin
  if (public.voice_commission_coverage('2026-12')->>'allCalledRequests')::integer<>1 then raise exception 'multiple notes inflated request counter';end if;
 end $$;
+insert into workflow_audit_log(document_id,workflow_name,action,status,metadata,created_at) values
+ ('request','customer_records_console','customer_record_note','success','{"request_id":"request","note_text":"Previously missed afternoon note"}','2026-12-07T12:00Z');
+do $$begin
+ if (select count(*) from voice_manual_call_confirmations)<>3 then raise exception 'December gap not reconciled';end if;
+ if (public.voice_commission_coverage('2026-12')->>'allCalledRequests')::integer<>1 then raise exception 'December backfill inflated counter';end if;
+end $$;
 update master_requests set title='Interner Test';
 insert into workflow_audit_log(document_id,workflow_name,action,status,metadata,created_at) values
  ('request','customer_records_console','customer_record_note','success','{"request_id":"request","note_text":"Test note"}','2026-12-09T12:01Z');
 do $$begin
- if (select count(*) from voice_manual_call_confirmations)<>2 then raise exception 'internal test credited';end if;
+ if (select count(*) from voice_manual_call_confirmations)<>3 then raise exception 'internal test credited';end if;
  if (public.voice_commission_coverage('2026-12')->>'allCalledRequests')::integer<>0 then raise exception 'internal test counted';end if;
 end $$;
 rollback;
