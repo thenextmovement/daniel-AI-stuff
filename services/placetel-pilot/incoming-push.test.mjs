@@ -17,3 +17,14 @@ test('one silent message per call/device, next call still arrives and revoked de
  await p.notify(call);await p.notify(call);await p.notify({...call,id:'two'});assert.deepEqual(sent.map(s=>s.id),['one','two']);
  allowed=false;await p.notify({...call,id:'three'});assert.equal(sent.length,2);
 });
+test('incoming switch persists, suppresses push, and re-enables future calls',async t=>{
+ const dir=mkdtempSync(tmpdir()+'/incoming-switch-');t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const sent=[];const path=dir+'/push.json';const p=new IncomingPush(path,async()=>true,async()=>sent.push(1));
+ p.subscribe({staffId:INBOUND_STAFF,deviceId:'11111111-1111-4111-8111-111111111111',expiresAt:new Date(Date.now()+60000).toISOString(),subscription:sub});
+ assert.throws(()=>p.setReceiving('another',false));assert.throws(()=>p.setReceiving(INBOUND_STAFF,'false'));
+ p.setReceiving(INBOUND_STAFF,false);
+ const restored=new IncomingPush(path,async()=>true,async()=>sent.push(1));assert.equal(restored.receiving(),false);
+ const call={id:'off-call',direction:'inbound',state:'ringing',expiresAt:Date.now()+60000};
+ await restored.notify(call);assert.equal(sent.length,0);
+ restored.setReceiving(INBOUND_STAFF,true);await restored.notify({...call,id:'on-call'});assert.equal(sent.length,1);
+});
