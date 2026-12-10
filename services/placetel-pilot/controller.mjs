@@ -93,7 +93,7 @@ export class PilotController {
    // Claim once before awaiting network I/O; duplicate Up events cannot bridge twice.
    if(!this.calls.answer(r.id))return;
    try{
-    await this.ari("POST","/channels/"+encodeURIComponent(r.agentChannel)+"/answer");
+    if(r.direction!=="inbound")await this.ari("POST","/channels/"+encodeURIComponent(r.agentChannel)+"/answer");
     if(this.calls.get(r.id).state!=="connected"){await this.stop(r.id);return;}
     await this.ari("POST","/bridges/"+r.id,{type:"mixing,proxy_media"});
     this.calls.recording(r.id,"starting");
