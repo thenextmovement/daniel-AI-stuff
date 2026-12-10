@@ -30,9 +30,11 @@ export async function GET(request:NextRequest){
   const id=request.nextUrl.searchParams.get("id");
   if(id){const {call}=await pilotRequest<{call:PilotCall}>("/calls/"+requireVoiceUuid(id,"Anruf"));if(call.staffId!==current.staff.id||call.deviceId!==current.device.id)throw new QuoteValidationError("Falsche Telefonzuordnung.",[],403);return reply({call});}
   if(request.nextUrl.searchParams.has("incoming")){
-   if(current.staff.id!==INBOUND_STAFF)return reply({incoming:[]});
+   if(current.staff.id!==INBOUND_STAFF)return reply({incoming:[],receiving:false});
+   const preference=await pilotRequest<{receiving:boolean}>("/incoming/preference");
+   if(!preference.receiving)return reply({incoming:[],receiving:false});
    const {calls}=await pilotRequest<{calls:PilotCall[]}>("/calls");
-   return reply({incoming:await Promise.all(calls.filter(c=>c.direction==="inbound"&&c.staffId===current.staff.id&&c.state==="ringing"&&(c.expiresAt||0)>Date.now()).map(async c=>({id:c.id,phone:c.phone,expiresAt:c.expiresAt,displayName:await callerName(c.phone)})))});
+   return reply({receiving:true,incoming:await Promise.all(calls.filter(c=>c.direction==="inbound"&&c.staffId===current.staff.id&&c.state==="ringing"&&(c.expiresAt||0)>Date.now()).map(async c=>({id:c.id,phone:c.phone,expiresAt:c.expiresAt,displayName:await callerName(c.phone)})))});
   }
   const config=await pilotRequest<{ready:boolean;sipUsername:string;sipPassword:string;incomingPublicKey:string}>("/config");
   const {calls}=await pilotRequest<{calls:PilotCall[]}>("/calls");
@@ -44,6 +46,10 @@ export async function POST(request:NextRequest){
  try{
   if(!phoneRequestIsSameOrigin(request.headers.get("origin"),request.headers.get("x-forwarded-host")||request.headers.get("host"),request.headers.get("sec-fetch-site"),process.env.NODE_ENV==="production"))throw new QuoteValidationError("Unzulässige Telefonaktion.",[],403);
   const current=await identity();const input=await readVoiceCopilotJson(request);
+  if(input.action==="receiving"){
+   if(current.staff.id!==INBOUND_STAFF||typeof input.receiving!=="boolean")throw new QuoteValidationError("Unzulässige Anrufeinstellung.",[],403);
+   return reply(await pilotRequest("/incoming/preference",{staffId:current.staff.id,receiving:input.receiving}));
+  }
   if(input.action==="subscribe"){
    if(current.staff.id!==INBOUND_STAFF)throw new QuoteValidationError("Eingehende Anrufe sind nur für Fabienne im Test aktiv.",[],403);
    return reply(await pilotRequest("/incoming/subscription",{staffId:current.staff.id,deviceId:current.device.id,expiresAt:current.device.expires_at,subscription:input.subscription}));
