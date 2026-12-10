@@ -48,6 +48,11 @@ const server=http.createServer(async(req,res)=>{
    let body="";for await(const chunk of req){body+=chunk;if(body.length>8000)throw new Error("payload_too_large");}
    return reply(200,{call:calls.reserve(JSON.parse(body))});
   }
+  if(req.method==="GET"&&req.url==="/incoming/preference")return reply(200,{receiving:incomingPush.receiving()});
+  if(req.method==="POST"&&req.url==="/incoming/preference"){
+   let body="";for await(const chunk of req){body+=chunk;if(body.length>8000)throw new Error("payload_too_large");}
+   const input=JSON.parse(body);return reply(200,incomingPush.setReceiving(input.staffId,input.receiving));
+  }
   if(req.method==="POST"&&req.url==="/incoming/subscription"){
    let body="";for await(const chunk of req){body+=chunk;if(body.length>8000)throw new Error("payload_too_large");}
    return reply(200,incomingPush.subscribe(JSON.parse(body)));
@@ -57,6 +62,7 @@ const server=http.createServer(async(req,res)=>{
    if(!controller.ready)throw new Error("phone_unavailable");
    let body="";for await(const chunk of req){body+=chunk;if(body.length>8000)throw new Error("payload_too_large");}
    const input=JSON.parse(body);
+   if(incoming[2]==="accept"&&!incomingPush.receiving())throw new Error("incoming_disabled");
    return reply(200,{call:incoming[2]==="accept"?calls.acceptIncoming(incoming[1],input.staffId,input.deviceId):calls.associateIncoming(incoming[1],input.staffId,input.deviceId,input.customerId)});
   }
   const audio=req.url?.match(/^\/calls\/([a-f0-9-]{36})\/audio(?:\/(operator|customer))?$/);
