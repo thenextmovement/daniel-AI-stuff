@@ -1,1 +1,1 @@
-{"name":"neontrip-placetel-pilot","private":true,"type":"module","scripts":{"test":"node --test *.test.mjs"},"dependencies":{"ws":"8.21.0"}}
+{"name":"neontrip-placetel-pilot","private":true,"type":"module","scripts":{"test":"node --test *.test.mjs"},"dependencies":{"libphonenumber-js":"1.13.17","web-push":"3.6.7","ws":"8.21.0"}}

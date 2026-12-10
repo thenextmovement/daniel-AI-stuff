@@ -26,6 +26,11 @@ export class PilotController {
   if(!e.channel?.id)return;
   const channel=e.channel.id;
   if(e.type==="StasisStart"){
+   if(e.args?.[0]==="incoming"){
+    if(!this.ready||!e.channel.name?.startsWith("PJSIP/placetel-")){await this.ari("DELETE","/channels/"+encodeURIComponent(channel));return;}
+    this.calls.receiveIncoming(channel,e.channel.caller?.number||"");
+    await this.ari("POST","/channels/"+encodeURIComponent(channel)+"/ring");return;
+   }
    const id=e.args?.[0];
    let r;try{r=this.calls.get(id);}catch{await this.ari("DELETE","/channels/"+encodeURIComponent(channel));return;}
    if(e.args?.[1]==="recording"){
@@ -44,6 +49,14 @@ export class PilotController {
    try{r=this.calls.claim(id,channel);}catch{await this.ari("DELETE","/channels/"+encodeURIComponent(channel));return;}
    this.pending.add(id);
    try{
+    if(r.direction==="inbound"){
+     // This reservation exists only after the explicit authenticated Accept action.
+     // Establish the browser leg before answering the existing carrier leg.
+     await this.ari("POST","/channels/"+encodeURIComponent(channel)+"/answer");
+     if(this.calls.get(id).cancelRequestedAt!==null)return;
+     await this.ari("POST","/channels/"+encodeURIComponent(r.customerChannel)+"/answer");
+     return;
+    }
     await this.ari("POST","/channels/"+encodeURIComponent(channel)+"/ring");
     if(this.calls.get(id).cancelRequestedAt!==null)return;
     await this.ari("POST","/channels/create",{channelId:r.customerChannel,endpoint:"PJSIP/"+r.phone+"@placetel",app:"ops-pilot",appArgs:id+",customer",originator:channel});
@@ -110,8 +123,8 @@ export class PilotController {
  async reconcile(){
   for(const r of this.calls.list()){
    if(r.state==="ended")continue;
-   if(r.state==="stopping"||(r.state==="reserved"&&this.calls.clock()>=r.expiresAt)||(!this.ready&&r.state!=="reserved")){await this.stop(r.id);continue;}
-   if(r.state!=="reserved"&&!this.pending.has(r.id)){
+   if(r.state==="stopping"||(["ringing","reserved"].includes(r.state)&&this.calls.clock()>=r.expiresAt)||(!this.ready&&r.state!=="reserved")){await this.stop(r.id);continue;}
+   if(!["ringing","reserved"].includes(r.state)&&!this.pending.has(r.id)){
     try{await this.ari("GET","/channels/"+encodeURIComponent(r.agentChannel));}catch(e){if(e.status===404)await this.stop(r.id);}
    }
   }
