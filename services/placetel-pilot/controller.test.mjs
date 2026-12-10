@@ -102,6 +102,14 @@ test("incoming call stays unanswered until explicit Fabienne acceptance and brow
  await control.event({type:"StasisStart",args:[row.id],channel:{id:"browser-in",name:"PJSIP/ops-pilot-1"}});
  assert.ok(actions.some(([,p])=>p==="/channels/provider-in/answer"));
  assert.equal(actions.some(([,p])=>p==="/channels/create"),false);
+ await control.event({type:"ChannelStateChange",channel:{id:"provider-in",state:"Up"}});
+ assert.equal(actions.filter(([,p])=>p==="/channels/browser-in/answer").length,1);
+ assert.equal(calls.get(row.id).state,"connected");
+ assert.throws(()=>calls.associateIncoming(row.id,row.staffId,"other-device",null));
+ calls.associateIncoming(row.id,row.staffId,"fabienne-device","11111111-1111-4111-8111-111111111111");
+ assert.equal(calls.get(row.id).customerId,"11111111-1111-4111-8111-111111111111");
+ calls.associateIncoming(row.id,row.staffId,"fabienne-device",null);
+ assert.equal(calls.get(row.id).customerId,null);
 });
 test("incoming retries preserve identity and an expired call cannot be accepted",async t=>{
  const {calls}=setup(t);let now=1000;calls.clock=()=>now;
