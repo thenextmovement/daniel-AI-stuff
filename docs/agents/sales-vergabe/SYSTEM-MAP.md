@@ -81,6 +81,10 @@
 - `[verifiziert]` Zahlungserinnerungen werden nur über einen expliziten UI-Befehl reserviert und an den konfigurierten Webhook übergeben. Ein automatischer Versand fünf Minuten nach Annahme ist nicht implementiert.
 - `[verifiziert]` Das Tag `Keine Zahlungserinnerung n8n` kann explizit in Shopify gesetzt werden.
 
+## Quote Ready Tabletop
+
+Der interne Renderer leitet die Lichtfarbe aus dem Originalmotiv ab und beleuchtet Gravur und Schnittkanten vom Sockel aus. Bei monochromen Logos erscheint warmweißes Licht. [Betriebsdokumentation](../../operations/design-ops.md#quote-ready-tabletop)
+
 ## Bestandskunden-Erkennung
 
 - `[verifiziert]` Eine exakt übereinstimmende E-Mail kann auch bei privaten Providern als Beleg dienen.

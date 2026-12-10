@@ -53,3 +53,37 @@ test("rejects images without a usable original graphic", async () => {
   const blank = createCanvas(40, 40);
   await assert.rejects(renderTabletopArtwork(blank.toBuffer("image/png")), TabletopArtworkError);
 });
+
+test("uses the dominant logo hue for the engraving, acrylic edge, and LED slot", async () => {
+  const logo = createCanvas(240, 240);
+  const source = logo.getContext("2d");
+  source.fillStyle = "#ff4f00";
+  source.fillRect(30, 30, 180, 180);
+  source.fillStyle = "#243cff";
+  source.fillRect(90, 90, 36, 36);
+  source.clearRect(98, 137, 54, 45);
+
+  const { png } = await renderTabletopArtwork(logo.toBuffer("image/png"));
+  const rendered = createCanvas(1024, 1024).getContext("2d");
+  rendered.drawImage(await loadImage(png), 0, 0);
+  for (const [x, y] of [[315, 340], [490, 410], [512, 124], [512, 790]]) {
+    const [red, green, blue] = rendered.getImageData(x, y, 1, 1).data;
+    assert.ok(red > 145 && red > green + 35 && green > blue + 15, `orange illumination at ${x},${y}`);
+  }
+  const [red, green, blue] = rendered.getImageData(512, 560, 1, 1).data;
+  assert.ok(red - blue < 15 && red < 85 && green < 85, "the engraved hole stays clear");
+});
+
+test("bright saturated artwork on white still produces a readable engraving", async () => {
+  const logo = createCanvas(180, 140);
+  const source = logo.getContext("2d");
+  source.fillStyle = "white";
+  source.fillRect(0, 0, 180, 140);
+  source.fillStyle = "#ffed00";
+  source.fillRect(20, 45, 140, 50);
+  const { png } = await renderTabletopArtwork(logo.toBuffer("image/png"));
+  const rendered = createCanvas(1024, 1024).getContext("2d");
+  rendered.drawImage(await loadImage(png), 0, 0);
+  const [red, green, blue] = rendered.getImageData(512, 479, 1, 1).data;
+  assert.ok(red > 150 && green > 140 && blue < 85);
+});

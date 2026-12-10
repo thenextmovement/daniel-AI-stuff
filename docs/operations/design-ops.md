@@ -191,13 +191,14 @@ The API loads the live offer, rejects hard locks and Trello-card mismatches, sup
 ## Quote Ready Tabletop
 
 The existing Quote Ready worker lanes and Manual RETRY can render the optional
-`Tabletop01.png` from one unambiguous original PNG, JPEG or WebP attachment.
+`Tabletop01.png` from the oldest eligible original PNG, JPEG or WebP attachment.
 The internal `POST /api/internal/quote-ready-tabletop` accepts the original
-image bytes and uses the deployed Ops canvas library and three acrylic product
-backdrops. It derives the engraving from the source alpha or monochrome
-background, preserves proportions and routes to the existing Tabletop attach
-guard. Missing, ambiguous or unreadable artwork yields no new Tabletop.
-Regular sign mockups retain the existing provider and QC path.
+image bytes and uses the Ops canvas library and three acrylic product backdrops.
+It preserves the logo geometry and renders one LED colour on the engraving,
+polished cut edge and base slot. The colour comes from the dominant visible hue
+in the artwork. Monochrome originals use warm white. Large artwork is sampled
+at a bounded working size. Unreadable artwork yields no new Tabletop. The existing
+attach guard and the regular sign mockup path still apply.
 
 Deploy the Ops endpoint before changing the workers. Use the same Ops internal
 authorization as Quote Ready Size Ladder Preparation. The endpoint is a pure
