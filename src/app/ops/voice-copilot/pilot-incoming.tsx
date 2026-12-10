@@ -4,6 +4,7 @@ import {createPortal} from 'react-dom';
 import styles from './phone-central.module.css';
 type Incoming={id:string;phone:string;expiresAt:number;displayName?:string};
 export function PilotIncoming({publicKey,busy,onAccept}:{publicKey:string;busy:boolean;onAccept:(id:string)=>Promise<void>}){
+ const [receiving,setReceiving]=useState<boolean|null>(null);const [saving,setSaving]=useState(false);const [target,setTarget]=useState<HTMLElement|null>(null);const changing=useRef(false);const revision=useRef(0);
  const [incoming,setIncoming]=useState<Incoming[]>([]);const [enabled,setEnabled]=useState(false);const [error,setError]=useState('');
  const worker=useRef<ServiceWorkerRegistration|null>(null);const dismissed=useRef(new Set<string>());const prior=useRef<string[]>([]);
  async function enable(ask:boolean){
@@ -18,14 +19,21 @@ export function PilotIncoming({publicKey,busy,onAccept}:{publicKey:string;busy:b
    if(!response.ok)throw new Error();setEnabled(true);setError('');
   }catch{setError('Anrufmeldungen noch nicht aktiviert. Bitte erneut versuchen.');}
  }
- useEffect(()=>{void enable(false);},[publicKey]);
+ useEffect(()=>{setTarget(document.getElementById("ops-incoming-switch"));},[]);
+ useEffect(()=>{if(receiving)void enable(false);},[publicKey,receiving]);
+ async function toggle(){
+  changing.current=true;revision.current++;setSaving(true);setError('');
+  try{const response=await fetch('/api/ops/voice-phone/pilot',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'receiving',receiving:!receiving})});if(!response.ok)throw new Error();const data=await response.json();setReceiving(data.receiving);if(!data.receiving){setIncoming([]);const registration=worker.current||await navigator.serviceWorker?.getRegistration('/');for(const n of await registration?.getNotifications()||[])if(n.tag.startsWith('ops-call-'))n.close();}}catch{setError('Einstellung nicht gespeichert. Bitte erneut versuchen.');}finally{changing.current=false;setSaving(false);}
+ }
  useEffect(()=>{
   let live=true,running=false;
   const poll=async()=>{
-   if(running)return;running=true;
+   if(running)return;running=true;const version=revision.current;
    try{
-    const response=await fetch('/api/ops/voice-phone/pilot?incoming=1',{cache:'no-store'});if(!response.ok)throw new Error();const data=await response.json();if(!live)return;
-    const calls:Incoming[]=data.incoming||[];
+    const response=await fetch('/api/ops/voice-phone/pilot?incoming=1',{cache:'no-store'});if(!response.ok)throw new Error();const data=await response.json();if(!live||changing.current||version!==revision.current)return;
+    setReceiving(data.receiving===true);
+    if(!data.receiving){for(const n of await worker.current?.getNotifications()||[])if(n.tag.startsWith('ops-call-'))n.close();}
+    const calls:Incoming[]=data.receiving?data.incoming||[]:[];
     for(const id of prior.current.filter(id=>!calls.some(c=>c.id===id)))worker.current?.active?.postMessage({type:'incoming-close',id});
     prior.current=calls.map(c=>c.id);
     for(const call of calls){
@@ -40,9 +48,10 @@ export function PilotIncoming({publicKey,busy,onAccept}:{publicKey:string;busy:b
   return()=>{live=false;clearInterval(timer);window.removeEventListener('focus',focus);};
  },[enabled]);
  function dismiss(id:string){dismissed.current.add(id);localStorage.setItem('ops-dismissed-'+id,'1');worker.current?.active?.postMessage({type:'incoming-dismiss',id});setIncoming(current=>current.filter(c=>c.id!==id));}
- const first=incoming[0];
+ const first=receiving?incoming[0]:undefined;
+ const control=<div style={{fontSize:13,marginTop:8}}><button type="button" className={styles.button} role="switch" aria-checked={receiving===true} aria-label="Eingehende Anrufe" disabled={saving||receiving===null} onClick={()=>void toggle()}>{saving?'Wird gespeichert …':receiving===null?'Anrufstatus wird geladen …':'Eingehende Anrufe: '+(receiving?'An':'Aus')}</button><small style={{display:'block',marginTop:4}}>{receiving?'Stille Meldungen für Fabienne':'Keine eingehenden Meldungen · ausgehend weiter möglich'}</small>{receiving&&!enabled&&<button type="button" className={styles.button} onClick={()=>void enable(true)}>Anrufmeldungen zulassen</button>}{error&&<p role="status">{error}</p>}</div>;
  return <>
-  <div style={{fontSize:13,marginTop:8}}>{enabled?<span>Stille Anrufmeldungen für Fabienne aktiv</span>:<button type="button" className={styles.button} onClick={()=>void enable(true)}>Anrufmeldungen zulassen</button>}{error&&<p role="status">{error}</p>}</div>
+  {target?createPortal(control,target):control}
   {first&&typeof document!=='undefined'&&createPortal(<section role="dialog" aria-label="Eingehender Anruf" style={{position:'fixed',bottom:24,right:24,zIndex:10000,background:'white',border:'1px solid #c9d7cf',borderRadius:18,boxShadow:'0 12px 48px #0003',padding:24,width:'min(380px,calc(100vw - 48px))',color:'#22372d',fontFamily:'-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif',boxSizing:'border-box'}}>
    <button type="button" aria-label="Diesen Anruf ausblenden" onClick={()=>dismiss(first.id)} style={{float:'right',background:'none',border:0,fontSize:24,cursor:'pointer'}}>×</button>
    <strong>Eingehender Anruf</strong><p style={{fontSize:20,fontWeight:600}}>{first.displayName||first.phone||'Unbekannte Rufnummer'}</p>
