@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';import{createServer}from'node:http';import{chromium}from'playwright';
+const built=await build({stdin:{contents:`import React from'react';import{createRoot}from'react-dom/client';import{PilotPhone}from'./src/app/ops/voice-copilot/pilot-phone';const noop=()=>{};window.renderPhone=(phone)=>createRoot(document.getElementById('root')).render(<PilotPhone staffId="test" customerId="customer" requestId="request" phone={phone} disabled={false} onEnabled={noop} onBusy={noop}/>);window.renderPhone(new URLSearchParams(location.search).has('invalid')?null:'+491771795303');`,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,outdir:'/tmp/ringback-preview',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'mock-sip',setup(b){b.onResolve({filter:/^sip.js\/lib\/platform\/web$/},()=>({path:'sip',namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},()=>({loader:'js',contents:`export class SimpleUser{constructor(url,options){window.sipOptions=options;}async connect(){}async disconnect(){}async hangup(){window.sipOptions.delegate.onCallHangup();}async call(uri,options,invite){window.invite=invite;}}`}));}}]});
+const js=built.outputFiles.find(f=>f.path.endsWith('.js')).text;
+const server=createServer((req,res)=>{res.setHeader('content-type',req.url==='/app.js'?'application/javascript':'text/html');res.end(req.url==='/app.js'?js:'<div id="root"></div><script src="/app.js"></script>')});await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch();
+try{for(const scenario of ['answer','cancel','reject','early-media','invalid']){
+const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+await page.addInitScript(()=>{window.tones={start:0,stop:0};window.AudioContext=class{state='running';currentTime=0;destination={};resume(){return Promise.resolve()}close(){return Promise.resolve()}createOscillator(){return{frequency:{value:0},connect(){},disconnect(){},start(){window.tones.start++},stop(){window.tones.stop++}}}createGain(){return{gain:{setValueAtTime(){},linearRampToValueAtTime(){}},connect(){},disconnect(){}}}};navigator.mediaDevices.getUserMedia=async()=>({getTracks:()=>[{stop(){}}]});});
+let call;await page.route('**/api/**',r=>{const q=r.request();if(q.method()==='POST'){const body=q.postDataJSON();call={...body,staffId:'test',state:body.action==='stop'?'ended':'reserved',createdAt:Date.now(),answeredAt:null,talkSeconds:0};return r.fulfill({json:{call}})}return r.fulfill({json:new URL(q.url()).search?{call}:{enabled:true,ready:true,sipUsername:'test',sipPassword:'test',active:null}})});
+await page.goto(`http://127.0.0.1:${server.address().port}/`+(scenario==='invalid'?'?invalid':''));const button=page.getByRole('button',{name:'In OPS anrufen'});await button.waitFor();
+if(scenario==='invalid'){assert.equal(await button.isDisabled(),true);await page.getByText(/Rufnummer fehlt/).waitFor();}
+else{await button.click();await page.waitForFunction(()=>!!window.invite);assert.deepEqual(await page.evaluate(()=>window.tones),{start:0,stop:0});await page.evaluate(()=>window.invite.requestDelegate.onProgress({message:{statusCode:180}}));assert.equal(await page.evaluate(()=>window.tones.start),1);
+if(scenario==='answer')await page.evaluate(()=>window.sipOptions.delegate.onCallAnswered());
+if(scenario==='cancel')await page.getByRole('button',{name:'Auflegen',exact:true}).click();
+if(scenario==='reject')await page.evaluate(()=>window.invite.requestDelegate.onReject());
+if(scenario==='early-media')await page.evaluate(()=>window.invite.requestDelegate.onProgress({message:{statusCode:183,body:'sdp'}}));
+assert.equal(await page.evaluate(()=>window.tones.stop),1);}
+assert.deepEqual(errors,[]);await page.close();console.log('PASS ringback',scenario);
+}}finally{await browser.close();await new Promise(r=>server.close(r))}

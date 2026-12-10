@@ -9,11 +9,24 @@ const server=createServer((req,res)=>{res.setHeader("content-type",req.url==="/a
 const browser=await chromium.launch();
 try{for(const width of [390,1440]){
 const page=await browser.newPage({viewport:{width,height:768}});let fail=false;let reads=0;const writes=[],errors=[];page.on("request",r=>{if(r.method()!=="GET")writes.push(r.method());});page.on("pageerror",e=>errors.push(e.message));
-await page.route("**/api/ops/voice-phone/commission",r=>{reads++;return r.fulfill(fail?{status:503,json:{error:"Unavailable"}}:{json:{month:"2026-12",signNetCents:10000000,extrasNetCents:200000,creditedOffers:42,reviewOffers:1,commission:{totalCents:82000,signCents:80000,extraCents:2000},callCoverage:{totalRequests:50,calledRequests:35,allCalledRequests:40,manuallyConfirmedRequests:17,percent:70},nextGoal:110000,tiers:[[60000,0],[70000,200],[80000,400],[90000,600],[100000,800],[110000,900],[120000,1000],[130000,1100],[140000,1200],[150000,1800],[160000,1900],[170000,2000],[180000,2100],[190000,2200],[200000,2800]],updatedAt:"2026-12-02T12:00:00Z"}});});
+await page.route("**/api/ops/voice-phone/commission",r=>{reads++;return r.fulfill(fail?{status:503,json:{error:"Unavailable"}}:{json:{month:"2026-12",signNetCents:10000000,extrasNetCents:200000,creditedOffers:42,sales:[{offerId:"synthetic-offer",customerName:"Testkunde",offerNumber:"A/N TEST",signedAt:"2026-12-02T12:00:00Z",signNetCents:10000000,shopifyOrders:[{id:"123456789",name:"#TEST",url:"https://galaxybuzzdk.myshopify.com/admin/orders/123456789"}]}],reviewOffers:1,commission:{totalCents:82000,signCents:80000,extraCents:2000},callCoverage:{totalRequests:50,calledRequests:35,allCalledRequests:40,manuallyConfirmedRequests:17,percent:70},nextGoal:110000,tiers:[[60000,0],[70000,200],[80000,400],[90000,600],[100000,800],[110000,900],[120000,1000],[130000,1100],[140000,1200],[150000,1800],[160000,1900],[170000,2000],[180000,2100],[190000,2200],[200000,2800]],updatedAt:"2026-12-02T12:00:00Z"}});});
 await page.goto(`http://127.0.0.1:${server.address().port}`);await page.getByRole("button",{name:"Meine Provision & Ziele"}).click();
 await page.getByText("820,00 €",{exact:true}).waitFor();assert.equal(await page.getByRole("dialog").isVisible(),true);
 assert.ok(await page.getByRole("dialog").evaluate(el=>el.scrollWidth<=el.clientWidth+1),"no horizontal overflow");assert.ok(await page.getByRole("dialog").evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth}),"dialog fits viewport");
 assert.equal(await page.locator("tbody tr").count(),0);
+await page.getByRole("button",{name:"Schildumsatz netto – Verkäufe anzeigen"}).click();
+const sales=page.getByRole("dialog",{name:"Verkäufe · Schildumsatz netto"});
+await sales.waitFor();
+assert.equal(await sales.getByRole("link",{name:"Shopify #TEST"}).getAttribute("href"),"https://galaxybuzzdk.myshopify.com/admin/orders/123456789");
+assert.equal(await sales.getByText("Testkunde",{exact:true}).count(),1);
+assert.ok(await sales.evaluate(el=>el.scrollWidth<=el.clientWidth+1),"sales popup fits viewport");
+await page.keyboard.press("Escape");
+assert.equal(await sales.isVisible(),false);
+assert.equal(await page.getByRole("dialog",{name:"Deine Provision & Ziele"}).isVisible(),true);
+await page.getByRole("button",{name:"Schildumsatz netto – Verkäufe anzeigen"}).click();
+await page.mouse.click(2,2);
+assert.equal(await sales.isVisible(),false);
+
 assert.equal(await page.getByText("40 unterschiedliche Anfragen angerufen",{exact:true}).count(),1);
 assert.equal(await page.getByRole("progressbar",{name:"Anrufquote",exact:true}).count(),0);
 assert.equal(await page.getByText(/Von den .* neu eingegangenen/).count(),0);
