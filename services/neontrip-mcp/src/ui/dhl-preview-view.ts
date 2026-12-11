@@ -182,9 +182,12 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   if(initial||JSON.stringify(p.draft.pickupPreferences)!==JSON.stringify(preview?.draft.pickupPreferences)){pickupLocation.value=p.draft.pickupPreferences?.location??"Frontdoor";pickupInstructions.value=p.draft.pickupPreferences?.instructions??"Bitte mit LKW";}
   if(initial){
    const now=berlin(new Date());pickupEnabled.checked=true;pickupDate.value=now.date;
-   const today=p.draft.shippingDates.find(d=>berlin(new Date(d)).date===now.date&&Date.parse(d)>Date.now());
-   preview=p;syncTimes();
-   if(today&&Array.from(ready.options).some(o=>o.value===berlin(new Date(today)).time))ready.value=berlin(new Date(today)).time;
+   const next=p.offers.filter(o=>{
+    const day=berlin(new Date(o.shippingDate)).date,w=o.pickupWindow;
+    return w?.available&&!cutoffPassed(w.cutoff)&&(day>now.date||day===now.date&&w.latest>now.time);
+   }).sort((a,b)=>a.shippingDate.localeCompare(b.shippingDate))[0];
+   if(next)pickupDate.value=berlin(new Date(next.shippingDate)).date;
+   preview=p;ready.value="";close.value="";syncTimes();
 
   }
   pickupDate.min=deadline.min=berlin(new Date()).date;ratesDirty=false;

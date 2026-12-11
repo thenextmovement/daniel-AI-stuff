@@ -126,15 +126,19 @@ test("pickup defaults to today; changing date and start reprices before confirma
  root.querySelector<HTMLButtonElement>(".confirm-preview")!.click();await new Promise(r=>setImmediate(r));
  assert.deepEqual(confirms[0].pickup,{readyByTime:"11:30",closeTime:"17:30",location:"Frontdoor",instructions:"Bitte mit LKW"});
 });
-test("today is repriced on opening a future-dated preview; no offers never silently changes date",async(t)=>{
- const w=new Window();const root=w.document.createElement("main");w.document.body.append(root);let calls=0;
- const p:Preview={id:"future",version:1,expiresAt:Date.now()+600000,mode:"preview",draft:{...draft,shippingDates:["2026-11-30T10:00:00+01:00"]},offers:[{...offer,shippingDate:"2026-11-30T10:00:00+01:00"}],warnings:[]};
- const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error("no confirmation");},async args=>{calls++;assert.deepEqual(args.draft.shippingDates,["2026-11-27T09:30:00+01:00"]);return {...p,version:2,draft:args.draft,offers:[]};});
+test("opening selects the earliest DHL-reported available pickup including Saturday",async(t)=>{
+ t.mock.timers.setTime(new Date("2026-11-27T17:00:00Z").getTime());
+ const w=new Window(),root=w.document.createElement("main");w.document.body.append(root);let calls=0;
+ const saturday={...offer,id:"sat",shippingDate:"2026-11-28T10:00:00+01:00",pickupWindow:{earliest:"10:00",latest:"14:30",cutoff:"2026-11-28T12:00:00",available:true}};
+ const monday={...saturday,id:"mon",shippingDate:"2026-11-30T10:00:00+01:00",pickupWindow:{...saturday.pickupWindow,cutoff:"2026-11-30T16:00:00"}};
+ const p:Preview={id:"future",version:1,expiresAt:Date.now()+600000,mode:"preview",draft:{...draft,shippingDates:[saturday.shippingDate,monday.shippingDate]},offers:[monday,offer,saturday],warnings:[]};
+ const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error("no confirmation");},async()=>{calls++;throw Error("No refresh needed");});
  t.after(()=>{view.dispose();w.happyDOM.abort();});view.render(p);await new Promise(r=>setImmediate(r));
- assert.equal(calls,1);assert.equal((root.querySelector('[aria-label="Abholdatum"]') as any).value,"2026-11-27");
- assert.equal(root.querySelectorAll('input[type="radio"]').length,0);
+ assert.equal(calls,0);assert.equal(root.querySelector<HTMLInputElement>('[aria-label="Abholdatum"]')!.value,"2026-11-28");
+ assert.equal(root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit von"]')!.value,"10:00");
+ assert.equal(root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit bis"]')!.value,"14:30");
+ assert.equal(root.querySelector<HTMLInputElement>('input[type="radio"]')!.disabled,false);
  assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,true);
- assert.match(root.textContent,/anderen.*Termin/i);
 });
 
 test("failed repricing blocks stale confirmation and allows retry without booking",async(t)=>{
