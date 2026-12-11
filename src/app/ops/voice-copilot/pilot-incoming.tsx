@@ -47,6 +47,30 @@ export function PilotIncoming({publicKey,busy,onAccept}:{publicKey:string;busy:b
   const focus=()=>void poll();window.addEventListener('focus',focus);
   return()=>{live=false;clearInterval(timer);window.removeEventListener('focus',focus);};
  },[enabled]);
+ // Native notification actions use the same microphone/claim/SIP flow as the OPS button.
+ useEffect(()=>{
+  if(!('serviceWorker' in navigator))return;
+  let live=true;
+  const message=(event:MessageEvent)=>{
+   if(event.data?.type!=='incoming-accept'||busy||receiving!==true)return;
+   const source=event.source as ServiceWorker|null;
+   if(source?.scriptURL!==new URL('/ops-incoming-sw.js',location.origin).href)return;
+   const id=event.data.id;
+   if(typeof id!=='string'||!(/^[a-f0-9-]{36}$/).test(id))return;
+   void (async()=>{
+    try{
+     const response=await fetch('/api/ops/voice-phone/pilot?incoming=1',{cache:'no-store'});
+     if(!response.ok)throw new Error();
+     const data=await response.json();
+     if(!live)return;
+     if(!data.receiving||!data.incoming?.some((c:Incoming)=>c.id===id&&c.expiresAt>Date.now())){setError('Dieser Anruf ist nicht mehr verfügbar.');return;}
+     await onAccept(id);
+    }catch{if(live)setError('Annahme nicht bestätigt. Bitte den Anruf in OPS prüfen.');}
+   })();
+  };
+  navigator.serviceWorker.addEventListener('message',message);
+  return()=>{live=false;navigator.serviceWorker.removeEventListener('message',message);};
+ },[busy,receiving,onAccept]);
  function dismiss(id:string){dismissed.current.add(id);localStorage.setItem('ops-dismissed-'+id,'1');worker.current?.active?.postMessage({type:'incoming-dismiss',id});setIncoming(current=>current.filter(c=>c.id!==id));}
  const first=receiving?incoming[0]:undefined;
  const control=<div style={{fontSize:13,marginTop:8}}><button type="button" className={styles.button} role="switch" aria-checked={receiving===true} aria-label="Eingehende Anrufe" disabled={saving||receiving===null} onClick={()=>void toggle()}>{saving?'Wird gespeichert …':receiving===null?'Anrufstatus wird geladen …':'Eingehende Anrufe: '+(receiving?'An':'Aus')}</button><small style={{display:'block',marginTop:4}}>{receiving?'Stille Anrufmeldungen für dein Telefonkonto':'Keine eingehenden Meldungen · ausgehend weiter möglich'}</small>{receiving&&!enabled&&<button type="button" className={styles.button} onClick={()=>void enable(true)}>Anrufmeldungen zulassen</button>}{error&&<p role="status">{error}</p>}</div>;
