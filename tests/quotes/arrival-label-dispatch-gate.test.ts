@@ -11,7 +11,7 @@ const WORKER = "test-worker-01";
 const TOKEN = "test-only-dispatch-token-32-characters-long";
 const keys = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "ARRIVAL_LABEL_PRINT_API_TOKEN", "ARRIVAL_LABEL_BROWSER_WORKER_API_TOKEN", "SHOPIFY_SHOP_DOMAIN", "SHOPIFY_ADMIN_API_ACCESS_TOKEN", "SHOPIFY_ADMIN_API_VERSION"] as const;
 
-async function scenario(kind: "print" | "browser", options: { country?: string | null; note?: string | null; pickup?: boolean; attributes?: Array<{ key: string; value: string }>; missingOrder?: boolean; malformed?: boolean; wrongOwner?: boolean; holdFails?: boolean; result?: string; parcelKind?: string; shopDomain?: string; held?: boolean; auditedHold?: boolean; replacement?: boolean } = {}) {
+async function scenario(kind: "print" | "browser", options: { zip?: string | null; country?: string | null; note?: string | null; pickup?: boolean; attributes?: Array<{ key: string; value: string }>; missingOrder?: boolean; malformed?: boolean; wrongOwner?: boolean; holdFails?: boolean; result?: string; parcelKind?: string; shopDomain?: string; held?: boolean; auditedHold?: boolean; replacement?: boolean } = {}) {
   const previous = keys.map(key => process.env[key]);
   const beforeFetch = globalThis.fetch;
   Object.assign(process.env, { SUPABASE_URL: "https://database.example.invalid", SUPABASE_SERVICE_ROLE_KEY: "test-only", ARRIVAL_LABEL_PRINT_API_TOKEN: TOKEN, ARRIVAL_LABEL_BROWSER_WORKER_API_TOKEN: TOKEN, SHOPIFY_SHOP_DOMAIN: options.shopDomain || "galaxybuzzdk.myshopify.com", SHOPIFY_ADMIN_API_ACCESS_TOKEN: "test-only", SHOPIFY_ADMIN_API_VERSION: "2026-07" });
@@ -34,7 +34,7 @@ async function scenario(kind: "print" | "browser", options: { country?: string |
       assert.equal(init?.cache, "no-store");
       return Response.json({ data: { order: options.missingOrder ? null : {
         id: GID, name: "#TEST", displayFinancialStatus: "PAID", note: options.note ?? null,
-        shippingAddress: options.country === null ? null : { countryCodeV2: options.country ?? "DE" },
+        shippingAddress: options.country === null ? null : { countryCodeV2: options.country ?? "DE", zip: options.zip === undefined ? "10115" : options.zip },
         tags: [], customAttributes: options.attributes || [], shippingLines: { nodes: [{ title: options.pickup ? "Abholung" : "Standard", code: null }], pageInfo: { hasNextPage: false } },
         lineItems: { nodes: [{ title: "Acryl LED-Tischgerät", quantity: 1 }] },
         ...(options.malformed ? { customAttributes: null } : {}),
@@ -141,4 +141,11 @@ for (const kind of ["print", "browser"] as const) test(`${kind}: disabling gener
     assert.equal(result.response.status,500);
     assert.equal(result.calls.some(path=>path.includes('rpc/arrival_labels_update_')),false);
   } finally {if(prior===undefined)delete process.env.ARRIVAL_LABEL_CARRIER_RELEASE_ENABLED;else process.env.ARRIVAL_LABEL_CARRIER_RELEASE_ENABLED=prior;}
+});
+
+for (const kind of ["browser", "print"] as const) test(`${kind}: invalid German postal code holds a previously queued job before dispatch`, async () => {
+  const result = await scenario(kind, { zip: "080641" });
+  assert.equal(result.response.status, 409);
+  assert.deepEqual(result.hold?.p_reason_codes, ["destination_postal_code_invalid"]);
+  assert.equal(result.calls.some(path => path.includes("rpc/arrival_labels_update_")), false);
 });

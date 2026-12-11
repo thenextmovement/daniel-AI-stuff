@@ -176,6 +176,7 @@ export type ArrivalCaseDecision = {
 
 export type DestinationGateReason =
   | "destination_country_missing"
+  | "destination_postal_code_invalid"
   | "destination_switzerland_manual"
   | "destination_non_eu_manual"
   | "destination_eu_manual"
@@ -278,6 +279,17 @@ export function assessDestinationGate(order: ShopifyOrderEvidence, _config: Prod
       deliveryNoteStatus: "manual_review",
       reasonCode: "destination_switzerland_manual",
       reason: "Sendungen in die Schweiz werden nicht automatisch gebucht oder gedruckt.",
+    };
+  }
+  if (country === "DE" && !/^[0-9]{5}$/.test(String(address.zip || "").trim())) {
+    return {
+      blocked: true,
+      destinationCountryCode: country,
+      destinationClass: "domestic_de",
+      deliveryNoteRequired: false,
+      deliveryNoteStatus: "manual_review",
+      reasonCode: "destination_postal_code_invalid",
+      reason: "Die deutsche Liefer-Postleitzahl muss genau fuenf Ziffern enthalten. Adresse vor Labelkauf oder Druck pruefen.",
     };
   }
   if (country === "DE") {

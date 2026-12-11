@@ -1393,3 +1393,21 @@ test("configurator immutable order and position bypass same-name cancelled order
   assert.equal(refunded.order?.id,current.id);
   assert.equal(assessShopifyAutomationGate(refunded.order!).blocked,true);
 });
+
+
+test("German postal codes must be exactly five digits before label planning", () => {
+  for (const zip of ["080641", "8064", "08O64", "080 64", "", null]) {
+    const order = { ...standardOrder, shippingAddress: { ...standardOrder.shippingAddress!, zip } };
+    const gate = assessDestinationGate(order, config);
+    assert.equal(gate.blocked, true, String(zip));
+    assert.equal(gate.reasonCode, "destination_postal_code_invalid");
+    const decision = decideArrivalCase({ arrival: arrival(), trelloCards: [card()], shopifyOrders: [order], productConfig: config });
+    assert.equal(decision.status, "manual_review");
+    assert.equal(decision.selectedDpdProduct, null);
+  }
+  for (const zip of ["08064", "10115"]) {
+    const order = { ...standardOrder, shippingAddress: { ...standardOrder.shippingAddress!, zip } };
+    assert.equal(assessDestinationGate(order, config).blocked, false);
+    assert.equal(order.shippingAddress.zip, zip);
+  }
+});
