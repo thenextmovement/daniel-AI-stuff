@@ -13,6 +13,10 @@ export const quotePriceSchema = z.object({
   width_cm: positiveMeasure,
   height_cm: positiveMeasure,
   mounting: z.enum(mounts).optional(),
+  lightbox_shape: z.enum(["square", "rectangular", "round", "custom"]).optional()
+    .describe("Form der Leuchtbox. Rund nur bei belegtem Durchmesser, diesen als Breite und Höhe angeben."),
+  lightbox_variant: z.enum(["standard", "thin_acrylic", "budget_polycarbonate"]).optional()
+    .describe("Polnische Leuchtbox-Ausführung, Standard = 3 mm Acryl."),
   character_count: z.number().int().min(1).max(2000).optional(),
   text_rows: z.number().int().min(1).max(50).optional(),
   layout: key.optional().describe("Layout des Motivs, z. B. text_only, logo_only, logo_left_text_right oder logo_above_text"),
@@ -27,17 +31,23 @@ export const QUOTE_PRICE_SQL = `
 with input as (
   select $1::text as supplier, $2::text as family, $3::text as execution,
          $4::numeric as width, $5::numeric as height, $6::text as wanted_mount,
-         $7::integer as character_count, $8::text as layout, $9::text as environment, $10::boolean as uv_print, $11::integer as text_rows, $12::text as tube_layout
+         $7::integer as character_count, $8::text as layout, $9::text as environment, $10::boolean as uv_print, $11::integer as text_rows, $12::text as tube_layout, $13::text as lightbox_shape
 ),
 candidates as (
   select m.text as mount_evidence, o.trello_card_id, o.trello_card_url, o.source_attachment_url, p.line_key,
          p.original_product_type, p.execution, p.width_cm, p.height_cm, p.depth_cm,
-         p.material, p.backboard, p.mounting, p.part_count, p.use_environment, p.uv_print,
+         p.shape, p.material, p.backboard, p.mounting, p.part_count, p.use_environment, p.uv_print,
          p.character_count, p.design_profile->>'summary' as design_summary, p.packaging_dimensions_cm,
          p.production_price, p.shipping_price, p.total_price,
          p.review_status,
          1.4 * abs(ln(greatest(p.width_cm,p.height_cm)/greatest(i.width,i.height)))
            + abs(ln(least(p.width_cm,p.height_cm)/least(i.width,i.height)))
+           + case when i.lightbox_shape is null then 0
+                  when i.lightbox_shape = 'round' and lower(p.shape) in ('circle','round','circular') then 0
+                  when lower(p.shape) = i.lightbox_shape then 0
+                  when p.shape is null then 0.1
+                  when i.lightbox_shape = 'square' and lower(p.shape) = 'rectangular' then 0.12
+                  else 0.36 end
            + case when i.character_count > 0 and p.character_count > 0
                 then 0.18 * abs(ln(p.character_count::numeric / i.character_count)) else 0 end
            + case when i.layout is not null and p.design_profile->>'layout' is not null
@@ -69,6 +79,8 @@ candidates as (
   cross join lateral (select lower(concat_ws(' ',nullif(trim(p.mounting),''),nullif(trim(p.backboard),''))) as text) m
   where (i.execution is null or p.execution=i.execution
           or (i.family='lightbox' and i.execution='double_sided' and p.execution='double_sided_lightbox')
+          or (i.family='lightbox' and i.execution='double_sided' and p.execution in ('metal','acrylic')
+              and p.original_product_type ~* 'double[ -]?sided')
           or (i.family='lightbox' and i.execution='single_sided' and p.execution='single_sided_lightbox')
           or (i.execution='full_glow' and p.execution is null
               and p.original_product_type ~* 'full[ _-]*glow' and p.original_product_type !~* 'mini'))
@@ -110,15 +122,26 @@ type QuoteReference = {
 const quotePools = new Map<string, Pool>();
 
 export function quoteSearchParameters(request: QuoteRequest) {
-  const execution = request.execution ?? (request.family === "led_neon" ? "neon_flex" : null);
+  const execution = request.execution === "double_sided_lightbox" ? "double_sided"
+    : request.execution === "single_sided_lightbox" ? "single_sided"
+    : request.execution ?? (request.family === "led_neon" ? "neon_flex" : null);
   const mounting = request.mounting ?? (request.family === "3d" && execution === "backlit" ? "loose_letters" : null);
+  const isConventionalLightbox = request.family === "lightbox" &&
+    (execution === "double_sided" || execution === "single_sided");
+  const lightboxShape = isConventionalLightbox
+    ? request.lightbox_shape ?? (request.width_cm === request.height_cm ? "square" : "rectangular")
+    : null;
+  const comparePoland = isConventionalLightbox && ["quentin", "taniekasetony"].includes(request.supplier.toLowerCase());
   return {
     execution,
     mounting,
+    lightboxShape,
+    comparePoland,
     values: [
-      request.supplier, request.family, execution, request.width_cm, request.height_cm,
+      comparePoland ? "Quentin" : request.supplier, request.family, execution,
+      request.width_cm, request.height_cm,
       mounting, request.character_count ?? null, request.layout ?? null, request.environment ?? null,
-      request.uv_print ?? null, request.text_rows ?? null, request.tube_layout ?? null,
+      request.uv_print ?? null, request.text_rows ?? null, request.tube_layout ?? null, lightboxShape,
     ],
   };
 }
@@ -146,8 +169,25 @@ export function estimateQuotePrices<T extends QuoteReference>(references: T[], m
   };
 }
 
+const POLISH_LIGHTBOX_PRICE_SQL = `
+select supplier, price_list_date::text, shape, variant, execution, source_url,
+       width_cm::float8, height_cm::float8, production_eur::float8,
+       print_both_sides_eur::float8, shipping_min_eur::float8, shipping_max_eur::float8,
+       round(production_eur + shipping_min_eur, 2)::float8 as total_without_print_min_eur,
+       round(production_eur + shipping_max_eur, 2)::float8 as total_without_print_max_eur,
+       round(production_eur + print_both_sides_eur + shipping_min_eur, 2)::float8 as total_with_print_min_eur,
+       round(production_eur + print_both_sides_eur + shipping_max_eur, 2)::float8 as total_with_print_max_eur
+from quoting.supplier_lightbox_prices
+where supplier = 'TanieKasetony' and execution = 'double_sided'
+  and shape = $1 and variant = $2
+  and greatest(width_cm,height_cm) = greatest($3::numeric,$4::numeric)
+  and least(width_cm,height_cm) = least($3::numeric,$4::numeric)
+order by price_list_date desc
+limit 1
+`;
+
 export async function estimateNeontripQuote(request: QuoteRequest, connectionString: string) {
-  const { execution, mounting, values } = quoteSearchParameters(request);
+  const { execution, mounting, values, lightboxShape, comparePoland } = quoteSearchParameters(request);
   let pool = quotePools.get(connectionString);
   if (!pool) {
     pool = new Pool({ connectionString, max: 3, connectionTimeoutMillis: 4_000, query_timeout: 7_000 });
@@ -155,16 +195,40 @@ export async function estimateNeontripQuote(request: QuoteRequest, connectionStr
     quotePools.set(connectionString, pool);
   }
   try {
-    const { rows } = await pool.query<QuoteReference>(QUOTE_PRICE_SQL, values);
+    const quentinLookup = pool.query<QuoteReference>(QUOTE_PRICE_SQL, values);
+    const polandLookup = comparePoland && lightboxShape !== "custom"
+      ? pool.query(POLISH_LIGHTBOX_PRICE_SQL, [
+          lightboxShape, request.lightbox_variant ?? "standard", request.width_cm, request.height_cm,
+        ])
+      : null;
+    const [{ rows }, poland] = await Promise.all([quentinLookup, polandLookup]);
+    const estimate = estimateQuotePrices(rows, mounting);
+    const breakdown = comparePoland ? {
+      preferred_source: "TanieKasetony",
+      poland_price_list: {
+        label: "Polenliste · TanieKasetony",
+        assessment: !poland?.rows[0] ? "no_matching_size_or_variant"
+          : execution === "single_sided" ? "double_sided_reference_only" : "matching_list_price",
+        pricing_terms: "Netto, ein Stück. Versand ist eine Schätzung je Sendung, Liste ist datiert. Unbekannter Druck bleibt offen.",
+        price: poland?.rows[0] ?? null,
+      },
+      china_comparison: {
+        supplier: "Quentin",
+        print_price: null,
+        print_note: "Druckpreis ist in diesen Trello-Einkaufspositionen nicht separat verifiziert.",
+        ...estimate,
+      },
+    } : undefined;
     return {
-      supplier: request.supplier,
+      supplier: comparePoland ? "Quentin" : request.supplier,
       family: request.family,
       execution,
       width_cm: request.width_cm,
       height_cm: request.height_cm,
       mounting,
       mountingAssumed: request.mounting === undefined && mounting !== null,
-      ...estimateQuotePrices(rows, mounting),
+      ...estimate,
+      ...(breakdown ? { supplier_comparison: breakdown } : {}),
     };
   } catch {
     throw new GatewayError("quote_lookup_unavailable", "Die NEONTRIP-Preisreferenzen sind gerade nicht erreichbar.", 503, true);
