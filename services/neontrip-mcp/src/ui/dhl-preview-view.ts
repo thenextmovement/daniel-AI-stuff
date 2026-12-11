@@ -63,6 +63,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   dateButton.disabled=deadline.disabled=ready.disabled=pickupDate.disabled=pickupEnabled.disabled=busy||editing;
   pickupLocation.disabled=pickupInstructions.disabled=close.disabled=busy||editing||!pickupEnabled.checked;
   refresh.disabled=busy||editing||!update||!validSchedule();
+  const numberField=root.querySelector<HTMLInputElement>('[aria-label="Trello-DHL-Nummer"]');if(numberField)numberField.disabled=busy||!update||(editing&&root.querySelector<HTMLButtonElement>(".relabel-reference button[type=button]")?.hidden===true);
   root.querySelectorAll<HTMLInputElement>('input[name="offer"]').forEach(r=>{r.disabled=busy||editing||!preview?.offers.some(o=>o.id===r.value&&eligible(o));});
   pickupHint.textContent=!validSchedule()?"Bitte einen zukünftigen Start und eine spätere Endzeit wählen. Für heute ggf. einen anderen Termin wählen.":pickupEnabled.checked?"Wunschfenster am Absenderort. Verfügbarkeit der Abholung wird vor der Buchung von DHL geprüft.":"Keine zusätzliche Abholung vorgesehen – etwa wenn der Fahrer ohnehin kommt.";
   updateButton();
@@ -169,7 +170,33 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
    card.append(el("div",a.postalCode+" "+a.city),el("div",a.countryCode),el("p",[a.phone,a.email].filter(Boolean).join(" · "),"contact"));grid.append(card);addEditor(card,label==="Lieferadresse"?"receiver":"shipper",p);
   }
   root.append(grid);
-  if(p.draft.relabel){const r=p.draft.relabel;const card=el("section",undefined,"card relabel-reference");card.append(el("h2","Umlabel-Zuordnung"),el("p",r.orderName?"Shopify: "+r.orderName:"Manuelle Sendung"),el("p","Alte DHL-Nummer: "+r.incomingTrackingNumber),el("strong","Aufdruck: ..."+r.incomingTrackingNumber.slice(-5)),el("p","Quelle: "+r.source+" · Bitte Zuordnung prüfen. Korrekturen im Chat nennen.","hint"));root.append(card);}
+  const relabelCard=el("section",undefined,"card relabel-reference");
+  if(p.draft.relabel?.orderName)relabelCard.append(el("p",p.draft.relabel.orderName,"hint"));
+  const relabelForm=el("form",undefined,"edit-form");
+  const relabelLabel=el("label","Trello-DHL-Nummer (optional)");
+  const relabelInput=el("input");relabelInput.type="text";relabelInput.inputMode="numeric";relabelInput.maxLength=10;relabelInput.pattern="[0-9]{10}";relabelInput.setAttribute("aria-label","Trello-DHL-Nummer");relabelInput.value=p.draft.relabel?.incomingTrackingNumber??"";relabelInput.placeholder="Alte DHL-Nummer · 10 Ziffern";
+  const relabelHint=el("p",p.draft.relabel?"Aufdruck: ..."+p.draft.relabel.incomingTrackingNumber.slice(-5):"Leer lassen: normales Versandlabel ohne zusätzlichen Aufdruck.","hint");
+  const relabelSave=el("button","Übernehmen");relabelSave.type="submit";relabelSave.disabled=true;
+  const relabelCancel=el("button","Abbrechen");relabelCancel.type="button";relabelCancel.hidden=true;
+  relabelInput.disabled=!update;relabelLabel.append(relabelInput);relabelForm.append(relabelLabel,relabelSave,relabelCancel,relabelHint);relabelCard.append(relabelForm);root.append(relabelCard);
+  relabelInput.addEventListener("input",()=>{
+   if(busy||editing&&relabelCancel.hidden)return;
+   editing=true;relabelCancel.hidden=false;clearSelection();relabelSave.disabled=!relabelInput.checkValidity();
+   relabelHint.textContent=relabelInput.value?(relabelInput.checkValidity()?"Aufdruck: ..."+relabelInput.value.slice(-5):"Bitte die vollständige alte DHL-Nummer mit 10 Ziffern eingeben."):"Ohne Nummer: normales Versandlabel ohne zusätzlichen Aufdruck.";
+  });
+  relabelCancel.addEventListener("click",()=>render(p,true));
+  relabelForm.addEventListener("submit",async event=>{
+   event.preventDefault();if(!update||busy||relabelSave.disabled||!relabelForm.reportValidity())return;
+   const draft=structuredClone(p.draft);draft.pickupPreferences=pickupPreferences();
+   if(relabelInput.value)draft.relabel={...draft.relabel,incomingTrackingNumber:relabelInput.value,source:"user"};else delete draft.relabel;
+   busy=true;relabelInput.disabled=relabelSave.disabled=relabelCancel.disabled=true;updatePickup();relabelHint.textContent="Änderung wird übernommen …";
+   try{
+    const next=await update({draft,...(Date.now()<p.expiresAt?{previous:{previewId:p.id,version:p.version}}:{})});
+    if(disposed||preview!==p)return;
+    if(next?.mode!=="preview"||!next.draft||!Array.isArray(next.offers))throw Error("Keine aktualisierte Vorschau erhalten.");
+    render(next,true);
+   }catch(e){if(!disposed&&preview===p){busy=false;relabelInput.disabled=relabelSave.disabled=relabelCancel.disabled=false;relabelHint.textContent=e instanceof Error?e.message:"Änderung nicht gespeichert. Bitte erneut versuchen.";updatePickup();}}
+  });
 
   const parcels=el("section",undefined,"card");parcels.append(el("h2","Paketdaten · "+p.draft.parcels.length+" Paket"+(p.draft.parcels.length>1?"e":"")));
   p.draft.parcels.forEach((parcel,i)=>parcels.append(el("div","Paket "+(i+1)+": "+parcel.lengthCm+" × "+parcel.widthCm+" × "+parcel.heightCm+" cm · "+parcel.weightKg+" kg","parcel")));

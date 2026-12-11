@@ -30,8 +30,7 @@ export function createBookingService(d:Dependencies){
  return {
   async review(owner:string,value:unknown){
    const args=bookingReviewSchema.parse(value);const {p,o}=current(owner,args);
-   if(!p.draft.relabel)throw Error('Alte DHL-Nummer fehlt. Bitte Trello-Link, Nummer oder lesbares Foto im Chat ergänzen und Vorschau neu vorbereiten.');
-   if(p.draft.relabel.orderName&&p.draft.relabel.orderName.replace(/^#/,'').toUpperCase()!==args.details.reference.replace(/^#/,'').toUpperCase())throw Error('Alte DHL-Nummer gehört zu einer anderen Auftragsreferenz. Zuordnung prüfen.');
+   if(p.draft.relabel?.orderName&&p.draft.relabel.orderName.replace(/^#/,'').toUpperCase()!==args.details.reference.replace(/^#/,'').toUpperCase())throw Error('Alte DHL-Nummer gehört zu einer anderen Auftragsreferenz. Zuordnung prüfen.');
    if(!p.draft.bookingDetails||JSON.stringify(p.draft.bookingDetails)!==JSON.stringify(args.details))throw Error('Sendungsinhalt stimmt nicht mit der angezeigten Vorschau überein. Bitte im Chat neu vorbereiten.');
    if(existsSync(path(args.details.reference)))throw Error('Für diese Auftragsreferenz existiert bereits ein Buchungsversuch. Status prüfen; nicht mit anderer Referenz wiederholen.');
    if(Date.parse(o.shippingDate)<=Date.now())throw Error('Versandtermin liegt nicht mehr in der Zukunft.');

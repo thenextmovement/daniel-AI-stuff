@@ -53,11 +53,22 @@ test('pickup review preserves editable location and empty instructions and rejec
  }finally{rmSync(s.directory,{recursive:true,force:true});}
 });
 
-test('missing or mismatched incoming association blocks booking before external validation',async()=>{
+test('all operators can book without old DHL number; original PDF survives restart unchanged',async()=>{
+ for(const owner of ['dhl-preview-rahim','dhl-preview-fabian','dhl-preview-daniel']){
  const s=setup();try{
-  s.previews.put('fabienne',{...s.p.draft,relabel:undefined},{id:s.p.id,version:1});
-  const p=s.previews.get('fabienne',s.p.id,2);s.previews.setOffers('fabienne',p.id,2,[{...offer,shippingDate:p.draft.shippingDates[0]!}],[]);
-  await assert.rejects(()=>s.service.review('fabienne',{...s.args,version:2}),/Alte DHL-Nummer fehlt/);assert.equal(s.calls(),0);
+  const original=Buffer.from(await testPdf()).toString('base64');
+  s.deps.create=async()=>({shipmentTrackingNumber:'1234567890',documents:[{typeCode:'label',imageFormat:'PDF',content:original}]});
+  const p=s.previews.put(owner,{...s.p.draft,relabel:undefined});s.previews.setOffers(owner,p.id,1,[{...offer,shippingDate:p.draft.shippingDates[0]!}],[]);
+  const service=createBookingService(s.deps),r=await service.review(owner,{...s.args,previewId:p.id});
+  assert.ok(r.confirmationToken);assert.equal(s.calls(),0);
+  await service.book(owner,r.confirmationToken);
+  const restarted=createBookingService(s.deps);assert.equal((await restarted.label(owner,details.reference,0)).content,original);
+ }finally{rmSync(s.directory,{recursive:true,force:true});}}
+});
+test('provided old DHL association must still match the order',async()=>{
+ const s=setup();try{
+  const p=s.previews.put('fabienne',{...s.p.draft,relabel:{...s.p.draft.relabel!,orderName:'#NEONT999'}});s.previews.setOffers('fabienne',p.id,1,[{...offer,shippingDate:p.draft.shippingDates[0]!}],[]);
+  await assert.rejects(()=>s.service.review('fabienne',{...s.args,previewId:p.id}),/andere.*Auftragsreferenz/);assert.equal(s.calls(),0);
  }finally{rmSync(s.directory,{recursive:true,force:true});}
 });
 test('all operator identities retain old suffix after restart; original storage and invoices remain unchanged',async()=>{

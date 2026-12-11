@@ -28,11 +28,11 @@ test("stale errors, expired rates and impossible success do not appear confirmed
  const w=new Window();const root=w.document.createElement("main");
  const view=mountPreview(root as unknown as HTMLElement,async()=>({booked:true}));
  view.render({id:"x",version:1,expiresAt:Date.now()+60000,mode:"preview",draft,offers:[offer],warnings:[]});
- (root.querySelector("input") as any).click();root.querySelector<HTMLButtonElement>(".confirm-preview")!.click();
+ (root.querySelector('input[type="radio"]') as any).click();root.querySelector<HTMLButtonElement>(".confirm-preview")!.click();
  await new Promise(r=>setImmediate(r));
  assert.ok(!root.textContent.includes("Test bestätigt, nichts gebucht"));
  view.render({id:"x",version:2,expiresAt:0,mode:"preview",draft,offers:[offer],warnings:[]});
- (root.querySelector("input") as any).click();assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,true);
+ (root.querySelector('input[type="radio"]') as any).click();assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,true);
  view.dispose(); w.happyDOM.abort();
 });
 test("DHL destination-local delivery time is preserved independently of browser timezone",()=>{
@@ -70,19 +70,19 @@ test("inline editors reprice changed data and discard the previous selection; ca
  assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,true);
  assert.equal(root.querySelector<HTMLInputElement>('input[type="radio"]')!.disabled,true);
  root.querySelector<HTMLInputElement>('[name="city"]')!.value="Potsdam";
- root.querySelector("form")!.dispatchEvent(new w.Event("submit",{bubbles:true,cancelable:true}));await new Promise(r=>setImmediate(r));
+ root.querySelector(".card:not(.relabel-reference) form")!.dispatchEvent(new w.Event("submit",{bubbles:true,cancelable:true}));await new Promise(r=>setImmediate(r));
  assert.equal(calls[0].draft.receiver.city,"Potsdam");assert.deepEqual(calls[0].previous,{previewId:"edit",version:1});
- assert.equal(draft.receiver.city,"Berlin");assert.equal(root.querySelector("form"),null);
+ assert.equal(draft.receiver.city,"Berlin");assert.equal(root.querySelector(".card:not(.relabel-reference) form"),null);
  assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,true);
  assert.equal(root.querySelector<HTMLInputElement>('input[type="radio"]')!.value,"new-offer");
  (root.querySelector('[aria-label="Paketdaten bearbeiten"]') as any).click();
  root.querySelector<HTMLInputElement>('[name="0-lengthCm"]')!.value="120";
  root.querySelector<HTMLInputElement>('[name="0-weightKg"]')!.value="9.5";
- fail=true;root.querySelector("form")!.dispatchEvent(new w.Event("submit",{bubbles:true,cancelable:true}));await new Promise(r=>setImmediate(r));
+ fail=true;root.querySelector(".card:not(.relabel-reference) form")!.dispatchEvent(new w.Event("submit",{bubbles:true,cancelable:true}));await new Promise(r=>setImmediate(r));
  assert.equal(calls[1].draft.parcels[0].lengthCm,120);assert.equal(calls[1].draft.parcels[0].weightKg,9.5);
  assert.ok(root.textContent.includes("DHL nicht erreichbar"));assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,true);
- const cancel=Array.from(root.querySelectorAll("button")).find(b=>b.textContent==="Abbrechen")!;cancel.click();
- assert.equal(root.querySelector("form"),null);assert.ok(root.textContent.includes("40 × 30 × 20 cm"));
+ const cancel=Array.from(root.querySelectorAll("button")).find(b=>b.textContent==="Abbrechen"&&!b.hidden)!;cancel.click();
+ assert.equal(root.querySelector(".card:not(.relabel-reference) form"),null);assert.ok(root.textContent.includes("40 × 30 × 20 cm"));
 });
 test('live booking needs separate human confirmation showing price; review alone never books',async()=>{
  const w=new Window();const root=w.document.createElement('main');w.document.body.append(root);let booked=0,reviewed=0;const downloads:any[]=[];
@@ -233,7 +233,7 @@ test("sender editor updates only the sender and requires a fresh tariff selectio
  root.querySelector<HTMLInputElement>('input[type="radio"]')!.click();
  const edit=root.querySelector<HTMLButtonElement>('[aria-label="Absender bearbeiten"]');assert.ok(edit);edit.click();
  root.querySelector<HTMLInputElement>('[name="line0"]')!.value="Andere Straße 12";
- root.querySelector("form")!.dispatchEvent(new w.Event("submit",{bubbles:true,cancelable:true}));await new Promise(r=>setImmediate(r));
+ root.querySelector(".card:not(.relabel-reference) form")!.dispatchEvent(new w.Event("submit",{bubbles:true,cancelable:true}));await new Promise(r=>setImmediate(r));
  assert.deepEqual(calls[0].draft.shipper.addressLines,["Andere Straße 12"]);
  assert.deepEqual(calls[0].draft.receiver,draft.receiver);
  assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,true);
@@ -249,4 +249,24 @@ test('incoming DHL suffix and Shopify association remain visible after automatic
  const start=root.querySelector('[aria-label="Abholzeit von"]') as any;start.value='14:00';start.dispatchEvent(new w.Event('change'));await new Promise(r=>setImmediate(r));
  assert.match(root.querySelector('.relabel-reference')!.textContent,/Aufdruck: \.\.\.00012/);
  assert.equal(root.querySelector<HTMLInputElement>('input[type="radio"]')!.disabled,false);assert.equal(booked,0);
+});
+
+test('optional Trello DHL field is prefilled, editable and clearable with versioned updates and no booking',async(t)=>{
+ const w=new Window(),root=w.document.createElement('main');w.document.body.append(root);let fail=false;const calls:any[]=[];
+ const p:Preview={id:'optional',version:1,expiresAt:Date.now()+600000,mode:'preview',draft,offers:[offer],warnings:[]};
+ const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error('No confirmation expected');},async args=>{calls.push(args);if(fail)throw Error('Testfehler');return {...p,version:(args.previous?.version??0)+1,draft:args.draft};});
+ t.after(()=>{view.dispose();w.happyDOM.abort();});view.render(p);
+ const input=()=>root.querySelector<HTMLInputElement>('[aria-label="Trello-DHL-Nummer"]')!;
+ const save=()=>root.querySelector<HTMLButtonElement>('.relabel-reference button[type=submit]')!;
+ const change=(value:string)=>{input().value=value;input().dispatchEvent(new w.Event('input'));};
+ const submit=async()=>{root.querySelector('.relabel-reference form')!.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await new Promise(r=>setImmediate(r));};
+ assert.equal(input().value,'');assert.equal(input().required,false);
+ change('123');assert.equal(save().disabled,true);assert.equal(root.querySelector<HTMLButtonElement>('.confirm-preview')!.disabled,true);
+ change('1234500012');assert.equal(input().disabled,false);await submit();
+ assert.equal(calls[0].draft.relabel.incomingTrackingNumber,'1234500012');assert.equal(calls[0].draft.relabel.source,'user');assert.equal(input().value,'1234500012');
+ assert.match(root.textContent,/Aufdruck: \.\.\.00012/);
+ fail=true;change('1234500099');await submit();assert.match(root.textContent,/Testfehler/);assert.equal(root.querySelector<HTMLButtonElement>('.confirm-preview')!.disabled,true);
+ fail=false;await submit();assert.equal(input().value,'1234500099');
+ change('');await submit();assert.equal(calls.at(-1).draft.relabel,undefined);assert.equal(input().value,'');assert.match(root.textContent,/ohne zusätzlichen Aufdruck/);
+ (root.querySelector('input[type=radio]') as any).click();assert.equal(root.querySelector<HTMLButtonElement>('.confirm-preview')!.disabled,false);
 });
