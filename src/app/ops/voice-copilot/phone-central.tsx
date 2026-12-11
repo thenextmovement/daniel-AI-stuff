@@ -64,6 +64,9 @@ function initials(value: string) {
 }
 export function PhoneCentral(props: Props) {
   const { selected } = props;
+  const [incomingContext,setIncomingContext]=useState<string|null|undefined>(undefined);
+  const [incomingChoices,setIncomingChoices]=useState<VoiceHotLead[]>([]);
+  useEffect(()=>{setIncomingContext(new URLSearchParams(location.search).get("incomingContext"));},[]);
   const [lastLeadAction,setLastLeadAction]=useState<UndoableLeadAction|null>(null);
   const [leadCallStart,setLeadCallStart]=useState<{customerId:string;requestId:string;startedAt:string}|null>(null);
   const leadCallStarted=useCallback((customerId:string,requestId:string,startedAt:string)=>setLeadCallStart({customerId,requestId,startedAt}),[]);
@@ -76,7 +79,7 @@ export function PhoneCentral(props: Props) {
   const leadActionSaved=useCallback((action:UndoableLeadAction)=>{setLastLeadAction(action);setListRevision(n=>n+1);},[]);
   const [phoneAdminOpen,setPhoneAdminOpen]=useState(false);
   const [phoneIdentity,setPhoneIdentity]=useState<PhoneIdentity|null>(null);
-  const browserPhone=useBrowserPhone(phoneIdentity,props.busy,leadCallEnded);
+  const browserPhone=useBrowserPhone(incomingContext===null?phoneIdentity:null,props.busy,leadCallEnded);
   useEffect(()=>{const call=browserPhone.call;if(call?.customerId&&call.requestId&&call.startedAt)setLeadCallStart({customerId:call.customerId,requestId:call.requestId,startedAt:call.startedAt});},[browserPhone.call?.id,browserPhone.call?.startedAt,browserPhone.call?.customerId,browserPhone.call?.requestId]);
   const [outgoingRoute,setOutgoingRoute]=useState<"browser"|"mobile">("browser");
   const mobileAudio=(browserPhone.transfer?.role==="recipient"&&browserPhone.transfer.transport==="mobile")||browserPhone.call?.transport==="mobile"||(!browserPhone.call&&outgoingRoute==="mobile");
@@ -224,6 +227,26 @@ export function PhoneCentral(props: Props) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[receivedCall?.id]);
 
+  useEffect(()=>{
+    if(!incomingContext)return;
+    let live=true;
+    setContextLoading(true);
+    void fetch('/api/ops/voice-phone/pilot?id='+encodeURIComponent(incomingContext)+'&context=1',{cache:'no-store'})
+      .then(async response=>{if(!response.ok)throw new Error();return response.json();})
+      .then(async (data:{phone:string;contact:VoiceDirectoryContact|null;requests:VoiceHotLead[]})=>{
+        if(!live)return;
+        setContactTab('directory');
+        if(!data.contact){setQuery(data.phone);setNotice('Kein eindeutiger Kunde gefunden. Bitte bei Bedarf auswählen.');return;}
+        setIncomingChoices(data.requests);
+        if(data.requests.length===1)await select(data.requests[0]);
+        else {await select(data.contact);if(data.requests.length>1)setNotice('Bitte den passenden Vorgang auswählen.');}
+      }).catch(()=>{if(live)setContextError('Kundenübersicht nicht geladen. Bitte den Kunden links suchen. Der Anruf bleibt im ursprünglichen Tab.');})
+      .finally(()=>{if(live)setContextLoading(false);});
+    return()=>{live=false;};
+  // Load once per accepted call; customer selection remains editable afterwards.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[incomingContext]);
+
   async function select(contact: VoiceDirectoryContact & {offerId?: string}) {
     if (busy) return;
     const current = ++selection.current;
@@ -364,6 +387,9 @@ export function PhoneCentral(props: Props) {
         <div className={styles.centralHeading}><h1>Telefonzentrale</h1><div id="ops-incoming-switch"/><div className={styles.centralRefresh}>{refreshing?<span role="status">Wird aktualisiert …</span>:refreshAge?<span title="Letzte Aktualisierung beider Listen · Zum Aktualisieren auf den Pfeil klicken">{refreshAge}</span>:null}<button type="button" className={styles.button} disabled={refreshing||busy} aria-busy={refreshing} aria-label="Telefonzentrale aktualisieren" title="Listen und Kundenübersicht aktualisieren" onClick={()=>{refreshLists();refreshCallHistory();setRetry(n=>n+1);setCustomerRevision(n=>n+1);}}><RefreshCw size={18} className={refreshing?styles.refreshSpin:undefined}/></button></div></div><LeadUndo action={lastLeadAction} disabled={busy} onUndone={()=>{setLastLeadAction(null);refreshLists();refreshCallHistory();}}/></div>
           <section className={styles.callhead}>
             <div className={styles.customerOverview}>
+            {incomingContext&&<div role="status"><p>Gesprächsübersicht · Das Telefonat läuft im ursprünglichen OPS-Tab. Bitte diesen geöffnet lassen.</p>
+              {incomingChoices.length>1&&<div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{incomingChoices.map((contact,index)=><button type="button" className={styles.button} key={contact.requestId+":"+contact.offerId+":"+index} onClick={()=>void select(contact)}>{contact.offerNumber||contact.requestTitle||('Vorgang '+(index+1))}</button>)}</div>}
+            </div>}
             <div className={styles.calltitle}>
               <span className={styles.avatar}>
                 {customer ? initials(name) : <Phone size={23} />}
@@ -376,8 +402,8 @@ export function PhoneCentral(props: Props) {
               </div>
             </div>
             <div className={styles.actions + " " + styles.headerActions}>
-              <PilotPhone staffId={phoneIdentity?.profile?.id} freeDial={panel==="dial"} portalTarget={panel==="dial"?freeControls:null} customerId={panel==="dial"?freeCustomer?.customerId:briefCustomerId} requestId={panel==="dial"?"":briefRequestId} phone={panel==="dial"?freeDialPhone:dialPhone} disabled={busy||(panel!=="dial"&&contextLoading)} onEnabled={setPilotEnabled} onBusy={setPilotBusy} onEnded={refreshCallHistory} onStarted={leadCallStarted}/>
-              {!pilotEnabled && briefCustomerId && briefRequestId && dialPhone && props.workspace === "prepare" &&
+              {incomingContext===null&&<PilotPhone staffId={phoneIdentity?.profile?.id} freeDial={panel==="dial"} portalTarget={panel==="dial"?freeControls:null} customerId={panel==="dial"?freeCustomer?.customerId:briefCustomerId} requestId={panel==="dial"?"":briefRequestId} phone={panel==="dial"?freeDialPhone:dialPhone} disabled={busy||(panel!=="dial"&&contextLoading)} onEnabled={setPilotEnabled} onBusy={setPilotBusy} onEnded={refreshCallHistory} onStarted={leadCallStarted}/>}
+              {incomingContext===null && !pilotEnabled && briefCustomerId && briefRequestId && dialPhone && props.workspace === "prepare" &&
                 <PlacetelCallButton ref={placetelCall} key={briefCustomerId + ":" + briefRequestId} customerId={briefCustomerId}
                   requestId={briefRequestId} dialNumber={dialPhone} disabled={busy || contextLoading} onCallChange={refreshCallHistory} onNoteTarget={selectNoteTarget} onEnded={leadCallEnded} onStarted={leadCallStarted} />}
               {customer && !readySession && props.workspace !== "prepare" && (props.workspace === "assist" ? (

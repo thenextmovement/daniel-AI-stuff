@@ -20,7 +20,7 @@ self.addEventListener('notificationclick',event=>{event.notification.close();eve
  const {id,expiresAt}=event.notification.data||{};
  if(event.action==='ignore'){await record(id,'dismissed');return;}
  const tabs=await self.clients.matchAll({type:'window',includeUncontrolled:true});
- const candidates=tabs.filter(c=>new URL(c.url).pathname==='/ops/voice-copilot');
+ const candidates=tabs.filter(c=>new URL(c.url).pathname==='/ops/voice-copilot'&&!new URL(c.url).searchParams.has('incomingContext'));
  const tab=candidates.find(c=>c.focused)||candidates[0];
  // A closed OPS tab must be opened first; it never auto-answers on page load.
  if(!tab){await self.clients.openWindow('/ops/voice-copilot');return;}

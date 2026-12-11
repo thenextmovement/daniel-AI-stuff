@@ -38,20 +38,20 @@ export function PilotPhone(props:{freeDial?:boolean;portalTarget?:HTMLElement|nu
   try{const result=await request<{call:PilotCall}>(path,{action:"stop",id});setCall(result.call);if(result.call.state==="ended"){activeId.current=null;const user=sip.current;sip.current=null;await user?.disconnect();}}catch{setError("Auflegen noch nicht bestätigt. Bitte erneut auf Auflegen drücken.");}
  }
  async function accept(id:string){
-  if(lock.current||active||!config?.ready||!audio.current)return;
+  if(lock.current||active||!config?.ready||!audio.current)throw new Error("Telefon ist noch nicht bereit.");
   lock.current=true;stopped.current=false;setStarting(true);setError("");
   try{
    const media=await navigator.mediaDevices.getUserMedia({audio:true});media.getTracks().forEach(t=>t.stop());
-   if(stopped.current)return;
+   if(stopped.current)throw new Error("Annahme abgebrochen.");
    const {SimpleUser}=await import("sip.js/lib/platform/web");
    const user=new SimpleUser("wss://ops.neontrip.de/ops-pilot/ws",{aor:"sip:ops-pilot@ops.neontrip.de",reconnectionAttempts:0,media:{constraints:{audio:true,video:false},remote:{audio:audio.current}},userAgentOptions:{authorizationUsername:config.sipUsername,authorizationPassword:config.sipPassword,logLevel:"error",logConfiguration:false},delegate:{onServerDisconnect:()=>{if(activeId.current)void stop();}}});
-   sip.current=user;await user.connect();if(stopped.current){await user.disconnect();return;}
+   sip.current=user;await user.connect();if(stopped.current){await user.disconnect();throw new Error("Annahme abgebrochen.");}
    const result=await request<{call:PilotCall}>(path,{action:"accept",id});
    activeId.current=id;setCall(result.call);
-   if(stopped.current){await stop();return;}
+   if(stopped.current){await stop();throw new Error("Annahme abgebrochen.");}
    if(result.call.state!=="reserved")throw new Error("Anruf kann nicht mehr angenommen werden.");
    await user.call("sip:"+id+"@ops.neontrip.de");
-  }catch(e){setError(e instanceof Error?e.message:"Annahme nicht bestätigt.");if(activeId.current)await stop();else{await sip.current?.disconnect();sip.current=null;}}
+  }catch(e){setError(e instanceof Error?e.message:"Annahme nicht bestätigt.");if(activeId.current)await stop();else{await sip.current?.disconnect();sip.current=null;}throw e;}
   finally{lock.current=false;setStarting(false);}
  }
  async function start(){
@@ -88,7 +88,7 @@ export function PilotPhone(props:{freeDial?:boolean;portalTarget?:HTMLElement|nu
   {call?.answeredAt&&active&&<strong role="timer" aria-label="Gesprächsdauer" style={{display:"block",fontVariantNumeric:"tabular-nums",fontSize:"1.5rem"}}>{duration}</strong>}
   {call?.direction==="inbound"&&active&&<IncomingCustomer callId={call.id} customerId={call.customerId} onChange={setCall}/>}
   </>}
-  {config.incomingEnabled&&config.incomingPublicKey&&<PilotIncoming publicKey={config.incomingPublicKey} busy={active||starting} onAccept={accept}/>}
+  {config.incomingEnabled&&config.incomingPublicKey&&<PilotIncoming staffId={props.staffId} publicKey={config.incomingPublicKey} busy={active||starting} onAccept={accept}/>}
   {error&&<p role="alert">{error}</p>}
  </div>;
  return props.portalTarget?createPortal(controls,props.portalTarget):controls;
