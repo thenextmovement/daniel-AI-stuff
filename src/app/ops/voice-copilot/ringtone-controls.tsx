@@ -37,6 +37,8 @@ export function RingtoneControls({staffId,call,stopRef,children}:{children?:Reac
  const [open,setOpen]=useState(false);
  const dialog=useRef<HTMLDialogElement|null>(null);
  useEffect(()=>{if(open)dialog.current?.showModal();},[open]);
+ // Keep the incoming-call controls accessible above the settings modal.
+ useEffect(()=>{if(call?.id){dialog.current?.close();setOpen(false);}},[call?.id]);
  function closeSettings(){if(preview){player.current?.stop();if(previewTimer.current)clearTimeout(previewTimer.current);setPreview(false);}dialog.current?.close();setOpen(false);}
  async function listen(){stop();if(await unlock()){player.current?.play(settings.tone,settings.volume);setPreview(true);previewTimer.current=setTimeout(()=>{player.current?.stop();setPreview(false);},1900);}}
  return <><button type="button" className={styles.phoneSettingsButton} aria-label="Telefoneinstellungen öffnen" title="Telefoneinstellungen" aria-haspopup="dialog" onClick={()=>setOpen(true)}><Settings size={19}/></button>
