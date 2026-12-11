@@ -2,14 +2,16 @@
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {RingtoneControls} from './ringtone-controls';
+import {closeDesktopIncomingCall,isMacPilot,notifyDesktopIncomingCall,subscribeDesktopIncomingCall,type DesktopIncomingCall} from './desktop-bridge';
 import styles from './phone-central.module.css';
 type Incoming={id:string;phone:string;expiresAt:number;displayName?:string};
-export function PilotIncoming({publicKey,busy,onAccept,staffId}:{staffId?:string;publicKey:string;busy:boolean;onAccept:(id:string)=>Promise<void>}){
+export function PilotIncoming({publicKey,busy,onAccept,onFocus,staffId}:{staffId?:string;publicKey:string;busy:boolean;onAccept:(id:string)=>Promise<void>;onFocus?:(call:DesktopIncomingCall)=>void}){
  const [receiving,setReceiving]=useState<boolean|null>(null);const [saving,setSaving]=useState(false);const [target,setTarget]=useState<HTMLElement|null>(null);const changing=useRef(false);const revision=useRef(0);
  const [incoming,setIncoming]=useState<Incoming[]>([]);const [enabled,setEnabled]=useState(false);const [error,setError]=useState('');
- const [contextLink,setContextLink]=useState('');const ringtoneStop=useRef<()=>void>(()=>{});
+ const [contextLink,setContextLink]=useState('');const ringtoneStop=useRef<()=>void>(()=>{});const nativeSeen=useRef(new Set<string>());
  const worker=useRef<ServiceWorkerRegistration|null>(null);const dismissed=useRef(new Set<string>());const prior=useRef<string[]>([]);
  async function enable(ask:boolean){
+  if(isMacPilot()){setEnabled(true);setError('');return;}
   if(!('serviceWorker' in navigator)||!('Notification' in window)){setError('Dieser Browser unterstützt keine Anrufmeldungen. Bitte Chrome verwenden.');return;}
   if(ask&&Notification.permission==='default')await Notification.requestPermission();
   if(Notification.permission!=='granted'){if(ask)setError('Bitte Benachrichtigungen für OPS in Chrome und macOS zulassen.');return;}
@@ -23,6 +25,10 @@ export function PilotIncoming({publicKey,busy,onAccept,staffId}:{staffId?:string
  }
  useEffect(()=>{setTarget(document.getElementById("ops-incoming-switch"));},[]);
  useEffect(()=>{if(receiving)void enable(false);},[publicKey,receiving]);
+ useEffect(()=>subscribeDesktopIncomingCall(call=>{
+   if(!isMacPilot()||!call.id||!/^[a-f0-9-]{36}$/.test(call.id))return;
+   onFocus?.(call);
+ }),[onFocus]);
  async function toggle(){
   changing.current=true;revision.current++;setSaving(true);setError('');
   try{const response=await fetch('/api/ops/voice-phone/pilot',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'receiving',receiving:!receiving})});if(!response.ok)throw new Error();const data=await response.json();setReceiving(data.receiving);if(!data.receiving){ringtoneStop.current();setIncoming([]);const registration=worker.current||await navigator.serviceWorker?.getRegistration('/');for(const n of await registration?.getNotifications()||[])if(n.tag.startsWith('ops-call-'))n.close();}}catch{setError('Einstellung nicht gespeichert. Bitte erneut versuchen.');}finally{changing.current=false;setSaving(false);}
@@ -36,9 +42,10 @@ export function PilotIncoming({publicKey,busy,onAccept,staffId}:{staffId?:string
     setReceiving(data.receiving===true);
     if(!data.receiving){for(const n of await worker.current?.getNotifications()||[])if(n.tag.startsWith('ops-call-'))n.close();}
     const calls:Incoming[]=data.receiving?data.incoming||[]:[];
-    for(const id of prior.current.filter(id=>!calls.some(c=>c.id===id)))worker.current?.active?.postMessage({type:'incoming-close',id});
+    for(const id of prior.current.filter(id=>!calls.some(c=>c.id===id))){worker.current?.active?.postMessage({type:'incoming-close',id});closeDesktopIncomingCall(id);}
     prior.current=calls.map(c=>c.id);
     for(const call of calls){
+     if(isMacPilot()&&!nativeSeen.current.has(call.id)){nativeSeen.current.add(call.id);notifyDesktopIncomingCall(call);}
      if(localStorage.getItem('ops-dismissed-'+call.id))dismissed.current.add(call.id);
      if(enabled&&worker.current?.active){const channel=new MessageChannel();channel.port1.onmessage=e=>{if(e.data.dismissed){dismissed.current.add(call.id);setIncoming(current=>current.filter(c=>c.id!==call.id));}channel.port1.close();};worker.current.active.postMessage({type:'incoming-show',call},[channel.port2]);}
     }
@@ -81,6 +88,7 @@ export function PilotIncoming({publicKey,busy,onAccept,staffId}:{staffId?:string
    await onAccept(id);
    const url='/ops/voice-copilot?incomingContext='+encodeURIComponent(id);
    if(tab&&!tab.closed){tab.location.href=url;tab.focus();}else setContextLink(url);
+   closeDesktopIncomingCall(id);
    worker.current?.active?.postMessage({type:'incoming-close',id});
    setIncoming(current=>current.filter(c=>c.id!==id));
   }catch{tab?.close();setError('Annahme nicht bestätigt. Bitte den Anruf in OPS prüfen.');}
@@ -89,7 +97,7 @@ export function PilotIncoming({publicKey,busy,onAccept,staffId}:{staffId?:string
  const first=receiving?incoming[0]:undefined;
  const control=<div className={styles.phoneSettingsControl}><RingtoneControls staffId={staffId} call={!busy?first:undefined} stopRef={ringtoneStop}>
   <div className={styles.phoneReceivingRow}><div><strong>Eingehende Anrufe</strong><small>{receiving?'Meldungen für dein Telefonkonto':'Ausgehend weiter möglich'}</small></div><button type="button" className={styles.button} role="switch" aria-checked={receiving===true} aria-label="Eingehende Anrufe" disabled={saving||receiving===null} onClick={()=>void toggle()}>{saving?'Speichert …':receiving===null?'Lädt …':receiving?'An':'Aus'}</button></div>
-  {receiving&&!enabled&&<button type="button" className={styles.button} onClick={()=>void enable(true)}>Anrufmeldungen zulassen</button>}
+  {receiving&&!enabled&&!isMacPilot()&&<button type="button" className={styles.button} onClick={()=>void enable(true)}>Anrufmeldungen zulassen</button>}
  </RingtoneControls>{error&&<p role="status" className={styles.phoneSettingsError}>{error}</p>}{contextLink&&<a href={contextLink} target="_blank" rel="noopener">Kundenübersicht öffnen</a>}</div>;
  return <>
   {target?createPortal(control,target):control}
@@ -106,9 +114,9 @@ export function PilotIncoming({publicKey,busy,onAccept,staffId}:{staffId?:string
   </section>,document.body)}
  </>;
 }
-export function IncomingCustomer({callId,customerId,onChange}:{callId:string;customerId:string|null;onChange:(call:import('@/lib/ops/voice-pilot').PilotCall)=>void}){
+export function IncomingCustomer({callId,customerId,onChange,open=false}:{callId:string;customerId:string|null;onChange:(call:import('@/lib/ops/voice-pilot').PilotCall)=>void;open?:boolean}){
  const [query,setQuery]=useState('');const [results,setResults]=useState<Array<{customerId:string;displayName:string;email?:string;company?:string}>>([]);const [selected,setSelected]=useState('');const [error,setError]=useState('');const [saving,setSaving]=useState(false);
  useEffect(()=>{if(query.trim().length<2){setResults([]);return;}const abort=new AbortController();const timer=setTimeout(()=>{void fetch('/api/ops/voice-copilot/context?directory=1&query='+encodeURIComponent(query),{signal:abort.signal,cache:'no-store'}).then(async r=>{if(!r.ok)throw new Error();return r.json();}).then(data=>setResults(data.results||[])).catch(()=>{if(!abort.signal.aborted)setError('Kundensuche momentan nicht verfügbar.');});},300);return()=>{clearTimeout(timer);abort.abort();};},[query]);
  async function assign(id:string|null,name=''){setSaving(true);setError('');try{const r=await fetch('/api/ops/voice-phone/pilot',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'associate',id:callId,customerId:id})});if(!r.ok)throw new Error();onChange((await r.json()).call);setSelected(name);setQuery('');}catch{setError('Zuordnung nicht gespeichert. Bitte erneut versuchen.');}finally{setSaving(false);}}
- return <details><summary>Kunde zuordnen (optional)</summary><p>{customerId?'Zugeordnet: '+(selected||'Kunde'):'Ohne Kundenzuordnung'}</p>{customerId&&<button type="button" disabled={saving} onClick={()=>void assign(null)}>Zuordnung entfernen</button>}<input aria-label="Kunde für eingehendes Gespräch suchen" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name, E-Mail oder Rufnummer …"/>{results.map(c=><button type="button" key={c.customerId} disabled={saving} style={{display:'block',marginTop:8}} onClick={()=>void assign(c.customerId,c.displayName)}>{c.displayName}{c.company?' · '+c.company:''}</button>)}{error&&<p role="alert">{error}</p>}</details>;
+ return <details open={open}><summary>Kunde zuordnen (optional)</summary><p>{customerId?'Zugeordnet: '+(selected||'Kunde'):'Ohne Kundenzuordnung'}</p>{customerId&&<button type="button" disabled={saving} onClick={()=>void assign(null)}>Zuordnung entfernen</button>}<input aria-label="Kunde für eingehendes Gespräch suchen" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name, E-Mail oder Rufnummer …"/>{results.map(c=><button type="button" key={c.customerId} disabled={saving} style={{display:'block',marginTop:8}} onClick={()=>void assign(c.customerId,c.displayName)}>{c.displayName}{c.company?' · '+c.company:''}</button>)}{error&&<p role="alert">{error}</p>}</details>;
 }
