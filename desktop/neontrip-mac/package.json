@@ -1,0 +1,50 @@
+{
+  "name": "@neontrip/mac-telephony-pilot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Persönlicher NEONTRIP OPS Telefonie-Pilot für macOS",
+  "author": "NEONTRIP",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "build:mac:dir": "electron-builder --mac dir",
+    "build:mac:dmg": "electron-builder --mac dmg"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "overrides": {
+    "tar": "8.1.7"
+  },
+  "build": {
+    "appId": "de.neontrip.ops.telephony",
+    "productName": "NEONTRIP Telefonie",
+    "artifactName": "NEONTRIP-Telefonie-${version}-${arch}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "README.md",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.business",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ]
+    }
+  }
+}
