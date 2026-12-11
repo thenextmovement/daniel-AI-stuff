@@ -380,6 +380,7 @@ test("date switch shows pending pickup times until DHL responds and recovers aft
  const end=root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit bis"]')!;
  date.value="2026-11-30";date.dispatchEvent(new w.Event("change"));await new Promise(r=>setImmediate(r));
  assert.match(start.textContent,/geladen/i);assert.match(end.textContent,/geladen/i);
+ assert.equal(start.selectedIndex,0);assert.equal(end.selectedIndex,0);
  assert.equal(start.value,"");assert.equal(start.disabled,true);
  assert.doesNotMatch(root.textContent,/kein verfügbares Abholfenster/);
  finish({...p,version:2,draft:requested,offers:[{...offer,shippingDate:"2026-11-30T10:00:00+01:00"}]});await new Promise(r=>setImmediate(r));

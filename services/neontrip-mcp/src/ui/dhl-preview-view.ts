@@ -92,7 +92,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   for(const option of Array.from(ready.options))option.disabled=pickupEnabled.checked&&!windows().some(w=>option.value>=w!.earliest&&option.value<close.value&&close.value<=w!.latest);
   for(const select of [ready,close])if(!select.value){
    const placeholder=el("option",busy&&ratesDirty?"Wird geladen …":"Keine bestätigten Zeiten");placeholder.value="";placeholder.disabled=true;
-   select.replaceChildren(placeholder);select.disabled=true;
+   select.replaceChildren(placeholder);select.selectedIndex=0;select.disabled=true;
   }
   refresh.disabled=busy||editing||!update||pickupDate.value<berlin(new Date()).date||dayClosed();
   refresh.textContent=busy?"Tarife werden geladen …":"Tarife für diesen Termin laden";
