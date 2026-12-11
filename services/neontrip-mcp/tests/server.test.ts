@@ -92,8 +92,9 @@ test("HTTP endpoint authenticates, filters tools and performs a guarded silent d
     }),
   });
   assert.equal(authorized.status, 200);
-  const body = parseMcpBody(await authorized.text()) as { result?: { serverInfo?: { name?: string } } };
+  const body = parseMcpBody(await authorized.text()) as { result?: { serverInfo?: { name?: string }; instructions?: string } };
   assert.equal(body.result?.serverInfo?.name, "neontrip-operations");
+  assert.doesNotMatch(body.result?.instructions ?? "", /Trello|NEONTRIP-Preisanfrage/);
 
   const request = async (method: string, params: Record<string, unknown>) => fetch(endpoint, {
     method: "POST",
@@ -260,4 +261,53 @@ test("full Offers catalog is discovered dynamically and preserves native errors 
  assert.equal(health.result.structuredContent.data.ready,false);
  const capabilities=await call("tools/call",{name:"neontrip_capabilities",arguments:{}});
  assert.equal(capabilities.result.structuredContent.data.readiness.ready,false);
+});
+
+test("team MCP serves the central price and shipping skills only to the scoped operator", async (context) => {
+  const cfg = config();
+  const identity = cfg.identities[0]!;
+  identity.role = "operator";
+  identity.scopes = ["system:read", "quoting:read", "shipping:preview"];
+  cfg.ops = {
+    baseUrl: new URL("https://ops.example.test"),
+    accessClientId: "test-id",
+    accessClientSecret: "test-secret",
+  };
+  cfg.quotingDatabaseUrl = "postgresql://test:test@127.0.0.1:1/test";
+  const { app, close } = createGatewayApp({ config: cfg, audit: () => undefined });
+  const listener = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => listener.once("listening", resolve));
+  context.after(async () => {
+    await close();
+    await new Promise<void>((resolve, reject) => listener.close((error) => error ? reject(error) : resolve()));
+  });
+  const endpoint = `http://127.0.0.1:${(listener.address() as AddressInfo).port}/mcp`;
+  const call = async (id: number, method: string, params: Record<string, unknown> = {}) => {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+    });
+    assert.equal(response.status, 200);
+    return parseMcpBody(await response.text()) as { result: {
+      instructions?: string;
+      tools?: Array<{ name: string; description: string }>;
+    } };
+  };
+
+  const initialization = await call(1, "initialize", {
+    protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" },
+  });
+  assert.match(initialization.result.instructions ?? "", /estimate_neontrip_purchase_price/);
+  assert.match(initialization.result.instructions ?? "", /Trello-Karte über die Bestellnummer/);
+
+  const catalog = await call(2, "tools/list");
+  const description = new Map(catalog.result.tools?.map((tool) => [tool.name, tool.description]));
+  assert.match(description.get("estimate_neontrip_purchase_price") ?? "", /TanieKasetony/);
+  assert.match(description.get("estimate_neontrip_purchase_price") ?? "", /Loose Letters/);
+  assert.match(description.get("shopify_find_orders") ?? "", /menschliche Bestätigung/);
 });
