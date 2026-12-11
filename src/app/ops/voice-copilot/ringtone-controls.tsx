@@ -1,8 +1,10 @@
 "use client";
-import {useEffect,useRef,useState,type MutableRefObject} from 'react';
+import {useEffect,useRef,useState,type ReactNode,type MutableRefObject} from 'react';
 import {createRingtonePlayer,defaultRingSettings,readRingSettings,ringtoneNames,type RingSettings,type Ringtone} from './ringtone-audio';
+import {createPortal} from 'react-dom';
+import {Settings, X} from 'lucide-react';
 import styles from './phone-central.module.css';
-export function RingtoneControls({staffId,call,stopRef}:{staffId?:string;call?:{id:string;expiresAt:number};stopRef:MutableRefObject<()=>void>}){
+export function RingtoneControls({staffId,call,stopRef,children}:{children?:ReactNode;staffId?:string;call?:{id:string;expiresAt:number};stopRef:MutableRefObject<()=>void>}){
  const key='ops-ringtone-'+(staffId||'browser');
  const [settings,setSettings]=useState<RingSettings>(defaultRingSettings),[loaded,setLoaded]=useState(false),[ready,setReady]=useState(false),[error,setError]=useState(''),[preview,setPreview]=useState(false);
  const audio=useRef<AudioContext|null>(null),player=useRef<ReturnType<typeof createRingtonePlayer>|null>(null),cancel=useRef<()=>void>(()=>{}),previewTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
@@ -32,8 +34,15 @@ export function RingtoneControls({staffId,call,stopRef}:{staffId?:string;call?:{
   if(navigator.locks)void navigator.locks.request('ops-incoming-ringtone',{signal:abort.signal},ring).catch(()=>{if(!cancelled)setError('Klingelton konnte nicht gestartet werden. Bitte OPS neu laden.');});else void ring();
   return cleanup;
  },[call?.id,call?.expiresAt,loaded,ready,settings]);
+ const [open,setOpen]=useState(false);
+ const dialog=useRef<HTMLDialogElement|null>(null);
+ useEffect(()=>{if(open)dialog.current?.showModal();},[open]);
+ function closeSettings(){if(preview){player.current?.stop();if(previewTimer.current)clearTimeout(previewTimer.current);setPreview(false);}dialog.current?.close();setOpen(false);}
  async function listen(){stop();if(await unlock()){player.current?.play(settings.tone,settings.volume);setPreview(true);previewTimer.current=setTimeout(()=>{player.current?.stop();setPreview(false);},1900);}}
- return <details style={{marginTop:12}}><summary style={{cursor:'pointer'}}>Klingelton · {settings.muted||settings.volume===0?'Aus':ringtoneNames[settings.tone]+(!ready?' · Aktivierung nötig':'')}</summary><div style={{display:'grid',gap:10,marginTop:10,maxWidth:280}}>
+ return <><button type="button" className={styles.phoneSettingsButton} aria-label="Telefoneinstellungen öffnen" title="Telefoneinstellungen" aria-haspopup="dialog" onClick={()=>setOpen(true)}><Settings size={19}/></button>
+ {open&&createPortal(<dialog ref={dialog} className={styles.phoneSettingsDialog} aria-labelledby="phone-settings-title" onCancel={event=>{event.preventDefault();closeSettings();}} onClick={event=>{if(event.target===event.currentTarget)closeSettings();}}>
+ <div className={styles.phoneSettingsPanel}><header><div><h2 id="phone-settings-title">Telefoneinstellungen</h2><p>Empfang und Klingelton</p></div><button type="button" className={styles.phoneSettingsButton} aria-label="Telefoneinstellungen schließen" onClick={closeSettings}><X size={20}/></button></header>
+ <div className={styles.phoneSettingsFields}>{children}<h3>Klingelton</h3>
   <label>Ton<select aria-label="Klingelton auswählen" value={settings.tone} disabled={!loaded} onChange={event=>update({...settings,tone:event.target.value as Ringtone})} style={{display:'block',width:'100%',padding:8}}>{Object.entries(ringtoneNames).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
   <label>Lautstärke: {settings.volume} %<input aria-label="Klingelton-Lautstärke" type="range" min="0" max="100" value={settings.volume} disabled={!loaded} onChange={event=>update({...settings,volume:Number(event.target.value)})} style={{display:'block',width:'100%'}}/></label>
   <label><input type="checkbox" checked={settings.muted} disabled={!loaded} onChange={event=>update({...settings,muted:event.target.checked})}/> Ton aus · Meldungen bleiben sichtbar</label>
@@ -41,5 +50,5 @@ export function RingtoneControls({staffId,call,stopRef}:{staffId?:string;call?:{
   <small>Alle 4 Sekunden · Für dieses Telefon in diesem Browser gespeichert.</small>
   {!ready&&!settings.muted&&<button type="button" className={styles.button} onClick={()=>void unlock()}>Klingelton in Chrome aktivieren</button>}
   {error&&<p role="status">{error}</p>}
- </div></details>;
+ </div></div></dialog>,document.body)}</>;
 }
