@@ -40,3 +40,13 @@ test('price changes, draft edits and ambiguous upstream failures never cause aut
  if(mode==='timeout'){const restarted=createBookingService(s.deps);assert.equal(restarted.get('fabienne',details.reference).status,'unknown');assert.deepEqual(restarted.get('fabienne',details.reference).failureNotification,{status:'provider_accepted'});await assert.rejects(()=>restarted.review('fabienne',s.args));}
  }finally{rmSync(s.directory,{recursive:true,force:true});}}
 });
+
+test('pickup review preserves editable location and empty instructions and rejects invalid input',async()=>{
+ const {bookingReviewSchema}=await import('../src/dhl-booking.js');
+ const s=setup();try{
+  const pickup={readyByTime:'10:00',closeTime:'18:00',location:'Backdoor' as const,instructions:''};
+  const review=await s.service.review('fabienne',{...s.args,pickup});assert.deepEqual(review.pickup,pickup);assert.equal(s.calls(),0);
+  assert.equal(bookingReviewSchema.safeParse({...s.args,pickup:{...pickup,location:'invalid'}}).success,false);
+  assert.equal(bookingReviewSchema.safeParse({...s.args,pickup:{...pickup,instructions:'x'.repeat(76)}}).success,false);
+ }finally{rmSync(s.directory,{recursive:true,force:true});}
+});

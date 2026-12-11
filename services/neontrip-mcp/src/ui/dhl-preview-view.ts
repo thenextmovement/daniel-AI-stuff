@@ -1,5 +1,5 @@
 import type {Draft,Preview,Offer} from "../dhl-preview.js";
-export type Confirmation={previewId:string;version:number;offerId:string;pickup?:{readyByTime:string;closeTime:string}};
+export type Confirmation={previewId:string;version:number;offerId:string;pickup?:{readyByTime:string;closeTime:string;location?:string;instructions?:string}};
 export type BookingActions={review:(args:Record<string,unknown>)=>Promise<any>;book:(token:string)=>Promise<any>;label:(reference:string,index:number)=>Promise<void>;track:(reference:string)=>Promise<any>};
 export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promise<unknown>,update?:(args:{draft:Draft;previous?:{previewId:string;version:number}})=>Promise<Preview>,booking?:BookingActions){
  const doc=root.ownerDocument;let preview:Preview|undefined;let selected="";let busy=false;let editing=false;let disposed=false;let expiredTimer:ReturnType<typeof setTimeout>|undefined;
@@ -11,6 +11,10 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
  const pickupEnabled=el("input");pickupEnabled.type="checkbox";pickupEnabled.checked=true;
  const ready=el("select"),close=el("select");ready.setAttribute("aria-label","Abholzeit von");close.setAttribute("aria-label","Abholzeit bis");
  for(let hour=0;hour<24;hour++)for(const minute of ["00","30"]){const time=String(hour).padStart(2,"0")+":"+minute;for(const select of [ready,close]){const option=el("option",time);option.value=time;select.append(option);}}
+ const pickupLocation=el("select");pickupLocation.setAttribute("aria-label","Abholort");
+ for(const value of ["Frontdoor","Backdoor","Reception"]){const option=el("option",value);option.value=value;pickupLocation.append(option);}
+ const pickupInstructions=el("input");pickupInstructions.type="text";pickupInstructions.maxLength=75;pickupInstructions.setAttribute("aria-label","Abholhinweis");
+ const pickupPreferences=()=>({location:pickupLocation.value as "Frontdoor"|"Backdoor"|"Reception",instructions:pickupInstructions.value});
  const pickupDate=el("input");pickupDate.type="date";pickupDate.setAttribute("aria-label","Abholdatum");
  const deadline=el("input");deadline.type="date";deadline.setAttribute("aria-label","Zustellung am");let ratesDirty=false;
  const dateButton=el("button","Zustelldatum ändern","delivery-date-button");dateButton.type="button";dateButton.setAttribute("aria-expanded","false");
@@ -57,7 +61,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
  const updateButton=()=>{button.disabled=busy||editing||!selected||!preview||Date.now()>=preview.expiresAt||!validSchedule()||!preview.offers.some(o=>o.id===selected&&matches(o.shippingDate)&&eligible(o));};
  const updatePickup=()=>{
   dateButton.disabled=deadline.disabled=ready.disabled=pickupDate.disabled=pickupEnabled.disabled=busy||editing;
-  close.disabled=busy||editing||!pickupEnabled.checked;
+  pickupLocation.disabled=pickupInstructions.disabled=close.disabled=busy||editing||!pickupEnabled.checked;
   refresh.disabled=busy||editing||!update||!validSchedule();
   root.querySelectorAll<HTMLInputElement>('input[name="offer"]').forEach(r=>{r.disabled=busy||editing||!preview?.offers.some(o=>o.id===r.value&&eligible(o));});
   pickupHint.textContent=!validSchedule()?"Bitte einen zukünftigen Start und eine spätere Endzeit wählen. Für heute ggf. einen anderen Termin wählen.":pickupEnabled.checked?"Wunschfenster am Absenderort. Verfügbarkeit der Abholung wird vor der Buchung von DHL geprüft.":"Keine zusätzliche Abholung vorgesehen – etwa wenn der Fahrer ohnehin kommt.";
@@ -69,7 +73,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
  for(const field of [close,pickupEnabled])field.addEventListener("change",updatePickup);
  async function refreshRates(){
   if(busy||editing||!preview||!update||!validSchedule())return;
-  const current=preview;const draft=structuredClone(current.draft);draft.shippingDates=[shippingTime()];
+  const current=preview;const draft=structuredClone(current.draft);draft.pickupPreferences=pickupPreferences();draft.shippingDates=[shippingTime()];
   if(deadline.value){
    if(deadline.value<pickupDate.value){status.textContent="Das Zustelldatum liegt vor der Abholung. Bitte Datum ändern.";return;}
    const date=new Date(deadline.value+"T12:00:00Z");
@@ -125,7 +129,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
    cancel.addEventListener("click",()=>render(p));
    form.addEventListener("submit",async event=>{
     event.preventDefault();if(busy||!form.reportValidity())return;
-    const draft=structuredClone(p.draft);const value=(key:string)=>fields.get(key)!.value.trim();
+    const draft=structuredClone(p.draft);draft.pickupPreferences=pickupPreferences();const value=(key:string)=>fields.get(key)!.value.trim();
     if(kind==="receiver"){
      const a=draft.receiver;a.name=value("name");a.company=value("company")||undefined;a.addressLines=[0,1,2].map(i=>value("line"+i)).filter(Boolean);a.postalCode=value("postalCode");a.city=value("city");a.phone=value("phone");a.email=value("email")||undefined;
     }else draft.parcels.forEach((parcel,i)=>{for(const key of ["lengthCm","widthCm","heightCm","weightKg"] as const)parcel[key]=Number(value(i+"-"+key));});
@@ -143,6 +147,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
  function render(p:Preview,preserveSchedule=false){
   if(expiredTimer)clearTimeout(expiredTimer);
   const initial=!preserveSchedule&&(!preview||preview.id!==p.id);
+  if(initial||JSON.stringify(p.draft.pickupPreferences)!==JSON.stringify(preview?.draft.pickupPreferences)){pickupLocation.value=p.draft.pickupPreferences?.location??"Frontdoor";pickupInstructions.value=p.draft.pickupPreferences?.instructions??"Bitte mit LKW";}
   if(initial){
    const now=berlin(new Date());pickupEnabled.checked=true;pickupDate.value=now.date;
    const today=p.draft.shippingDates.find(d=>berlin(new Date(d)).date===now.date&&Date.parse(d)>Date.now());
@@ -189,7 +194,8 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   const pickup=el("section",undefined,"card pickup");pickup.append(el("h2","Abholung · Vorschlag"));
   const toggle=el("label",undefined,"pickup-toggle");toggle.append(pickupEnabled,doc.createTextNode("Zusätzliche Abholung einplanen"));
   const times=el("div",undefined,"pickup-times");const dateLabel=el("label","Abholdatum / Versanddatum");dateLabel.append(pickupDate);times.append(dateLabel);for(const [title,select] of [["Abholzeit von",ready],["Abholzeit bis",close]] as const){const label=el("label",title);label.append(select);times.append(label);}
-  pickup.append(toggle,times,refresh,pickupHint);root.append(pickup);
+  const pickupFields=el("div",undefined,"pickup-times");for(const [title,field] of [["Abholort",pickupLocation],["Abholhinweis (optional)",pickupInstructions]] as const){const label=el("label",title);label.append(field);pickupFields.append(label);}
+  pickup.append(toggle,times,pickupFields,refresh,pickupHint);root.append(pickup);
   for(const warning of p.warnings)root.append(el("p",warning,"warning"));
   if(p.offers.length)root.append(el("p",p.offers[0]!.taxNote,"hint"));
   if(p.draft.bookingDetails){const details=el("section",undefined,"card");details.append(el("h2","Sendungsinhalt"),el("p",p.draft.bookingDetails.reference+" · "+p.draft.bookingDetails.description));
@@ -204,11 +210,12 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   try{
    if(current.bookingEnabled&&booking){
     if(!current.draft.bookingDetails)throw Error("Bitte im Chat Auftragsreferenz und englische Inhaltsbeschreibung ergänzen; bei Zollsendungen auch Rechnungs- und Zolldaten.");
-    const review=await booking.review({previewId:current.id,version:current.version,offerId:selected,details:current.draft.bookingDetails,...(pickupEnabled.checked?{pickup:{readyByTime:ready.value,closeTime:close.value}}:{})});
+    const review=await booking.review({previewId:current.id,version:current.version,offerId:selected,details:current.draft.bookingDetails,...(pickupEnabled.checked?{pickup:{readyByTime:ready.value,closeTime:close.value,...pickupPreferences()}}:{})});
     if(preview!==current)return;
     busy=false;editing=true;updateButton();
     root.querySelectorAll<HTMLInputElement|HTMLButtonElement|HTMLSelectElement>('input,select,button').forEach(n=>n.disabled=true);
     const panel=el("section",undefined,"card booking-review");panel.append(el("h2","Jetzt verbindlich bestätigen"),el("p",review.warning),el("p","Versand: "+dateText(review.offer.shippingDate)+" · "+review.offer.productName),el("p",review.pickup?"Zusätzliche Abholung: "+review.pickup.readyByTime+"–"+review.pickup.closeTime:"Keine zusätzliche Abholung"));
+    if(review.pickup)panel.append(el("p","Abholort: "+(review.pickup.location??"Frontdoor")),el("p","Abholhinweis: "+((review.pickup.instructions??"Bitte mit LKW")||"Keiner")));
     const amount=new Intl.NumberFormat("de-DE",{style:"currency",currency:review.offer.currency}).format(review.offer.amount);
     const approve=el("button","Versanddaten bestätigen & für ca. "+amount+" kostenpflichtig buchen","confirm-preview");approve.type="button";
     const cancel=el("button","Zurück / Ändern");cancel.type="button";cancel.addEventListener("click",()=>render(current));panel.append(approve,cancel);root.append(panel);status.textContent="Preis und Versanddaten sind geprüft. Bitte Angaben oben kontrollieren.";
@@ -237,7 +244,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
     });
     return;
    }
-   const result=await confirm({previewId:current.id,version:current.version,offerId:selected,...(pickupEnabled.checked?{pickup:{readyByTime:ready.value,closeTime:close.value}}:{})});
+   const result=await confirm({previewId:current.id,version:current.version,offerId:selected,...(pickupEnabled.checked?{pickup:{readyByTime:ready.value,closeTime:close.value,...pickupPreferences()}}:{})});
    if(preview!==current)return;
    if(!result||typeof result!=="object"||!("booked" in result)||result.booked!==false||!("status" in result)||result.status!=="preview_confirmed")throw new Error("Testbestätigung nicht nachgewiesen.");
    status.textContent="Test bestätigt, nichts gebucht.";selected="";

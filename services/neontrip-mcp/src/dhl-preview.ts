@@ -1,4 +1,4 @@
-import {bookingDetailsSchema} from "./dhl-booking.js";
+import {bookingDetailsSchema,pickupPreferencesSchema} from "./dhl-booking.js";
 import {randomUUID} from "node:crypto";
 import {z} from "zod";
 const text=(max:number)=>z.string().trim().min(1).max(max).refine(v=>!/[\u0000-\u001f\u007f]/u.test(v),"Kontrollzeichen sind nicht erlaubt.");
@@ -9,6 +9,7 @@ const addressSchema=z.object({
 }).strict();
 export const draftSchema=z.object({
  bookingDetails:bookingDetailsSchema.optional(),
+ pickupPreferences:pickupPreferencesSchema.optional(),
  shipper:addressSchema,receiver:addressSchema,
  parcels:z.array(z.object({lengthCm:z.number().finite().positive().max(3000),widthCm:z.number().finite().positive().max(3000),heightCm:z.number().finite().positive().max(3000),weightKg:z.number().finite().positive().max(3000)}).strict()).min(1).max(10),
  shippingDates:z.array(z.iso.datetime({offset:true})).min(1).max(3),

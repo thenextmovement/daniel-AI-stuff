@@ -1,3 +1,4 @@
+import {pickupSchema} from "./dhl-booking.js";
 import {registerDhlBookingTools} from "./dhl-booking-mcp.js";
 import {readFileSync} from "node:fs";
 import {randomUUID,createHash} from "node:crypto";
@@ -13,7 +14,7 @@ export const DHL_UI_URI="ui://neontrip/dhl-preview-"+createHash("sha256").update
 export type DhlPreviewContext={booking?:import("./dhl-booking.js").BookingService;onPreview?:(preview:Preview)=>void;store:PreviewStore;rates:(draft:Draft)=>Promise<{offers:Offer[];warnings:string[]}>};
 const reference=z.object({previewId:z.uuid(),version:z.number().int().positive()}).strict();
 const prepare=z.object({draft:draftSchema,previous:reference.optional()}).strict();
-const confirmation=reference.extend({offerId:z.string().min(1).max(200),pickup:z.object({readyByTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),closeTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)}).strict().refine(v=>v.readyByTime<v.closeTime).optional()}).strict();
+const confirmation=reference.extend({offerId:z.string().min(1).max(200),pickup:pickupSchema.optional()}).strict();
 export function readDhlUi(){
  const directory=dirname(fileURLToPath(import.meta.url));
  return readFileSync(resolve(directory,directory.endsWith("/dist/src")?"../ui/dhl-preview.html":"../dist/ui/dhl-preview.html"),"utf8");
@@ -40,7 +41,7 @@ export async function runDhlPreviewTool(context:DhlPreviewContext,owner:string,n
 }
 export function registerDhlPreviewTools(server:McpServer,identity:Identity,context:DhlPreviewContext,audit:AuditSink){
  for(const [name,schema,description] of [
-  ["dhl_prepare_preview",prepare,"DHL-Vorschau mit vollständigen Adressen, Außenmaßen, Bruttogewicht und 1–3 Versandterminen vorbereiten. Fehlende Daten erfragen. Bei Änderungen previous mit ID/Version übergeben. Keine Sendung oder Abholung wird durch dieses Tool gebucht. Für Buchung bookingDetails mit eindeutiger Auftragsreferenz und englischer Inhaltsbeschreibung ergänzen; bei Zollsendungen vollständige Zolldaten. Buchung nur durch menschliche Bestätigung im Formular."],
+  ["dhl_prepare_preview",prepare,"DHL-Vorschau mit vollständigen Adressen, Außenmaßen, Bruttogewicht und 1–3 Versandterminen vorbereiten. Abholort und Hinweis über draft.pickupPreferences ändern; instructions als leeren String setzen, um den Hinweis zu löschen. Fehlende Daten erfragen. Bei Änderungen previous mit ID/Version übergeben. Keine Sendung oder Abholung wird durch dieses Tool gebucht. Für Buchung bookingDetails mit eindeutiger Auftragsreferenz und englischer Inhaltsbeschreibung ergänzen; bei Zollsendungen vollständige Zolldaten. Buchung nur durch menschliche Bestätigung im Formular."],
   ["dhl_show_preview",reference,"Aktuelle DHL-Vorschau als interaktives Formular öffnen. Adresse, Paket, Versandtag, Lieferprognose und Kundentarif prüfen. Buchung nur nach menschlicher Bestätigung im Formular, sofern freigeschaltet."],
   ["dhl_confirm_preview",confirmation,"Gewähltes Angebot ausschließlich testweise bestätigen. Es wird nichts gebucht und kein Label erzeugt."],
  ] as const){

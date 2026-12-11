@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {Window,type HTMLButtonElement,type HTMLInputElement,type HTMLElement as HappyHTMLElement} from "happy-dom";
+import {Window,type HTMLButtonElement,type HTMLInputElement,type HTMLSelectElement,type HTMLElement as HappyHTMLElement} from "happy-dom";
 import {mountPreview} from "../src/ui/dhl-preview-view.js";
 import {draft,offer} from "./fixtures/dhl-preview.js";
 test.beforeEach(t=>{(t as import("node:test").TestContext).mock.timers.enable({apis:["Date"],now:new Date("2026-11-27T08:00:00Z")});});
@@ -18,7 +18,7 @@ test("form renders address as text, requires selection, confirms only versioned 
  const radio=root.querySelector('input[type="radio"]')! as any;
  radio.click(); assert.equal(button.disabled,false);button.click();
  await new Promise(r=>setImmediate(r));
- assert.deepEqual(calls,[{previewId:"p1",version:1,offerId:"fixture-offer",pickup:{readyByTime:"10:00",closeTime:"18:00"}}]);
+ assert.deepEqual(calls,[{previewId:"p1",version:1,offerId:"fixture-offer",pickup:{readyByTime:"10:00",closeTime:"18:00",location:"Frontdoor",instructions:"Bitte mit LKW"}}]);
  assert.ok(root.textContent.includes("Test bestätigt, nichts gebucht"));
  view.render({...p,version:2,offers:[]});assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,true);
  assert.equal(root.querySelectorAll('input[type="radio"]:checked').length,0);
@@ -122,7 +122,7 @@ test("pickup defaults to today; changing date and start reprices before confirma
  assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,true);
  (root.querySelector('input[type="radio"]') as any).click();
  root.querySelector<HTMLButtonElement>(".confirm-preview")!.click();await new Promise(r=>setImmediate(r));
- assert.deepEqual(confirms[0].pickup,{readyByTime:"11:30",closeTime:"17:30"});
+ assert.deepEqual(confirms[0].pickup,{readyByTime:"11:30",closeTime:"17:30",location:"Frontdoor",instructions:"Bitte mit LKW"});
 });
 test("today is repriced on opening a future-dated preview; no offers never silently changes date",async(t)=>{
  const w=new Window();const root=w.document.createElement("main");w.document.body.append(root);let calls=0;
@@ -206,4 +206,19 @@ test("delivery date button beside heading opens calendar and selection automatic
  (calendar.querySelector('[data-date="2026-11-30"]') as any).click();await new Promise(r=>setImmediate(r));
  assert.equal(calls,1);assert.equal(root.querySelector<HappyHTMLElement>('.delivery-calendar')!.hidden,true);
  assert.match(root.textContent,/19,95/);assert.match(root.textContent,/30.11.2026/);
+});
+
+test('pickup defaults are editable, clearing survives repricing and chat can override them',async(t)=>{
+ const w=new Window();const root=w.document.createElement('main');w.document.body.append(root);let updated:any;let confirmed:any;
+ const p:Preview={id:'pickup-details',version:1,expiresAt:Date.now()+600000,mode:'preview',draft,offers:[offer],warnings:[]};
+ const view=mountPreview(root as unknown as HTMLElement,async a=>{confirmed=a;return {booked:false,status:'preview_confirmed'};},async a=>{updated={...p,version:2,draft:a.draft};return updated;});
+ t.after(()=>{view.dispose();w.happyDOM.abort();});view.render(p);
+ const location=root.querySelector<HTMLSelectElement>('[aria-label="Abholort"]')!;const instructions=root.querySelector<HTMLInputElement>('[aria-label="Abholhinweis"]')!;
+ assert.equal(location.value,'Frontdoor');assert.equal(instructions.value,'Bitte mit LKW');
+ location.value='Backdoor';instructions.value='';root.querySelector<HTMLButtonElement>('.refresh-rates')!.click();await new Promise(r=>setImmediate(r));
+ assert.deepEqual(updated.draft.pickupPreferences,{location:'Backdoor',instructions:''});assert.equal(instructions.value,'');assert.equal(location.value,'Backdoor');
+ root.querySelector<HTMLInputElement>('input[name="offer"]')!.click();root.querySelector<HTMLButtonElement>('.confirm-preview')!.click();await new Promise(r=>setImmediate(r));
+ assert.equal(confirmed.pickup.instructions,'');assert.equal(confirmed.pickup.location,'Backdoor');
+ view.render({...updated,version:3,draft:{...updated.draft,pickupPreferences:{location:'Reception',instructions:'Bitte klingeln'}}});
+ assert.equal(location.value,'Reception');assert.equal(instructions.value,'Bitte klingeln');
 });
