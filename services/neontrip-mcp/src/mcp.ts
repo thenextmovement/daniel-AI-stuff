@@ -275,7 +275,7 @@ export function createNeontripMcpServer(input: {
   if (quoteDatabaseUrl) register({
     name: "estimate_neontrip_purchase_price",
     title: "NEONTRIP-Einkaufspreis für Schilder schätzen",
-    description: "Nutze dieses Tool bei Fragen nach ungefähren Lieferantenkosten für NEONTRIP-Schilder. Liefert bis zu drei vergleichbare Trello-Originalangebote und getrennte Schätzungen für Produktion und Versand. Gib Preise als Zahlen ohne Währungszeichen oder Währungsbezeichnung aus. Normalisiere Maße auf cm. Rückbeleuchtete 3D-Buchstaben sind family=3d, execution=backlit; bei fehlender Montage gilt Loose Letters. Bei Folgefragen wie 'mit Rückplatte' behalte Produkt und Maße, setze mounting=backboard und suche neu. Lies bei Bildern erkennbare Designmerkmale, ohne unsichere Farbe, Montage oder Maße zu erfinden.",
+    description: "Nutze dieses Tool bei Fragen nach ungefähren Lieferantenkosten für NEONTRIP-Schilder. Liefert bis zu drei vergleichbare Trello-Originalangebote und getrennte Schätzungen für Produktion und Versand. Übernimm Karten- und Anhanglinks direkt aus der Antwort. Öffne sie nur auf ausdrückliche Nachfrage. Gib Preise als Zahlen ohne Währungszeichen oder Währungsbezeichnung aus. Normalisiere Maße auf cm. Rückbeleuchtete 3D-Buchstaben sind family=3d, execution=backlit; bei fehlender Montage gilt Loose Letters. Bei Folgefragen wie 'mit Rückplatte' behalte Produkt und Maße, setze mounting=backboard und suche neu. Lies bei Bildern erkennbare Designmerkmale, ohne unsichere Farbe, Montage oder Maße zu erfinden.",
     scope: "quoting:read",
     schema: quotePriceSchema,
     readOnly: true,
