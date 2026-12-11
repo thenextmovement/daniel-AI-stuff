@@ -173,7 +173,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   const relabelCard=el("section",undefined,"card relabel-reference");
   if(p.draft.relabel?.orderName)relabelCard.append(el("p",p.draft.relabel.orderName,"hint"));
   const relabelForm=el("form",undefined,"edit-form");
-  const relabelLabel=el("label","Trello-DHL-Nummer (optional)");
+  const relabelLabel=el("label","Trello-DHL-Nummer für Said (optional)");
   const relabelInput=el("input");relabelInput.type="text";relabelInput.inputMode="numeric";relabelInput.maxLength=10;relabelInput.pattern="[0-9]{10}";relabelInput.setAttribute("aria-label","Trello-DHL-Nummer");relabelInput.value=p.draft.relabel?.incomingTrackingNumber??"";relabelInput.placeholder="Alte DHL-Nummer · 10 Ziffern";
   const relabelHint=el("p",p.draft.relabel?"Aufdruck: ..."+p.draft.relabel.incomingTrackingNumber.slice(-5):"Leer lassen: normales Versandlabel ohne zusätzlichen Aufdruck.","hint");
   const relabelSave=el("button","Übernehmen");relabelSave.type="submit";relabelSave.disabled=true;
