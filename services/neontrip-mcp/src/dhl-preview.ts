@@ -10,7 +10,7 @@ const addressSchema=z.object({
 export const draftSchema=z.object({
  bookingDetails:bookingDetailsSchema.optional(),
  pickupPreferences:pickupPreferencesSchema.optional(),
- shipper:addressSchema,receiver:addressSchema,
+ shipper:addressSchema.default({name:"NEONTRIP",addressLines:["Bilker Allee 29"],postalCode:"40219",city:"Düsseldorf",countryCode:"DE",phone:"+4921154257240"}).describe("Standardabsender NEONTRIP, Bilker Allee 29, 40219 Düsseldorf, DE, +4921154257240. Nur bei ausdrücklich gewünschtem anderem Absender überschreiben."),receiver:addressSchema,
  parcels:z.array(z.object({lengthCm:z.number().finite().positive().max(3000),widthCm:z.number().finite().positive().max(3000),heightCm:z.number().finite().positive().max(3000),weightKg:z.number().finite().positive().max(3000)}).strict()).min(1).max(10),
  shippingDates:z.array(z.iso.datetime({offset:true})).min(1).max(3),
  customsDeclarable:z.boolean(),

@@ -104,9 +104,9 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   const time=new Intl.DateTimeFormat("de-DE",{hour:"2-digit",minute:"2-digit",timeZone:zone}).format(date);
   return {day,time:time==="23:59"?"Tagesende":"bis "+time+" Uhr"};
  };
- function addEditor(section:HTMLElement,kind:"receiver"|"parcels",p:Preview){
+ function addEditor(section:HTMLElement,kind:"receiver"|"shipper"|"parcels",p:Preview){
   if(!update)return;
-  const edit=el("button","✎","edit-button");edit.type="button";edit.setAttribute("aria-label",kind==="receiver"?"Lieferadresse bearbeiten":"Paketdaten bearbeiten");edit.title=edit.getAttribute("aria-label")!;
+  const edit=el("button","✎","edit-button");edit.type="button";edit.setAttribute("aria-label",kind==="receiver"?"Lieferadresse bearbeiten":kind==="shipper"?"Absender bearbeiten":"Paketdaten bearbeiten");edit.title=edit.getAttribute("aria-label")!;
   section.querySelector("h2")!.append(edit);
   edit.addEventListener("click",()=>{
    if(editing||busy)return;editing=true;selected="";updatePickup();
@@ -117,8 +117,8 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
     if(type==="number"){input.min="0.01";input.max="3000";input.step="any";}else input.maxLength=150;
     wrapper.append(input);form.append(wrapper);fields.set(key,input);return input;
    };
-   if(kind==="receiver"){
-    const a=p.draft.receiver;field("name","Name",a.name);field("company","Firma",a.company??"","text",false);
+   if(kind!=="parcels"){
+    const a=p.draft[kind];field("name","Name",a.name);field("company","Firma",a.company??"","text",false);
     a.addressLines.concat(Array(Math.max(0,3-a.addressLines.length)).fill("")).forEach((line,i)=>field("line"+i,i===0?"Straße und Hausnummer":"Adresszusatz "+i,line,"text",i===0));
     field("postalCode","PLZ",a.postalCode);field("city","Ort",a.city);
     field("countryCode","Land (Länderwechsel bitte im Chat)",a.countryCode).readOnly=true;
@@ -130,8 +130,8 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
    form.addEventListener("submit",async event=>{
     event.preventDefault();if(busy||!form.reportValidity())return;
     const draft=structuredClone(p.draft);draft.pickupPreferences=pickupPreferences();const value=(key:string)=>fields.get(key)!.value.trim();
-    if(kind==="receiver"){
-     const a=draft.receiver;a.name=value("name");a.company=value("company")||undefined;a.addressLines=[0,1,2].map(i=>value("line"+i)).filter(Boolean);a.postalCode=value("postalCode");a.city=value("city");a.phone=value("phone");a.email=value("email")||undefined;
+    if(kind!=="parcels"){
+     const a=draft[kind];a.name=value("name");a.company=value("company")||undefined;a.addressLines=[0,1,2].map(i=>value("line"+i)).filter(Boolean);a.postalCode=value("postalCode");a.city=value("city");a.phone=value("phone");a.email=value("email")||undefined;
     }else draft.parcels.forEach((parcel,i)=>{for(const key of ["lengthCm","widthCm","heightCm","weightKg"] as const)parcel[key]=Number(value(i+"-"+key));});
     busy=true;save.disabled=true;cancel.disabled=true;updateButton();error.textContent="DHL-Tarife werden neu abgefragt …";
     try{
@@ -166,7 +166,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
    const card=el("section",undefined,"card");card.append(el("h2",label));
    card.append(el("strong",a.name));if(a.company)card.append(el("div",a.company));
    for(const line of a.addressLines)card.append(el("div",line));
-   card.append(el("div",a.postalCode+" "+a.city),el("div",a.countryCode),el("p",[a.phone,a.email].filter(Boolean).join(" · "),"contact"));grid.append(card);if(label==="Lieferadresse")addEditor(card,"receiver",p);
+   card.append(el("div",a.postalCode+" "+a.city),el("div",a.countryCode),el("p",[a.phone,a.email].filter(Boolean).join(" · "),"contact"));grid.append(card);addEditor(card,label==="Lieferadresse"?"receiver":"shipper",p);
   }
   root.append(grid);
   const parcels=el("section",undefined,"card");parcels.append(el("h2","Paketdaten · "+p.draft.parcels.length+" Paket"+(p.draft.parcels.length>1?"e":"")));

@@ -222,3 +222,18 @@ test('pickup defaults are editable, clearing survives repricing and chat can ove
  view.render({...updated,version:3,draft:{...updated.draft,pickupPreferences:{location:'Reception',instructions:'Bitte klingeln'}}});
  assert.equal(location.value,'Reception');assert.equal(instructions.value,'Bitte klingeln');
 });
+
+test("sender editor updates only the sender and requires a fresh tariff selection",async(t)=>{
+ const w=new Window();const root=w.document.createElement("main");w.document.body.append(root);
+ const calls:any[]=[];const p:Preview={id:"sender",version:1,expiresAt:Date.now()+60000,mode:"preview",draft,offers:[offer],warnings:[]};
+ const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error("Must not book");},async args=>{calls.push(args);return {...p,version:2,draft:args.draft};});
+ t.after(()=>{view.dispose();w.happyDOM.abort();});view.render(p);
+ root.querySelector<HTMLInputElement>('input[type="radio"]')!.click();
+ const edit=root.querySelector<HTMLButtonElement>('[aria-label="Absender bearbeiten"]');assert.ok(edit);edit.click();
+ root.querySelector<HTMLInputElement>('[name="line0"]')!.value="Andere Straße 12";
+ root.querySelector("form")!.dispatchEvent(new w.Event("submit",{bubbles:true,cancelable:true}));await new Promise(r=>setImmediate(r));
+ assert.deepEqual(calls[0].draft.shipper.addressLines,["Andere Straße 12"]);
+ assert.deepEqual(calls[0].draft.receiver,draft.receiver);
+ assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,true);
+ assert.ok(root.textContent.includes("Andere Straße 12"));
+});
