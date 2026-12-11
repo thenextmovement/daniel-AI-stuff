@@ -101,6 +101,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
   const opsBaseUrl = optionalServiceUrl("OPS_BASE_URL", env.OPS_BASE_URL, nodeEnv);
   const offersBaseUrl = optionalServiceUrl("OFFERS_BASE_URL", env.OFFERS_BASE_URL, nodeEnv);
   const requiredServices = z.array(z.enum(["billing", "offers", "customers"])).parse(csv(env.MCP_REQUIRED_SERVICES || "billing,offers"));
+  const quotingReaderClientIds = new Set(csv(env.QUOTING_READER_CLIENT_IDS));
+  const identities = parseIdentities(env.MCP_IDENTITIES_JSON, env.DHL_PREVIEW_IDENTITIES_JSON);
+  for (const identity of identities) {
+    if (identity.role === "operator" && quotingReaderClientIds.has(identity.clientId) &&
+        !identity.scopes.includes("quoting:read")) {
+      identity.scopes.push("quoting:read");
+    }
+  }
 
   return {
     ...(env.DHL_API_USERNAME && env.DHL_API_PASSWORD && env.DHL_ACCOUNT_NUMBER ? { dhl: { environment: z.enum(["test", "production"]).parse(env.DHL_API_ENVIRONMENT || "test"), username: env.DHL_API_USERNAME, password: env.DHL_API_PASSWORD, accountNumber: z.string().regex(/^\d{9}$/).parse(env.DHL_ACCOUNT_NUMBER) } } : {}),
@@ -112,7 +120,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     publicUrl,
     allowedHosts: csv(env.MCP_ALLOWED_HOSTS || publicUrl.hostname),
     allowedOrigins: csv(env.MCP_ALLOWED_ORIGINS),
-    identities: parseIdentities(env.MCP_IDENTITIES_JSON, env.DHL_PREVIEW_IDENTITIES_JSON),
+    identities,
     requiredServices,
     requestTimeoutMs: z.coerce.number().int().min(500).max(30_000).catch(8_000).parse(env.MCP_REQUEST_TIMEOUT_MS),
     maxResponseBytes: z.coerce.number().int().min(10_000).max(5_000_000).catch(1_500_000).parse(env.MCP_MAX_RESPONSE_BYTES),
