@@ -3,6 +3,7 @@ import {registerDhlPreviewTools, type DhlPreviewContext} from "./dhl-preview-mcp
 import { notifyWriteFailure } from "./write-alerts.js";
 import { OPS_OPERATIONS, OPS_COVERAGE, opsOperation } from "./ops-catalog.js";
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { McpServer, fromJsonSchema, type AuthInfo, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { AuditSink } from "./audit.js";
@@ -22,6 +23,14 @@ import {
 import type { Identity, JsonValue, Scope, ToolEnvelope } from "./types.js";
 import { NeontripApi } from "./upstream.js";
 import { estimateNeontripQuote, quotePriceSchema } from "./quote-prices.js";
+
+function readSkill(name: string): string {
+  const skill = readFileSync(new URL(`../skills/${name}/SKILL.md`, import.meta.url), "utf8");
+  return skill.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").trim();
+}
+
+const purchasePriceInstructions = readSkill("neontrip-einkaufspreise");
+const shippingInstructions = readSkill("neontrip-versand");
 
 const uuid = z.string().uuid();
 // Prisma uses CUID v1 for Offer, OfferItem and OfferImage; retain UUID clients.
@@ -151,7 +160,15 @@ export function createNeontripMcpServer(input: {
   dhlPreview?: DhlPreviewContext;
 }) {
   const identity = identityFromAuth(input.authInfo);
-  const server = new McpServer({ name: "neontrip-operations", version: "0.1.0" });
+  const instructions = [
+    input.config.quotingDatabaseUrl && hasScope(identity, "quoting:read")
+      ? "Bei einer NEONTRIP-Preisanfrage rufe estimate_neontrip_purchase_price auf. Dessen Beschreibung enthält die zentralen Preisregeln."
+      : "",
+    identity.role === "operator" && hasScope(identity, "shipping:preview")
+      ? shippingInstructions
+      : "",
+  ].filter(Boolean).join("\n\n");
+  const server = new McpServer({ name: "neontrip-operations", version: "0.1.0" }, { instructions });
   const registerTool = server.registerTool.bind(server) as unknown as (
     name: string,
     config: {
@@ -275,7 +292,7 @@ export function createNeontripMcpServer(input: {
   if (quoteDatabaseUrl) register({
     name: "estimate_neontrip_purchase_price",
     title: "NEONTRIP-Einkaufspreis für Schilder schätzen",
-    description: "Nutze dieses Tool bei Fragen nach ungefähren Lieferantenkosten für NEONTRIP-Schilder. Für ein- und doppelseitige Metall-/Acryl-Leuchtkästen (family=lightbox, execution=single_sided oder double_sided) zeige die datierte Polenliste TanieKasetony zuerst, mit Produktion, beidseitigem Grafikdruck und geschätztem Versand separat und mit der Quellen-E-Mail. Ein doppelseitiger Listenpreis ist für einseitige Anfragen nur ein Vergleich. Fehlt beim polnischen Modell ein Preis, kennzeichne ihn als offen. Zeige Quentin daneben mit getrennten Produktions- und Versandpreisen und bis zu drei Trello-Originalangeboten. Für andere Produkte gilt die reguläre Trello-Schätzung. Übernimm Karten- und Anhanglinks direkt aus der Antwort. Öffne sie nur auf ausdrückliche Nachfrage. Kennzeichne bestätigte historische Euro-Preiswerte der Polenliste als solche. Gib Trello-Werte im Zahlenformat der Angebotsliste aus. Vermische beide Quellen nicht zu einem Mittelwert. Normalisiere Maße auf cm. Rückbeleuchtete 3D-Buchstaben sind family=3d, execution=backlit; bei fehlender Montage gilt Loose Letters. Bei Folgefragen wie 'mit Rückplatte' behalte Produkt und Maße, setze mounting=backboard und suche neu. Lies bei Bildern erkennbare Designmerkmale, ohne unsichere Farbe, Montage oder Maße zu erfinden.",
+    description: "Schätzt NEONTRIP-Lieferantenpreise für Schilder aus Supabase. " + purchasePriceInstructions,
     scope: "quoting:read",
     schema: quotePriceSchema,
     readOnly: true,
@@ -285,7 +302,7 @@ export function createNeontripMcpServer(input: {
 
   if(identity.role==="operator" && input.config.ops) register({
     name:"shopify_find_orders",title:"Shopify-Bestellungen für DHL finden",
-    description:"Liest aktuelle Bestellungen direkt aus NEONTRIP Shopify. Ohne reference: neueste zuerst, limit z.B. 1 oder 5; für die fünftletzte Bestellung limit=5 und fünften Eintrag verwenden. reference: #NEONT-Bestellnummer, numerische Shopify-ID oder Shopify-Admin-Link. Liefert Lieferadresse, Telefon und Artikel. Nutze anschließend dhl_prepare_preview und dhl_show_preview. Keine Browsersteuerung erforderlich. Paketaußenmaße und Bruttogewicht erfragen; fehlende Daten nicht erfinden. Stornierungen und bereits erfüllte Bestellungen prüfen. Keine Buchung oder Shopify-Änderung.",
+    description:"Liest aktuelle NEONTRIP-Shopify-Bestellungen, auch als erster Schritt der DHL-Express-Vorbereitung. reference akzeptiert eine Bestellnummer, eine numerische Shopify-ID oder einen Shopify-Admin-Link. Ohne reference werden die neuesten Bestellungen zuerst geliefert. " + shippingInstructions,
     scope:"shipping:preview",schema:z.object({reference:z.string().trim().min(1).max(500).optional(),limit:z.number().int().min(1).max(20).default(5),after:z.string().max(1000).optional()}).strict(),readOnly:true,destructive:false,
     run:async args=>input.api.shippingOrders(args),
   });

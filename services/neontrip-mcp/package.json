@@ -7,7 +7,7 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "build": "node scripts/build-dhl-preview-ui.mjs && tsc -p tsconfig.json",
+    "build": "node scripts/build-dhl-preview-ui.mjs && tsc -p tsconfig.json && mkdir -p dist/skills && cp -R skills/. dist/skills/",
     "dev": "tsx src/server.ts",
     "start": "node dist/server.js",
     "pretest": "node scripts/build-dhl-preview-ui.mjs",
