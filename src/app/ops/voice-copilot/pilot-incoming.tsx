@@ -6,6 +6,7 @@ type Incoming={id:string;phone:string;expiresAt:number;displayName?:string};
 export function PilotIncoming({publicKey,busy,onAccept}:{publicKey:string;busy:boolean;onAccept:(id:string)=>Promise<void>}){
  const [receiving,setReceiving]=useState<boolean|null>(null);const [saving,setSaving]=useState(false);const [target,setTarget]=useState<HTMLElement|null>(null);const changing=useRef(false);const revision=useRef(0);
  const [incoming,setIncoming]=useState<Incoming[]>([]);const [enabled,setEnabled]=useState(false);const [error,setError]=useState('');
+ const [contextLink,setContextLink]=useState('');
  const worker=useRef<ServiceWorkerRegistration|null>(null);const dismissed=useRef(new Set<string>());const prior=useRef<string[]>([]);
  async function enable(ask:boolean){
   if(!('serviceWorker' in navigator)||!('Notification' in window)){setError('Dieser Browser unterstützt keine Anrufmeldungen. Bitte Chrome verwenden.');return;}
@@ -64,24 +65,39 @@ export function PilotIncoming({publicKey,busy,onAccept}:{publicKey:string;busy:b
      const data=await response.json();
      if(!live)return;
      if(!data.receiving||!data.incoming?.some((c:Incoming)=>c.id===id&&c.expiresAt>Date.now())){setError('Dieser Anruf ist nicht mehr verfügbar.');return;}
-     await onAccept(id);
+     await acceptWithContext(id);
     }catch{if(live)setError('Annahme nicht bestätigt. Bitte den Anruf in OPS prüfen.');}
    })();
   };
   navigator.serviceWorker.addEventListener('message',message);
   return()=>{live=false;navigator.serviceWorker.removeEventListener('message',message);};
  },[busy,receiving,onAccept]);
+ async function acceptWithContext(id:string){
+  // Reserve the window during the explicit click; audio remains in this phone tab.
+  const tab=window.open('about:blank','ops-call-context-'+id);
+  try{
+   await onAccept(id);
+   const url='/ops/voice-copilot?incomingContext='+encodeURIComponent(id);
+   if(tab&&!tab.closed){tab.location.href=url;tab.focus();}else setContextLink(url);
+   worker.current?.active?.postMessage({type:'incoming-close',id});
+   setIncoming(current=>current.filter(c=>c.id!==id));
+  }catch{tab?.close();setError('Annahme nicht bestätigt. Bitte den Anruf in OPS prüfen.');}
+ }
  function dismiss(id:string){dismissed.current.add(id);localStorage.setItem('ops-dismissed-'+id,'1');worker.current?.active?.postMessage({type:'incoming-dismiss',id});setIncoming(current=>current.filter(c=>c.id!==id));}
  const first=receiving?incoming[0]:undefined;
- const control=<div style={{fontSize:13,marginTop:8}}><button type="button" className={styles.button} role="switch" aria-checked={receiving===true} aria-label="Eingehende Anrufe" disabled={saving||receiving===null} onClick={()=>void toggle()}>{saving?'Wird gespeichert …':receiving===null?'Anrufstatus wird geladen …':'Eingehende Anrufe: '+(receiving?'An':'Aus')}</button><small style={{display:'block',marginTop:4}}>{receiving?'Stille Anrufmeldungen für dein Telefonkonto':'Keine eingehenden Meldungen · ausgehend weiter möglich'}</small>{receiving&&!enabled&&<button type="button" className={styles.button} onClick={()=>void enable(true)}>Anrufmeldungen zulassen</button>}{error&&<p role="status">{error}</p>}</div>;
+ const control=<div style={{fontSize:13,marginTop:8}}><button type="button" className={styles.button} role="switch" aria-checked={receiving===true} aria-label="Eingehende Anrufe" disabled={saving||receiving===null} onClick={()=>void toggle()}>{saving?'Wird gespeichert …':receiving===null?'Anrufstatus wird geladen …':'Eingehende Anrufe: '+(receiving?'An':'Aus')}</button><small style={{display:'block',marginTop:4}}>{receiving?'Stille Anrufmeldungen für dein Telefonkonto':'Keine eingehenden Meldungen · ausgehend weiter möglich'}</small>{receiving&&!enabled&&<button type="button" className={styles.button} onClick={()=>void enable(true)}>Anrufmeldungen zulassen</button>}{error&&<p role="status">{error}</p>}{contextLink&&<a href={contextLink} target="_blank" rel="noopener">Kundenübersicht öffnen</a>}</div>;
  return <>
   {target?createPortal(control,target):control}
   {first&&typeof document!=='undefined'&&createPortal(<section role="dialog" aria-label="Eingehender Anruf" style={{position:'fixed',bottom:24,right:24,zIndex:10000,background:'white',border:'1px solid #c9d7cf',borderRadius:18,boxShadow:'0 12px 48px #0003',padding:24,width:'min(380px,calc(100vw - 48px))',color:'#22372d',fontFamily:'-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif',boxSizing:'border-box'}}>
    <button type="button" aria-label="Diesen Anruf ausblenden" onClick={()=>dismiss(first.id)} style={{float:'right',background:'none',border:0,fontSize:24,cursor:'pointer'}}>×</button>
    <strong>Eingehender Anruf</strong><p style={{fontSize:20,fontWeight:600}}>{first.displayName||first.phone||'Unbekannte Rufnummer'}</p>
-   {first.displayName&&<p>{first.phone}</p>}<p>Erst mit „Abnehmen“ wird verbunden.</p>
-   <button type="button" className={styles.button+' '+styles.primary} style={{background:'#21714d',color:'#fff',border:'1px solid #21714d',font:'inherit'}} disabled={busy} onClick={()=>void onAccept(first.id).then(()=>{worker.current?.active?.postMessage({type:'incoming-close',id:first.id});setIncoming(current=>current.filter(c=>c.id!==first.id));})}>Abnehmen</button>
-   <small style={{display:'block',marginTop:12}}>× blendet nur diesen Anruf aus. Der nächste wird wieder angezeigt.</small>
+   {first.displayName&&<p>{first.phone}</p>}<p>Erst mit „Annehmen“ wird verbunden.</p>
+   <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+    <button type="button" className={styles.button+' '+styles.primary} style={{background:'#21714d',color:'#fff',border:'1px solid #21714d',font:'inherit'}} disabled={busy} onClick={()=>void acceptWithContext(first.id)}>Annehmen</button>
+    <button type="button" className={styles.button} onClick={()=>dismiss(first.id)}>Ignorieren</button>
+    <button type="button" className={styles.button} onClick={()=>dismiss(first.id)}>Ablehnen</button>
+   </div>
+   <small style={{display:'block',marginTop:12}}>Ignorieren, Ablehnen und × blenden diesen Anruf nur bei dir aus. Andere können weiterhin annehmen.</small>
   </section>,document.body)}
  </>;
 }
