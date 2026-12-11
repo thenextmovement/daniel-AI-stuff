@@ -652,6 +652,30 @@
     padding: 22px 20px;
   }
 }
+.desktopPage {
+  padding: 0;
+}
+.desktopPage .shell {
+  max-width: none;
+  min-height: 100vh;
+  border: 0;
+  border-radius: 0;
+}
+.desktopPage .top {
+  padding: 18px 24px 14px;
+}
+.desktopBrand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 750;
+  letter-spacing: -.3px;
+}
+.desktopBrand svg {
+  color: var(--green);
+}
 
 .phoneAccount{position:relative;max-width:100%;min-width:220px}
 .phoneAccountSummary{display:flex;align-items:center;gap:8px;min-height:44px;padding:10px 14px;border:1px solid #dce2e8;border-radius:12px;background:white;cursor:pointer;font-size:15px}

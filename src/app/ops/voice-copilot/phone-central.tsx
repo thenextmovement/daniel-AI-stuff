@@ -39,6 +39,7 @@ import { dialPhoneNumber, readPhoneCentralResponse, fetchPhoneDirectory } from "
 
 type DirectoryResponse = { results: VoiceDirectoryContact[]; nextOffset: number | null };
 type Props = {
+  desktopMode?: boolean;
   operatorName: string;
   onOperatorNameChange: (value: string) => void;
   selected: VoiceCustomerContext | null;
@@ -351,14 +352,14 @@ export function PhoneCentral(props: Props) {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page}${props.desktopMode ? ` ${styles.desktopPage}` : ""}`}>
     <main className={styles.shell} data-header-design="salbei" data-contact-design="3">
       <header className={styles.top}>
         <div className={styles.brandrow}>
-        <a className={styles.brand} href="/ops">
-          NEONTRIP
-        </a>
-        <span className={styles.breadcrumb}>Ops / Telefonzentrale</span>
+        {props.desktopMode ? <div className={styles.desktopBrand}><Phone size={19} />NEONTRIP Telefonie</div> : <>
+          <a className={styles.brand} href="/ops">NEONTRIP</a>
+          <span className={styles.breadcrumb}>Ops / Telefonzentrale</span>
+        </>}
         <span className={styles.spacer} />
         <a
           className={styles.small}
@@ -370,14 +371,14 @@ export function PhoneCentral(props: Props) {
           Einstellungen
         </a>
         </div>
-        <div
+        {!props.desktopMode && <div
           className={styles.navigation}
           onFocusCapture={(event) => {
             event.target.closest("a")?.scrollIntoView({ block: "nearest", inline: "nearest" });
           }}
         >
           <OpsAppSwitcher active="voiceCopilot" tone="light" />
-        </div>
+        </div>}
       </header>
       <div className={styles.titlebar}>
         <div className={styles.centralIdentity}>
