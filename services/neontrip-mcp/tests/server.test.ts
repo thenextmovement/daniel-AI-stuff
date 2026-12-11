@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { createServer } from "node:http";
 import test from "node:test";
+import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
 import type { AddressInfo } from "node:net";
 import type { GatewayConfig } from "../src/config.js";
 import { createGatewayApp } from "../src/server.js";
@@ -310,4 +312,64 @@ test("team MCP serves the central price and shipping skills only to the scoped o
   assert.match(description.get("estimate_neontrip_purchase_price") ?? "", /TanieKasetony/);
   assert.match(description.get("estimate_neontrip_purchase_price") ?? "", /Loose Letters/);
   assert.match(description.get("shopify_find_orders") ?? "", /menschliche Bestätigung/);
+});
+
+test("OAuth discovery and tokens expose only the purchase price tool for Rahim", async (context) => {
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const jwk = { ...await exportJWK(publicKey), kid: "oauth-test", alg: "RS256" };
+  const keys = createServer((request, response) => {
+    assert.equal(request.url, "/realms/neontrip/protocol/openid-connect/certs");
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ keys: [jwk] }));
+  }).listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => keys.once("listening", resolve));
+  context.after(() => new Promise<void>((resolve, reject) =>
+    keys.close((error) => error ? reject(error) : resolve())));
+  const issuer = new URL(`http://127.0.0.1:${(keys.address() as AddressInfo).port}/realms/neontrip`);
+  const cfg = {
+    ...config(),
+    quotingOAuth: { issuer, subject: "rahim-subject", clientId: "quoting-client" },
+    quotingDatabaseUrl: "postgresql://test:test@127.0.0.1:1/test",
+  };
+  const { app, close } = createGatewayApp({ config: cfg, audit: () => undefined });
+  const listener = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => listener.once("listening", resolve));
+  context.after(async () => {
+    await close();
+    await new Promise<void>((resolve, reject) => listener.close((error) => error ? reject(error) : resolve()));
+  });
+  const origin = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`;
+  const call = (accessToken?: string) => fetch(origin + "/mcp", {
+    method: "POST",
+    headers: {
+      ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+  });
+
+  const anonymous = await call();
+  assert.equal(anonymous.status, 401);
+  assert.match(anonymous.headers.get("www-authenticate") ?? "", /resource_metadata=.*oauth-protected-resource\/mcp/);
+  const metadata = await fetch(origin + "/.well-known/oauth-protected-resource/mcp");
+  assert.equal(metadata.status, 200);
+  assert.deepEqual((await metadata.json()).authorization_servers, [issuer.href]);
+
+  const sign = (override: JWTPayload) => new SignJWT({
+    aud: cfg.publicUrl.href, iss: issuer.href, sub: cfg.quotingOAuth.subject,
+    azp: cfg.quotingOAuth.clientId, typ: "Bearer",
+    scope: "quoting:read shipping:preview", exp: Math.floor(Date.now() / 1000) + 60,
+    ...override,
+  }).setProtectedHeader({ alg: "RS256", kid: jwk.kid }).sign(privateKey);
+
+  for (const claims of [
+    { sub: "someone-else" }, { azp: "other-client" }, { aud: origin },
+    { iss: origin }, { scope: "shipping:preview" }, { typ: "ID" }, { exp: 1 },
+  ]) assert.equal((await call(await sign(claims))).status, 401, JSON.stringify(claims));
+
+  const response = await call(await sign({}));
+  assert.equal(response.status, 200);
+  const result = parseMcpBody(await response.text()).result as { tools: { name: string }[] };
+  assert.deepEqual(result.tools.map((tool) => tool.name), ["estimate_neontrip_purchase_price"]);
 });
