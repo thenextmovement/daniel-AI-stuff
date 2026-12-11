@@ -295,3 +295,18 @@ test('changing pickup end from 18 to 16 preserves valid selection and recovers f
  end.value='18:00';end.dispatchEvent(new w.Event('change'));await new Promise(r=>setImmediate(r));assert.equal(calls,1);
  radio=root.querySelector<HTMLInputElement>('input[type=radio]')!;radio.click();assert.equal(radio.checked,true);assert.equal(root.querySelector<HTMLButtonElement>('.confirm-preview')!.disabled,false);
 });
+
+test('empty tariff retries show loading and completion, then recover with selectable offers',async(t)=>{
+ const w=new Window(),root=w.document.createElement('main');w.document.body.append(root);let calls=0;let finish:(value:Preview)=>void=()=>{};let pending:any;
+ const p:Preview={id:'empty-retry',version:1,expiresAt:Date.now()+600000,mode:'preview',draft,offers:[offer],warnings:[]};
+ const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error('Must not book');},async args=>{calls++;pending=args;return new Promise<Preview>(resolve=>{finish=resolve;});});
+ t.after(()=>{view.dispose();w.happyDOM.abort();});view.render(p);
+ const refresh=()=>root.querySelector<HTMLButtonElement>('.refresh-rates')!;
+ for(let i=0;i<3;i++){
+  refresh().click();assert.match(refresh().textContent,/werden geladen/);assert.equal(refresh().disabled,true);
+  finish({...p,version:i+2,draft:pending.draft,offers:i===2?[offer]:[],warnings:i===2?[]:['DHL bietet für diesen Termin keine Versandprodukte an.']});await new Promise(r=>setImmediate(r));
+  assert.equal(refresh().disabled,false);
+  assert.match(root.querySelector('.status')!.textContent,i===2?/Tarife aktualisiert/:/Abfrage abgeschlossen.*keine Versandprodukte/);
+ }
+ assert.equal(calls,3);const radio=root.querySelector<HTMLInputElement>('input[type=radio]')!;radio.click();assert.equal(radio.checked,true);
+});

@@ -43,3 +43,12 @@ test("malformed, oversized and unreachable upstream fail closed; dates outside t
  await assert.rejects(()=>fetchDhlRates(draft,config,async()=>{calls++;return Response.json(data)},()=>Date.parse("2026-12-01")));
  assert.equal(calls,0);
 });
+
+test('DHL 404/996 explains unavailable pickup products without exposing upstream details',async()=>{
+ for(const [status,detail,unavailable] of [[404,'996: unavailable secret',true],[404,'999: secret',false],[401,'996: secret',false]] as const){
+  const r=await fetchDhlRates(draft,config,async()=>Response.json({detail},{status}),()=>Date.parse('2026-11-26'));
+  assert.equal(r.offers.length,0);assert.equal(r.warnings[0]!.includes('keine Versandprodukte'),unavailable);
+  assert.ok(!JSON.stringify(r).includes('secret'));
+  if(unavailable){assert.match(r.warnings[0]!,/27\.11\.26.*10:00/);assert.match(r.warnings[0]!,/andere Abholzeit/);}
+ }
+});

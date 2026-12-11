@@ -64,6 +64,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   dateButton.disabled=deadline.disabled=ready.disabled=pickupDate.disabled=pickupEnabled.disabled=busy||editing;
   pickupLocation.disabled=pickupInstructions.disabled=close.disabled=busy||editing||!pickupEnabled.checked;
   refresh.disabled=busy||editing||!update||!validSchedule();
+  refresh.textContent=busy?"Tarife werden geladen …":"Tarife für diesen Termin laden";
   const numberField=root.querySelector<HTMLInputElement>('[aria-label="Trello-DHL-Nummer"]');if(numberField)numberField.disabled=busy||!update||(editing&&root.querySelector<HTMLButtonElement>(".relabel-reference button[type=button]")?.hidden===true);
   root.querySelectorAll<HTMLInputElement>('input[name="offer"]').forEach(r=>{r.disabled=busy||editing||!validSchedule()||!preview?.offers.some(o=>o.id===r.value&&eligible(o));});
   pickupHint.textContent=!validSchedule()?"Bitte einen zukünftigen Start und eine spätere Endzeit wählen. Für heute ggf. einen anderen Termin wählen.":pickupEnabled.checked?"Wunschfenster am Absenderort. Verfügbarkeit der Abholung wird vor der Buchung von DHL geprüft.":"Keine zusätzliche Abholung vorgesehen – etwa wenn der Fahrer ohnehin kommt.";
@@ -95,6 +96,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
    if(disposed||preview!==current)return;
    if(next?.mode!=="preview"||!next.draft||!Array.isArray(next.offers))throw Error("Keine aktualisierte Vorschau erhalten.");
    render(next,true);
+   status.textContent=next.offers.some(eligible)?"Tarife aktualisiert. Bitte ein Versandangebot auswählen.":"Abfrage abgeschlossen. "+(next.warnings.join(" ")||"Für diesen Termin kein passendes DHL-Angebot. Bitte eine andere Abholzeit oder einen anderen Tag wählen.");
   }catch(e){if(!disposed&&preview===current){busy=false;updatePickup();status.textContent=e instanceof Error?e.message:"Tarife konnten nicht geladen werden. Bitte erneut versuchen.";}}
  }
  refresh.addEventListener("click",()=>void refreshRates());
