@@ -39,6 +39,8 @@ test("scoped HTTP MCP preview, resource, state across calls and no booking tool"
  assert.equal(resource.result.contents[0].uri,render._meta.ui.resourceUri);
  assert.match(resource.result.contents[0].text,/delivery-date-button/);
  assert.equal(resource.result.contents[0].mimeType,"text/html;profile=mcp-app");
+ assert.deepEqual(resource.result.contents[0]._meta["openai/ui"].availableDisplayModes,["inline","fullscreen"]);
+ assert.match(resource.result.contents[0].text,/requestDisplayMode/);
  // Existing chats retain the resource URI from an older tool catalog.
  const cachedUri="ui://neontrip/dhl-preview-4fb908f0674a160b.html";
  const cachedResource=await rpc("resources/read",{uri:cachedUri});
