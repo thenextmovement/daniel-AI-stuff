@@ -71,6 +71,11 @@ def run(command):
     if command == "autoquote-health-v1":
         print(json.dumps({"host": os.uname().nodename, "skillSha256": SKILL_HASH}))
         return
+    image = re.fullmatch(r"autoquote-nova-image-v1 ([A-Za-z0-9_-]{1,95000})", command)
+    if image:
+        from nova_image import measure
+        print(json.dumps(measure(image.group(1))))
+        return
     if command.startswith("autoquote-correction-v1 "):
         classify(command.split(" ", 1)[1], Path(__file__).resolve(), skill_bytes.decode())
         return
