@@ -1,0 +1,8 @@
+{
+  "workflowId": "sEP7CFh1qr6EpO0V",
+  "nodeName": "Read All Live Pending Shopify Orders",
+  "parameters": {
+    "nextURL": "={{ ((($response.headers.link || $response.headers.Link || '').match(/<([^>]+)>; rel=\"next\"/)) || [])[1] || '' }}",
+    "completeExpression": "={{ !(($response.headers.link || $response.headers.Link || '').includes('rel=\"next\"')) }}"
+  }
+}
