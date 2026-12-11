@@ -1,0 +1,24 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "neontrip-team",
+  "version": "0.1.0",
+  "description": "Privates NEONTRIP-Team-Plugin für Einkaufspreise, DHL, Ops und Angebote.",
+  "author": {
+    "name": "NEONTRIP"
+  },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "NEONTRIP Team",
+        "shortDescription": "Preise, DHL, Ops und Angebote",
+        "longDescription": "Schätzt Lieferantenpreise für Schilder aus Supabase mit Trello-Belegen. Unterstützt DHL-, Ops- und Angebotsaufgaben im Umfang der persönlichen Freigaben.",
+        "developerName": "NEONTRIP",
+        "category": "Productivity",
+        "capabilities": [
+          "Interactive"
+        ],
+        "defaultPrompt": "Was kostet ungefähr ein 330 × 30 cm großes 3D-Backlit-Schild mit einzelnen Buchstaben?"
+      }
+    }
+  }
+}

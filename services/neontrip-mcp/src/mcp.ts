@@ -21,6 +21,7 @@ import {
 } from "./safety.js";
 import type { Identity, JsonValue, Scope, ToolEnvelope } from "./types.js";
 import { NeontripApi } from "./upstream.js";
+import { estimateNeontripQuote, quotePriceSchema } from "./quote-prices.js";
 
 const uuid = z.string().uuid();
 // Prisma uses CUID v1 for Offer, OfferItem and OfferImage; retain UUID clients.
@@ -270,6 +271,18 @@ export function createNeontripMcpServer(input: {
     }
   }
 
+  const quoteDatabaseUrl = input.config.quotingDatabaseUrl;
+  if (quoteDatabaseUrl) register({
+    name: "estimate_neontrip_purchase_price",
+    title: "NEONTRIP-Einkaufspreis für Schilder schätzen",
+    description: "Nutze dieses Tool bei Fragen nach ungefähren Lieferantenkosten für NEONTRIP-Schilder. Liefert bis zu drei vergleichbare Trello-Originalangebote und getrennte Schätzungen für Produktion und Versand. Normalisiere Maße auf cm. Rückbeleuchtete 3D-Buchstaben sind family=3d, execution=backlit; bei fehlender Montage gilt Loose Letters. Bei Folgefragen wie 'mit Rückplatte' behalte Produkt und Maße, setze mounting=backboard und suche neu. Lies bei Bildern erkennbare Designmerkmale, ohne unsichere Farbe, Montage oder Maße zu erfinden.",
+    scope: "quoting:read",
+    schema: quotePriceSchema,
+    readOnly: true,
+    destructive: false,
+    run: (args) => estimateNeontripQuote(args, quoteDatabaseUrl),
+  });
+
   if(identity.role==="operator" && input.config.ops) register({
     name:"shopify_find_orders",title:"Shopify-Bestellungen für DHL finden",
     description:"Liest aktuelle Bestellungen direkt aus NEONTRIP Shopify. Ohne reference: neueste zuerst, limit z.B. 1 oder 5; für die fünftletzte Bestellung limit=5 und fünften Eintrag verwenden. reference: #NEONT-Bestellnummer, numerische Shopify-ID oder Shopify-Admin-Link. Liefert Lieferadresse, Telefon und Artikel. Nutze anschließend dhl_prepare_preview und dhl_show_preview. Keine Browsersteuerung erforderlich. Paketaußenmaße und Bruttogewicht erfragen; fehlende Daten nicht erfinden. Stornierungen und bereits erfüllte Bestellungen prüfen. Keine Buchung oder Shopify-Änderung.",
@@ -283,7 +296,11 @@ export function createNeontripMcpServer(input: {
     scope: "system:read", schema: z.object({}).strict(), readOnly: true, destructive: false,
     run: async () => ({
       identity: { clientId: identity.clientId, actor: identity.actor, role: identity.role },
-      capabilities: [...capabilitiesForScopes(identity.scopes),...nativeCapabilities,
+      capabilities: [
+        ...capabilitiesForScopes(identity.scopes).filter(
+          (capability) => capability.scope !== "quoting:read" || quoteDatabaseUrl,
+        ),
+        ...nativeCapabilities,
         ...(identity.role==="operator" && input.config.ops && hasScope(identity,"shipping:preview")?[{name:"shopify_find_orders",access:"read",destructive:false,sideEffects:["Liest Shopify-Bestellungen für den Versand; keine Buchung oder Bestelländerung."]}]:[]),
         ...(input.dhlPreview && identity.role === "operator" && hasScope(identity,"shipping:preview")
           ? [...["dhl_prepare_preview","dhl_show_preview","dhl_confirm_preview"].map(name=>({name,access:"read",destructive:false,sideEffects:["Nur Vorschau; keine Sendung, Abholung oder Label-Erstellung."]})),...(input.dhlPreview.booking?DHL_BOOKING_TOOLS.map(name=>({name,access:name==="dhl_book_shipment"?"write":"read",destructive:name==="dhl_book_shipment",sideEffects:["Buchung ausschließlich nach menschlicher Bestätigung im Formular."]})):[])]

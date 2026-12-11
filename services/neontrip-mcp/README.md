@@ -152,3 +152,15 @@ Die Einrichtung gilt für Rahim, Fabian, Daniel und künftig freigeschaltete
 Mitarbeiter. Neue Mitarbeiter erhalten einen eigenen Eintrag nach demselben Schema;
 bestehende Identitäten und Automationsrechte bleiben unverändert. Eine erfolgreiche
 Bereitstellung ersetzt nicht den Codex-Test auf dem jeweiligen Mitarbeiterrechner.
+
+## Einkaufspreise aus Supabase
+
+Die Migration `20261211160000_quoting_price_reader.sql` legt die Leserolle an.
+`QUOTING_DATABASE_URL` verwendet diese Rolle und wird als Runtime-Secret gesetzt.
+Das Tool `estimate_neontrip_purchase_price` erscheint bei konfigurierter
+Verbindung für Identitäten mit `quoting:read`. Freigaben für Versand, Ops und
+Angebote werden wie bisher separat vergeben.
+
+Das private Installationspaket liegt unter `plugins/neontrip-team`. Der Skill
+darin steuert die Erkennung von Preisanfragen. Auswahl und Berechnung der
+Referenzpreise laufen im Gateway in `src/quote-prices.ts`.

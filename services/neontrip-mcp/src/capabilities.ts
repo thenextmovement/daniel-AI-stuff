@@ -11,6 +11,7 @@ export type Capability = {
 };
 
 export const CAPABILITIES: Capability[] = [
+  {name:"estimate_neontrip_purchase_price",title:"NEONTRIP-Einkaufspreis für Schilder schätzen",scope:"quoting:read",service:"system",access:"read",destructive:false,sideEffects:[]},
   {name:"ops_describe_operation",title:"OPS-Funktionsverzeichnis",scope:"ops:read",service:"customers",access:"read",destructive:false,sideEffects:[]},
   {name:"ops_read",title:"Alle angebundenen OPS-Leseaktionen",scope:"ops:read",service:"customers",access:"read",destructive:false,sideEffects:[]},
   {name:"ops_write",title:"Alle angebundenen OPS-Schreibaktionen",scope:"ops:write",service:"customers",access:"write",destructive:true,sideEffects:["Je nach Aktion Kundenkommunikation, Produktion oder kostenpflichtige Aufträge."]},

@@ -1,0 +1,172 @@
+import { Pool } from "pg";
+import { z } from "zod";
+import { GatewayError } from "./errors.js";
+
+const key = z.string().regex(/^[a-z0-9_]{1,60}$/);
+const positiveMeasure = z.number().finite().min(0.1).max(10_000);
+const mounts = ["loose_letters", "backboard", "transparent_backboard", "raceway", "cut_to_letter", "separate_lines"] as const;
+
+export const quotePriceSchema = z.object({
+  supplier: z.string().trim().min(1).max(80).default("Quentin").describe("Name des Lieferanten"),
+  family: key.describe("Produktfamilie, z. B. 3d, led_neon, lightbox, nonlit_acrylic"),
+  execution: key.optional().describe("Ausführung, z. B. backlit, frontlit, full_glow, mini_full_glow, neon_flex, ultra_thin_acrylic oder double_sided"),
+  width_cm: positiveMeasure,
+  height_cm: positiveMeasure,
+  mounting: z.enum(mounts).optional(),
+  character_count: z.number().int().min(1).max(2000).optional(),
+  text_rows: z.number().int().min(1).max(50).optional(),
+  layout: key.optional().describe("Layout des Motivs, z. B. text_only, logo_only, logo_left_text_right oder logo_above_text"),
+  tube_layout: z.enum(["single_line", "double_line", "mixed"]).optional(),
+  environment: z.enum(["indoor", "outdoor"]).optional(),
+  uv_print: z.boolean().optional(),
+}).strict();
+
+type QuoteRequest = z.output<typeof quotePriceSchema>;
+
+export const QUOTE_PRICE_SQL = `
+with input as (
+  select $1::text as supplier, $2::text as family, $3::text as execution,
+         $4::numeric as width, $5::numeric as height, $6::text as wanted_mount,
+         $7::integer as character_count, $8::text as layout, $9::text as environment, $10::boolean as uv_print, $11::integer as text_rows, $12::text as tube_layout
+),
+candidates as (
+  select m.text as mount_evidence, o.trello_card_id, o.trello_card_url, o.source_attachment_url, p.line_key,
+         p.original_product_type, p.execution, p.width_cm, p.height_cm, p.depth_cm,
+         p.material, p.backboard, p.mounting, p.part_count, p.use_environment, p.uv_print,
+         p.character_count, p.design_profile->>'summary' as design_summary, p.packaging_dimensions_cm,
+         p.production_price, p.shipping_price, p.total_price,
+         p.review_status,
+         1.4 * abs(ln(greatest(p.width_cm,p.height_cm)/greatest(i.width,i.height)))
+           + abs(ln(least(p.width_cm,p.height_cm)/least(i.width,i.height)))
+           + case when i.character_count > 0 and p.character_count > 0
+                then 0.18 * abs(ln(p.character_count::numeric / i.character_count)) else 0 end
+           + case when i.layout is not null and p.design_profile->>'layout' is not null
+                     and p.design_profile->>'layout' <> i.layout then 0.12 else 0 end
+           + case when i.text_rows is not null and jsonb_typeof(p.design_profile->'text_rows')='number'
+                     and p.design_profile->>'text_rows' <> i.text_rows::text then 0.12 else 0 end
+           + case when i.tube_layout is not null and p.design_profile->>'tube_layout' is not null
+                     and p.design_profile->>'tube_layout' <> i.tube_layout then 0.12 else 0 end
+           + case when i.environment is not null and p.use_environment is not null
+                     and lower(p.use_environment) <> i.environment then 0.08 else 0 end
+           + case when i.uv_print is not null and p.uv_print is not null
+                     and p.uv_print <> i.uv_print then 0.08 else 0 end
+           + case
+             when i.wanted_mount is null then 0
+             when i.wanted_mount = 'loose_letters' and m.text ~ 'loose[ _-]*letters' then 0
+             when i.wanted_mount = 'loose_letters'
+               and lower(trim(coalesce(p.backboard,''))) in ('no','none','ohne','no backboard') then 0.08
+             when i.wanted_mount = 'transparent_backboard'
+               and m.text ~ 'transparen|clear acrylic|durchsichtig' then 0
+             when i.wanted_mount = 'backboard'
+               and m.text ~ 'backboard|back panel|cut to shape|cut to board|rückplatte' then 0
+             when i.wanted_mount = 'raceway' and m.text ~ 'raceway|rails?|schiene' then 0
+             when m.text = '' then 0.35
+             else 0.95
+           end as distance
+  from input i
+  join quoting.offers o on o.supplier=i.supplier and o.is_current
+  join quoting.offer_positions p on p.offer_id=o.id and (p.product_family=i.family or (i.family='3d' and i.execution='full_glow' and p.product_family='full_glow'))
+  cross join lateral (select lower(concat_ws(' ',nullif(trim(p.mounting),''),nullif(trim(p.backboard),''))) as text) m
+  where (i.execution is null or p.execution=i.execution
+          or (i.family='lightbox' and i.execution='double_sided' and p.execution='double_sided_lightbox')
+          or (i.family='lightbox' and i.execution='single_sided' and p.execution='single_sided_lightbox')
+          or (i.execution='full_glow' and p.execution is null
+              and p.original_product_type ~* 'full[ _-]*glow' and p.original_product_type !~* 'mini'))
+    and (i.wanted_mount is distinct from 'loose_letters'
+         or m.text ~ 'loose[ _-]*letters' or m.text = ''
+         or lower(trim(coalesce(p.backboard,''))) in ('no','none','ohne','no backboard'))
+    and (i.wanted_mount is distinct from 'transparent_backboard'
+         or m.text ~ 'transparen|clear acrylic|durchsichtig')
+    and (i.wanted_mount is distinct from 'backboard'
+         or (m.text ~ 'backboard|back panel|cut[ _-]*to[ _-]*(shape|board)|rückplatte|acrylic plate'
+             and m.text !~ 'loose[ _-]*letters|no backboard|ohne rückplatte'))
+    and (i.wanted_mount is distinct from 'raceway' or m.text ~ 'raceway|rails?|schiene')
+    and (i.wanted_mount is distinct from 'cut_to_letter' or m.text ~ 'cut[ _-]*to[ _-]*letters?')
+    and (i.wanted_mount is distinct from 'separate_lines' or m.text ~ 'separate[ _-]*lines|multiple[ _-]*lines|einzelne zeilen')
+    and not (i.execution='backlit' and coalesce(p.original_product_type,'') ~* 'front.?lit|front.? and back|non.?lit|unbeleuchtet|full[ _-]*glow')
+    and i.width>0 and i.height>0 and p.width_cm>0 and p.height_cm>0
+    and (p.quantity=1 or p.quantity is null) and (p.production_price>0 or p.shipping_price>0)
+    and coalesce(p.review_status,'pending') not in ('rejected','invalid')
+    and o.trello_card_url is not null and o.source_attachment_url is not null
+),
+one_variant as (
+  select distinct on (trello_card_id) *
+  from candidates
+  where distance <= 1.15
+  order by trello_card_id, distance, source_attachment_url, line_key
+)
+select *
+from one_variant
+order by distance, trello_card_id, line_key
+limit 3;
+`;
+
+type QuoteReference = {
+  mount_evidence: string;
+  production_price: string | null;
+  shipping_price: string | null;
+};
+
+const quotePools = new Map<string, Pool>();
+
+export function quoteSearchParameters(request: QuoteRequest) {
+  const execution = request.execution ?? (request.family === "led_neon" ? "neon_flex" : null);
+  const mounting = request.mounting ?? (request.family === "3d" && execution === "backlit" ? "loose_letters" : null);
+  return {
+    execution,
+    mounting,
+    values: [
+      request.supplier, request.family, execution, request.width_cm, request.height_cm,
+      mounting, request.character_count ?? null, request.layout ?? null, request.environment ?? null,
+      request.uv_print ?? null, request.text_rows ?? null, request.tube_layout ?? null,
+    ],
+  };
+}
+
+function averagePrice(prices: (string | null)[]) {
+  const available = prices.filter((price): price is string => price !== null)
+    .map(Number).filter((price) => Number.isFinite(price) && price >= 0);
+  if (!available.length) return { amount: null, references: 0 };
+  const average = available.reduce((sum, price) => sum + price, 0) / available.length;
+  const increment = average >= 100 ? 10 : 1;
+  return { amount: Math.round(average / increment) * increment, references: available.length };
+}
+
+export function estimateQuotePrices<T extends QuoteReference>(references: T[], mounting: string | null) {
+  // For a no-board request, an empty mounting field is only a supplementary reference.
+  const comparable = mounting === "loose_letters" ? references.filter((row) => row.mount_evidence !== "") : references;
+  const production = averagePrice(comparable.map((reference) => reference.production_price));
+  const shipping = averagePrice(comparable.map((reference) => reference.shipping_price));
+  return {
+    production,
+    shipping,
+    total: production.amount === null || shipping.amount === null ? null : production.amount + shipping.amount,
+    references,
+    assessment: comparable.length >= 3 ? "comparables" : comparable.length ? "limited_comparables" : "no_confirmed_comparables",
+  };
+}
+
+export async function estimateNeontripQuote(request: QuoteRequest, connectionString: string) {
+  const { execution, mounting, values } = quoteSearchParameters(request);
+  let pool = quotePools.get(connectionString);
+  if (!pool) {
+    pool = new Pool({ connectionString, max: 3, connectionTimeoutMillis: 4_000, query_timeout: 7_000 });
+    pool.on("error", () => { /* An idle connection can close; the pool reconnects on the next query. */ });
+    quotePools.set(connectionString, pool);
+  }
+  try {
+    const { rows } = await pool.query<QuoteReference>(QUOTE_PRICE_SQL, values);
+    return {
+      supplier: request.supplier,
+      family: request.family,
+      execution,
+      width_cm: request.width_cm,
+      height_cm: request.height_cm,
+      mounting,
+      mountingAssumed: request.mounting === undefined && mounting !== null,
+      ...estimateQuotePrices(rows, mounting),
+    };
+  } catch {
+    throw new GatewayError("quote_lookup_unavailable", "Die NEONTRIP-Preisreferenzen sind gerade nicht erreichbar.", 503, true);
+  }
+}
