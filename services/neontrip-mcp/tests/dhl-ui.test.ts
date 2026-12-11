@@ -148,7 +148,7 @@ test("failed repricing blocks stale confirmation and allows retry without bookin
  assert.match(root.textContent,/DHL nicht erreichbar/);assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,true);
  assert.equal(root.querySelector<HTMLInputElement>('input[type="radio"]')!.disabled,true);assert.equal(booked,0);
  fail=false;root.querySelector<HTMLButtonElement>(".refresh-rates")!.click();await new Promise(r=>setImmediate(r));
- assert.equal(root.querySelector<HTMLInputElement>('input[type="radio"]')!.value,"retry");assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,true);
+ assert.equal(root.querySelector<HTMLInputElement>('input[type="radio"]')!.value,"retry");assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,false);
 });
 test("late opening keeps today instead of silently scheduling tomorrow",async(t)=>{
  t.mock.timers.setTime(new Date("2026-11-27T22:50:00Z").getTime());
@@ -331,4 +331,31 @@ test('after today cutoff a new pickup day loads actual windows and cards recover
  const date=root.querySelector<HTMLInputElement>('[aria-label="Abholdatum"]')!;date.value='2026-11-30';date.dispatchEvent(new w.Event('change'));await new Promise(r=>setImmediate(r));
  assert.equal(calls,1);assert.equal(root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit von"]')!.value,'10:00');
  const radio=root.querySelector<HTMLInputElement>('input[type=radio]')!;assert.equal(radio.disabled,false);radio.click();assert.equal(radio.checked,true);
+});
+
+test('time repricing preserves only an unchanged DHL offer and blocks confirmation while pending',async(t)=>{
+ for(const changed of ['none','amount','deliveryDate','productCode'] as const){
+  const w=new Window(),root=w.document.createElement('main');w.document.body.append(root);
+  const p:Preview={id:'preserve-'+changed,version:1,expiresAt:Date.now()+600000,mode:'preview',draft,offers:[offer],warnings:[]};
+  let finish:(value:Preview)=>void=()=>{};let updatedDraft=draft;
+  const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error('Must not book');},async args=>{updatedDraft=args.draft;return new Promise(resolve=>{finish=resolve;});});
+  t.after(()=>{view.dispose();w.happyDOM.abort();});view.render(p);
+  root.querySelector<HTMLInputElement>('input[type=radio]')!.click();
+  const start=root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit von"]')!;start.value='11:00';start.dispatchEvent(new w.Event('change'));await new Promise(r=>setImmediate(r));
+  assert.equal(root.querySelector<HTMLInputElement>('input[type=radio]')!.checked,true);
+  assert.equal(root.querySelector<HTMLButtonElement>('.confirm-preview')!.disabled,true);
+  finish({...p,version:2,draft:updatedDraft,offers:[{...offer,id:'new-id',shippingDate:updatedDraft.shippingDates[0]!,...(changed==='amount'?{amount:offer.amount+1}:changed==='deliveryDate'?{deliveryDate:'2026-11-30T18:00:00+01:00'}:changed==='productCode'?{productCode:'X'}:{})}]});await new Promise(r=>setImmediate(r));
+  assert.equal(root.querySelector<HTMLInputElement>('input[type=radio]')!.checked,changed==='none');
+  assert.equal(root.querySelector<HTMLButtonElement>('.confirm-preview')!.disabled,changed!=='none');
+ }
+});
+
+test('pickup dropdowns disable incompatible start and end combinations',t=>{
+ const w=new Window(),root=w.document.createElement('main');w.document.body.append(root);
+ const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error('Must not book');});t.after(()=>{view.dispose();w.happyDOM.abort();});
+ view.render({id:'pairs',version:1,expiresAt:Date.now()+600000,mode:'preview',draft,offers:[offer],warnings:[]});
+ const start=root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit von"]')!,end=root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit bis"]')!;
+ end.value='16:00';end.dispatchEvent(new w.Event('change'));
+ assert.ok(Array.from(start.options).filter(o=>o.value>='16:00').every(o=>o.disabled));
+ assert.ok(Array.from(end.options).filter(o=>o.value<=start.value).every(o=>o.disabled));
 });
