@@ -393,3 +393,20 @@ test("date switch shows pending pickup times until DHL responds and recovers aft
  finish({...p,version:4,draft:requested,offers:[{...offer,shippingDate:"2026-11-30T10:00:00+01:00"}]});await new Promise(r=>setImmediate(r));
  assert.equal(start.value,"10:00");assert.equal(end.value,"18:30");assert.equal(start.disabled,false);
 });
+
+test("date switching does not depend on structuredClone in the embedded browser",async(t)=>{
+ const w=new Window(),root=w.document.createElement("main");w.document.body.append(root);
+ const p:Preview={id:"embedded-date",version:1,expiresAt:Date.now()+600000,mode:"preview",draft,offers:[offer],warnings:[]};
+ let requested:any;
+ const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error("must not confirm");},async args=>{requested=args.draft;return {...p,version:2,draft:args.draft,offers:[{...offer,shippingDate:args.draft.shippingDates[0]!}]};});
+ const original=globalThis.structuredClone;
+ t.after(()=>{globalThis.structuredClone=original;view.dispose();w.happyDOM.abort();});
+ view.render(p);
+ globalThis.structuredClone=undefined as any;
+ const date=root.querySelector<HTMLSelectElement>('[aria-label="Abholdatum"]')!;
+ date.value="2026-11-30";date.dispatchEvent(new w.Event("change"));await new Promise(r=>setImmediate(r));
+ assert.equal(requested?.shippingDates[0],"2026-11-30T10:00:00+01:00");
+ assert.notEqual(requested,p.draft);assert.deepEqual(p.draft,draft);
+ assert.equal(root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit von"]')!.value,"10:00");
+ assert.equal(root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit von"]')!.disabled,false);
+});

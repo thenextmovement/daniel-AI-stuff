@@ -112,7 +112,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   // When a day has no capabilities yet, probe rates once; never present this probe as a selectable pickup time.
   const probe=pickupEnabled.checked&&!windows().length;
   if(!probe&&!validSchedule()){status.textContent=scheduleError();return;}
-  const current=preview;const draft=structuredClone(current.draft);draft.pickupPreferences=pickupPreferences();draft.shippingDates=[shippingTime()];
+  const current=preview;const draft:Draft=JSON.parse(JSON.stringify(current.draft));draft.pickupPreferences=pickupPreferences();draft.shippingDates=[shippingTime()];
   if(probe&&!ready.value){
    const now=berlin(new Date(Date.now()+30*60000));const t=pickupDate.value===now.date?now.time:"10:00";
    const offset=new Intl.DateTimeFormat("en",{timeZone:"Europe/Berlin",timeZoneName:"longOffset"}).formatToParts(new Date(pickupDate.value+"T12:00:00Z")).find(p=>p.type==="timeZoneName")!.value.replace("GMT","");
@@ -175,7 +175,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
    cancel.addEventListener("click",()=>render(p));
    form.addEventListener("submit",async event=>{
     event.preventDefault();if(busy||!form.reportValidity())return;
-    const draft=structuredClone(p.draft);draft.pickupPreferences=pickupPreferences();const value=(key:string)=>fields.get(key)!.value.trim();
+    const draft:Draft=JSON.parse(JSON.stringify(p.draft));draft.pickupPreferences=pickupPreferences();const value=(key:string)=>fields.get(key)!.value.trim();
     if(kind!=="parcels"){
      const a=draft[kind];a.name=value("name");a.company=value("company")||undefined;a.addressLines=[0,1,2].map(i=>value("line"+i)).filter(Boolean);a.postalCode=value("postalCode");a.city=value("city");a.phone=value("phone");a.email=value("email")||undefined;
     }else draft.parcels.forEach((parcel,i)=>{for(const key of ["lengthCm","widthCm","heightCm","weightKg"] as const)parcel[key]=Number(value(i+"-"+key));});
@@ -236,7 +236,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   relabelCancel.addEventListener("click",()=>render(p,true));
   relabelForm.addEventListener("submit",async event=>{
    event.preventDefault();if(!update||busy||relabelSave.disabled||!relabelForm.reportValidity())return;
-   const draft=structuredClone(p.draft);draft.pickupPreferences=pickupPreferences();
+   const draft:Draft=JSON.parse(JSON.stringify(p.draft));draft.pickupPreferences=pickupPreferences();
    if(relabelInput.value)draft.relabel={...draft.relabel,incomingTrackingNumber:relabelInput.value,source:"user"};else delete draft.relabel;
    busy=true;relabelInput.disabled=relabelSave.disabled=relabelCancel.disabled=true;updatePickup();relabelHint.textContent="Änderung wird übernommen …";
    try{
