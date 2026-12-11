@@ -39,10 +39,20 @@ test("scoped HTTP MCP preview, resource, state across calls and no booking tool"
  assert.equal(resource.result.contents[0].uri,render._meta.ui.resourceUri);
  assert.match(resource.result.contents[0].text,/delivery-date-button/);
  assert.equal(resource.result.contents[0].mimeType,"text/html;profile=mcp-app");
+ // Existing chats retain the resource URI from an older tool catalog.
+ const cachedUri="ui://neontrip/dhl-preview-4fb908f0674a160b.html";
+ const cachedResource=await rpc("resources/read",{uri:cachedUri});
+ assert.equal(cachedResource.result?.contents[0].uri,cachedUri);
+ assert.equal(cachedResource.result.contents[0].text,resource.result.contents[0].text);
+ assert.match(cachedResource.result.contents[0].text,/Bitte mit LKW/);
+ const invalidResource=await rpc("resources/read",{uri:"ui://neontrip/dhl-preview-not-a-hash.html"});
+ assert.ok(invalidResource.error);
  assert.ok(requests.every(u=>u==="https://express.api.dhl.com/mydhlapi/test/rates"));
  cfg.identities[0]!.scopes=["system:read"];
  const denied=await rpc("tools/call",{name:"dhl_confirm_preview",arguments:{previewId:p.id,version:p.version,offerId:p.offers[0].id}});
  assert.ok(denied.error||denied.result?.isError);
  const hidden=await rpc("resources/read",{uri:"ui://neontrip/dhl-preview.html"});
  assert.ok(hidden.error||hidden.result?.isError);
+ const hiddenCached=await rpc("resources/read",{uri:cachedUri});
+ assert.ok(hiddenCached.error||hiddenCached.result?.isError);
 });

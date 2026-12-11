@@ -5,7 +5,7 @@ import {randomUUID,createHash} from "node:crypto";
 import {fileURLToPath} from "node:url";
 import {resolve,dirname} from "node:path";
 import {z} from "zod";
-import type {McpServer} from "@modelcontextprotocol/server";
+import {ResourceTemplate,type McpServer} from "@modelcontextprotocol/server";
 import {registerAppTool,registerAppResource} from "@modelcontextprotocol/ext-apps/server";
 import {draftSchema,type Draft,type PreviewStore,type Offer,type Preview} from "./dhl-preview.js";
 import type {Identity} from "./types.js";
@@ -52,5 +52,10 @@ export function registerDhlPreviewTools(server:McpServer,identity:Identity,conte
   });
  }
  if(context.booking)registerDhlBookingTools(server,identity,context.booking,audit,DHL_UI_URI);
+ // Tool catalogs are cached by open chats. Keep older versioned UI addresses readable.
+ server.registerResource("DHL Versandvorschau (bestehende Chats)",new ResourceTemplate("ui://neontrip/dhl-preview-{hash}.html",{list:undefined}),{mimeType:"text/html;profile=mcp-app"},async(uri,variables)=>{
+  if(typeof variables.hash!=="string"||!/^[a-f0-9]{16}$/.test(variables.hash))throw new Error("Invalid DHL UI version");
+  return {contents:[{uri:uri.href,mimeType:"text/html;profile=mcp-app",text:readDhlUi(),_meta:{"openai/ui":{availableDisplayModes:["inline"],preferredDisplayMode:"inline"},ui:{csp:{connectDomains:[],resourceDomains:[]}}}}]};
+ });
  for(const uri of [DHL_UI_URI,"ui://neontrip/dhl-preview.html"])registerAppResource(server,uri===DHL_UI_URI?"DHL Versandvorschau":"DHL Versandvorschau (Kompatibilität)",uri,{},async()=>({contents:[{uri,mimeType:"text/html;profile=mcp-app",text:readDhlUi(),_meta:{"openai/ui":{availableDisplayModes:["inline"],preferredDisplayMode:"inline"},ui:{csp:{connectDomains:[],resourceDomains:[]}}}}]}));
 }
