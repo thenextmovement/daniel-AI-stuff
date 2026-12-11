@@ -14,7 +14,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
  for(const value of ["Frontdoor","Backdoor","Reception"]){const option=el("option",value);option.value=value;pickupLocation.append(option);}
  const pickupInstructions=el("input");pickupInstructions.type="text";pickupInstructions.maxLength=75;pickupInstructions.setAttribute("aria-label","Abholhinweis");
  const pickupPreferences=()=>({location:pickupLocation.value as "Frontdoor"|"Backdoor"|"Reception",instructions:pickupInstructions.value});
- const pickupDate=el("input");pickupDate.type="date";pickupDate.setAttribute("aria-label","Abholdatum");
+ const pickupDate=el("select");pickupDate.setAttribute("aria-label","Abholdatum");
  const deadline=el("input");deadline.type="date";deadline.setAttribute("aria-label","Zustellung am");let ratesDirty=false;
  const dateButton=el("button","Zustelldatum ändern","delivery-date-button");dateButton.type="button";dateButton.setAttribute("aria-expanded","false");
  const calendar=el("div",undefined,"delivery-calendar");calendar.hidden=true;calendar.setAttribute("role","group");calendar.setAttribute("aria-label","Zustellung am wählen");deadline.hidden=true;
@@ -48,6 +48,16 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   const get=(type:string)=>parts.find(p=>p.type===type)!.value;
   return {date:get("year")+"-"+get("month")+"-"+get("day"),time:get("hour")+":"+get("minute")};
  };
+ function syncPickupDates(){
+  const previous=pickupDate.value;const today=berlin(new Date()).date;
+  const day=new Date(today+"T12:00:00Z");pickupDate.replaceChildren();
+  for(let i=0;i<14;i++){
+   const value=day.toISOString().slice(0,10);
+   const label=new Intl.DateTimeFormat("de-DE",{weekday:"short",day:"2-digit",month:"2-digit",year:"numeric",timeZone:"UTC"}).format(day);
+   const option=el("option",label);option.value=value;pickupDate.append(option);day.setUTCDate(day.getUTCDate()+1);
+  }
+  pickupDate.value=Array.from(pickupDate.options).some(o=>o.value===previous)?previous:today;
+ }
  const shippingTime=(date=pickupDate.value)=>{
   if(!pickupDate.value||!ready.value)return "";
   const offset=new Intl.DateTimeFormat("en",{timeZone:"Europe/Berlin",timeZoneName:"longOffset"}).formatToParts(new Date(date+"T12:00:00Z")).find(p=>p.type==="timeZoneName")!.value.replace("GMT","");
@@ -180,6 +190,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   if(expiredTimer)clearTimeout(expiredTimer);
   const initial=!preserveSchedule&&(!preview||preview.id!==p.id);
   if(initial||JSON.stringify(p.draft.pickupPreferences)!==JSON.stringify(preview?.draft.pickupPreferences)){pickupLocation.value=p.draft.pickupPreferences?.location??"Frontdoor";pickupInstructions.value=p.draft.pickupPreferences?.instructions??"Bitte mit LKW";}
+  syncPickupDates();
   if(initial){
    const now=berlin(new Date());pickupEnabled.checked=true;pickupDate.value=now.date;
    const next=p.offers.filter(o=>{
@@ -190,7 +201,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
    preview=p;ready.value="";close.value="";syncTimes();
 
   }
-  pickupDate.min=deadline.min=berlin(new Date()).date;ratesDirty=false;
+  deadline.min=berlin(new Date()).date;ratesDirty=false;
   preview=p;syncTimes();selected="";busy=false;editing=false;updatePickup();status.textContent="";root.replaceChildren();
   if(priorSelection)selected=p.offers.find(o=>eligible(o)&&offerPickupAllowed(o)&&o.productCode===priorSelection.productCode&&o.localProductCode===priorSelection.localProductCode&&o.amount===priorSelection.amount&&o.currency===priorSelection.currency&&o.environment===priorSelection.environment&&o.deliveryDate===priorSelection.deliveryDate&&o.taxNote===priorSelection.taxNote)?.id??"";
   const header=el("header");header.append(el("span","NEONTRIP / VERSAND","eyebrow"),el("h1","DHL Express"),el("p","Liefertermin und Preis auswählen","subtitle"));root.append(header);
