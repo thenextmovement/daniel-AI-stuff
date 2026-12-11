@@ -211,7 +211,8 @@ export function createNeontripMcpServer(input: {
         });
         const alertTool=options.name === "ops_write" && isRecord(args) && OPS_OPERATIONS.some(operation => operation.id === args.operation)
           ? "ops_"+String(args.operation) : options.name;
-        const notification=options.readOnly ? undefined : await notifyWriteFailure({clientId:identity.clientId,tool:alertTool,args,correlationId,code:failure.code,notify:notice=>input.api.notifyWriteFailure(notice)});
+        const orderReadFailure=options.name==="shopify_find_orders" && failure.status>=500;
+        const notification=options.readOnly && !orderReadFailure ? undefined : await notifyWriteFailure({clientId:identity.clientId,tool:alertTool,args:orderReadFailure?{idempotencyKey:"shopify-read-"+failure.code+"-"+Math.floor(Date.now()/3600000)}:args,correlationId,code:failure.code,notify:notice=>input.api.notifyWriteFailure(notice)});
         const result=toolResult({
           ok: false,
           error: {
@@ -269,6 +270,13 @@ export function createNeontripMcpServer(input: {
     }
   }
 
+  if(identity.role==="operator" && input.config.ops) register({
+    name:"shopify_find_orders",title:"Shopify-Bestellungen für DHL finden",
+    description:"Liest aktuelle Bestellungen direkt aus NEONTRIP Shopify. Ohne reference: neueste zuerst, limit z.B. 1 oder 5; für die fünftletzte Bestellung limit=5 und fünften Eintrag verwenden. reference: #NEONT-Bestellnummer, numerische Shopify-ID oder Shopify-Admin-Link. Liefert Lieferadresse, Telefon und Artikel. Nutze anschließend dhl_prepare_preview und dhl_show_preview. Keine Browsersteuerung erforderlich. Paketaußenmaße und Bruttogewicht erfragen; fehlende Daten nicht erfinden. Stornierungen und bereits erfüllte Bestellungen prüfen. Keine Buchung oder Shopify-Änderung.",
+    scope:"shipping:preview",schema:z.object({reference:z.string().trim().min(1).max(500).optional(),limit:z.number().int().min(1).max(20).default(5),after:z.string().max(1000).optional()}).strict(),readOnly:true,destructive:false,
+    run:async args=>input.api.shippingOrders(args),
+  });
+
   register({
     name: "neontrip_capabilities", title: "Verfügbare NEONTRIP-Funktionen",
     description: "Listet exakt die für diese Identität freigeschalteten Funktionen und deren Nebenwirkungen.",
@@ -276,6 +284,7 @@ export function createNeontripMcpServer(input: {
     run: async () => ({
       identity: { clientId: identity.clientId, actor: identity.actor, role: identity.role },
       capabilities: [...capabilitiesForScopes(identity.scopes),...nativeCapabilities,
+        ...(identity.role==="operator" && input.config.ops && hasScope(identity,"shipping:preview")?[{name:"shopify_find_orders",access:"read",destructive:false,sideEffects:["Liest Shopify-Bestellungen für den Versand; keine Buchung oder Bestelländerung."]}]:[]),
         ...(input.dhlPreview && identity.role === "operator" && hasScope(identity,"shipping:preview")
           ? [...["dhl_prepare_preview","dhl_show_preview","dhl_confirm_preview"].map(name=>({name,access:"read",destructive:false,sideEffects:["Nur Vorschau; keine Sendung, Abholung oder Label-Erstellung."]})),...(input.dhlPreview.booking?DHL_BOOKING_TOOLS.map(name=>({name,access:name==="dhl_book_shipment"?"write":"read",destructive:name==="dhl_book_shipment",sideEffects:["Buchung ausschließlich nach menschlicher Bestätigung im Formular."]})):[])]
           : []),
