@@ -178,7 +178,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   const relabelHint=el("p",p.draft.relabel?"Aufdruck: ..."+p.draft.relabel.incomingTrackingNumber.slice(-5):"Leer lassen: normales Versandlabel ohne zusätzlichen Aufdruck.","hint");
   const relabelSave=el("button","Übernehmen");relabelSave.type="submit";relabelSave.disabled=true;
   const relabelCancel=el("button","Abbrechen");relabelCancel.type="button";relabelCancel.hidden=true;
-  relabelInput.disabled=!update;relabelLabel.append(relabelInput);relabelForm.append(relabelLabel,relabelSave,relabelCancel,relabelHint);relabelCard.append(relabelForm);root.append(relabelCard);
+  relabelInput.disabled=!update;relabelLabel.append(relabelInput);relabelForm.append(relabelLabel,relabelSave,relabelCancel,relabelHint);relabelCard.append(relabelForm);
   relabelInput.addEventListener("input",()=>{
    if(busy||editing&&relabelCancel.hidden)return;
    editing=true;relabelCancel.hidden=false;clearSelection();relabelSave.disabled=!relabelInput.checkValidity();
@@ -224,7 +224,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   const toggle=el("label",undefined,"pickup-toggle");toggle.append(pickupEnabled,doc.createTextNode("Zusätzliche Abholung einplanen"));
   const times=el("div",undefined,"pickup-times");const dateLabel=el("label","Abholdatum / Versanddatum");dateLabel.append(pickupDate);times.append(dateLabel);for(const [title,select] of [["Abholzeit von",ready],["Abholzeit bis",close]] as const){const label=el("label",title);label.append(select);times.append(label);}
   const pickupFields=el("div",undefined,"pickup-times");for(const [title,field] of [["Abholort",pickupLocation],["Abholhinweis (optional)",pickupInstructions]] as const){const label=el("label",title);label.append(field);pickupFields.append(label);}
-  pickup.append(toggle,times,pickupFields,refresh,pickupHint);root.append(pickup);
+  pickup.append(toggle,times,pickupFields,refresh,pickupHint);root.append(pickup,relabelCard);
   for(const warning of p.warnings)root.append(el("p",warning,"warning"));
   if(p.offers.length)root.append(el("p",p.offers[0]!.taxNote,"hint"));
   if(p.draft.bookingDetails){const details=el("section",undefined,"card");details.append(el("h2","Sendungsinhalt"),el("p",p.draft.bookingDetails.reference+" · "+p.draft.bookingDetails.description));
