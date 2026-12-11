@@ -328,8 +328,8 @@ test('pickup choices exclude elapsed times and respect actual DHL bounds, cutoff
  const values=(label:string)=>Array.from(root.querySelector<HTMLSelectElement>('[aria-label="'+label+'"]')!.options).map(o=>o.value);
  assert.equal(values('Abholzeit von')[0],'13:30');assert.equal(values('Abholzeit von').at(-1),'18:00');assert.equal(values('Abholzeit bis').at(-1),'18:30');assert.ok(!values('Abholzeit bis').includes('23:30'));
  const start=root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit von"]')!;start.focus();start.blur();root.querySelector<HTMLInputElement>('input[type=radio]')!.click();assert.equal(root.querySelector<HTMLInputElement>('input[type=radio]')!.checked,true);
- t.mock.timers.setTime(new Date('2026-11-27T15:00:00Z').getTime());view.render({...p,version:2});assert.deepEqual(values('Abholzeit von'),[]);assert.match(root.textContent,/kein verfügbares Abholfenster/);
- view.render({...p,version:3,offers:[{...offer,pickupWindow:undefined}]});assert.deepEqual(values('Abholzeit von'),[]);
+ t.mock.timers.setTime(new Date('2026-11-27T15:00:00Z').getTime());view.render({...p,version:2});assert.deepEqual(values('Abholzeit von'),['']);assert.match(root.textContent,/kein verfügbares Abholfenster/);
+ view.render({...p,version:3,offers:[{...offer,pickupWindow:undefined}]});assert.deepEqual(values('Abholzeit von'),['']);
 });
 
 test('after today cutoff a new pickup day loads actual windows and cards recover',async(t)=>{
@@ -367,4 +367,28 @@ test('pickup dropdowns disable incompatible start and end combinations',t=>{
  end.value='16:00';end.dispatchEvent(new w.Event('change'));
  assert.ok(Array.from(start.options).filter(o=>o.value>='16:00').every(o=>o.disabled));
  assert.ok(Array.from(end.options).filter(o=>o.value<=start.value).every(o=>o.disabled));
+});
+
+test("date switch shows pending pickup times until DHL responds and recovers after an empty date",async(t)=>{
+ const w=new Window(),root=w.document.createElement("main");w.document.body.append(root);
+ const p:Preview={id:"pending-date",version:1,expiresAt:Date.now()+600000,mode:"preview",draft,offers:[offer],warnings:[]};
+ let finish!:(p:Preview)=>void;let requested:any;
+ const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error("must not confirm");},async a=>{requested=a.draft;return new Promise<Preview>(resolve=>{finish=resolve;});});
+ t.after(()=>{view.dispose();w.happyDOM.abort();});view.render(p);
+ const date=root.querySelector<HTMLSelectElement>('[aria-label="Abholdatum"]')!;
+ const start=root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit von"]')!;
+ const end=root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit bis"]')!;
+ date.value="2026-11-30";date.dispatchEvent(new w.Event("change"));await new Promise(r=>setImmediate(r));
+ assert.match(start.textContent,/geladen/i);assert.match(end.textContent,/geladen/i);
+ assert.equal(start.value,"");assert.equal(start.disabled,true);
+ assert.doesNotMatch(root.textContent,/kein verfügbares Abholfenster/);
+ finish({...p,version:2,draft:requested,offers:[{...offer,shippingDate:"2026-11-30T10:00:00+01:00"}]});await new Promise(r=>setImmediate(r));
+ assert.equal(start.value,"10:00");assert.equal(end.value,"18:30");assert.equal(start.disabled,false);
+ date.value="2026-11-29";date.dispatchEvent(new w.Event("change"));await new Promise(r=>setImmediate(r));
+ finish({...p,version:3,draft:requested,offers:[]});await new Promise(r=>setImmediate(r));
+ assert.match(start.textContent,/Keine bestätigten Zeiten/);assert.equal(start.value,"");
+ assert.match(end.textContent,/Keine bestätigten Zeiten/);
+ date.value="2026-11-30";date.dispatchEvent(new w.Event("change"));await new Promise(r=>setImmediate(r));
+ finish({...p,version:4,draft:requested,offers:[{...offer,shippingDate:"2026-11-30T10:00:00+01:00"}]});await new Promise(r=>setImmediate(r));
+ assert.equal(start.value,"10:00");assert.equal(end.value,"18:30");assert.equal(start.disabled,false);
 });

@@ -80,7 +80,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
  const pickupAllowed=()=>!pickupEnabled.checked||windows().some(w=>ready.value>=w!.earliest&&ready.value<close.value&&close.value<=w!.latest);
  const matches=(value:string)=>Date.parse(value)===Date.parse(shippingTime());
  const validSchedule=()=>Boolean(pickupDate.value&&pickupDate.value>=berlin(new Date()).date&&Date.parse(shippingTime())>Date.now()&&pickupAllowed());
- const scheduleError=()=>pickupEnabled.checked&&!windows().length?"DHL meldet für diesen Tag kein verfügbares Abholfenster mehr. Bitte einen anderen Abholtag wählen.":pickupEnabled.checked&&ready.value>=close.value?"Die Abholzeit bis muss nach der Abholzeit von liegen. Bitte die Endzeit später wählen oder die Startzeit vorziehen.":"Die Abholzeit liegt in der Vergangenheit oder ist unvollständig. Bitte einen zukünftigen Termin wählen.";
+ const scheduleError=()=>pickupEnabled.checked&&!windows().length?(dayClosed()?"DHL meldet für diesen Tag kein verfügbares Abholfenster mehr. Bitte einen anderen Abholtag wählen.":"Für diesen Tag liegen keine bestätigten Abholzeiten vor. Bitte Tarife laden oder einen anderen Abholtag wählen."):pickupEnabled.checked&&ready.value>=close.value?"Die Abholzeit bis muss nach der Abholzeit von liegen. Bitte die Endzeit später wählen oder die Startzeit vorziehen.":"Die Abholzeit liegt in der Vergangenheit oder ist unvollständig. Bitte einen zukünftigen Termin wählen.";
  const offerPickupAllowed=(o:Offer)=>!pickupEnabled.checked||Boolean(o.pickupWindow?.available&&!cutoffPassed(o.pickupWindow.cutoff)&&ready.value>=o.pickupWindow.earliest&&close.value<=o.pickupWindow.latest);
  const eligible=(o:Offer)=>!ratesDirty&&(deadline.value?Boolean(o.deliveryDate&&o.deliveryDate.slice(0,10)===deadline.value&&berlin(new Date(o.shippingDate)).time===ready.value&&Date.parse(o.shippingDate)>Date.now()):matches(o.shippingDate));
  const pickupHint=el("p","Wunschfenster am Absenderort · noch nicht von DHL geprüft.","hint");
@@ -90,11 +90,15 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   pickupLocation.disabled=pickupInstructions.disabled=close.disabled=busy||editing||!pickupEnabled.checked;
   for(const option of Array.from(close.options))option.disabled=pickupEnabled.checked&&!windows().some(w=>ready.value>=w!.earliest&&option.value>ready.value&&option.value<=w!.latest);
   for(const option of Array.from(ready.options))option.disabled=pickupEnabled.checked&&!windows().some(w=>option.value>=w!.earliest&&option.value<close.value&&close.value<=w!.latest);
+  for(const select of [ready,close])if(!select.value){
+   const placeholder=el("option",busy&&ratesDirty?"Wird geladen …":"Keine bestätigten Zeiten");placeholder.value="";placeholder.disabled=true;
+   select.replaceChildren(placeholder);select.disabled=true;
+  }
   refresh.disabled=busy||editing||!update||pickupDate.value<berlin(new Date()).date||dayClosed();
   refresh.textContent=busy?"Tarife werden geladen …":"Tarife für diesen Termin laden";
   const numberField=root.querySelector<HTMLInputElement>('[aria-label="Trello-DHL-Nummer"]');if(numberField)numberField.disabled=busy||!update||(editing&&root.querySelector<HTMLButtonElement>(".relabel-reference button[type=button]")?.hidden===true);
   root.querySelectorAll<HTMLInputElement>('input[name="offer"]').forEach(r=>{r.disabled=busy||editing||!validSchedule()||!preview?.offers.some(o=>o.id===r.value&&eligible(o)&&offerPickupAllowed(o));});
-  pickupHint.textContent=!validSchedule()?scheduleError():pickupEnabled.checked?"Wunschfenster am Absenderort. Verfügbarkeit der Abholung wird vor der Buchung von DHL geprüft.":"Keine zusätzliche Abholung vorgesehen – etwa wenn der Fahrer ohnehin kommt.";
+  pickupHint.textContent=busy&&ratesDirty?"Abholzeiten und Tarife für den gewählten Tag werden bei DHL geladen …":!validSchedule()?scheduleError():pickupEnabled.checked?"Wunschfenster am Absenderort. Verfügbarkeit der Abholung wird vor der Buchung von DHL geprüft.":"Keine zusätzliche Abholung vorgesehen – etwa wenn der Fahrer ohnehin kommt.";
   updateButton();
  };
  for(const field of [ready,close])field.addEventListener("focus",()=>{const before=ready.value;syncTimes();if(before!==ready.value){ratesDirty=true;selected="";}updatePickup();});
