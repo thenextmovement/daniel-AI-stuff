@@ -1,6 +1,6 @@
 import {QuoteValidationError} from "@/lib/quotes/validation";
 import {getPhoneRuntimeDevice} from "@/lib/ops/voice-phone-identity";
-import {INBOUND_STAFF} from "@/lib/ops/voice-pilot";
+import {INBOUND_TEAM} from "@/lib/ops/voice-pilot";
 import {pilotOperatorAlert} from "@/lib/ops/voice-pilot-alert";
 import {NextRequest,NextResponse} from "next/server";
 import {timingSafeEqual} from "node:crypto";
@@ -14,7 +14,7 @@ export async function POST(request:NextRequest){
   const input=await readVoiceCopilotJson(request);
   if(input.kind==="alert"){await pilotOperatorAlert(String(input.code));return NextResponse.json({ok:true});}
   if(input.kind==="push_authorize"){
-   if(input.staffId!==INBOUND_STAFF)return NextResponse.json({allowed:false});
+   if(!INBOUND_TEAM.includes(String(input.staffId)))return NextResponse.json({allowed:false});
    try{await getPhoneRuntimeDevice(input.deviceId,input.staffId);return NextResponse.json({allowed:true});}catch(error){if(error instanceof QuoteValidationError)return NextResponse.json({allowed:false});throw error;}
   }
   const r=input as unknown as PilotCall;
