@@ -1,12 +1,13 @@
 "use client";
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
+import {RingtoneControls} from './ringtone-controls';
 import styles from './phone-central.module.css';
 type Incoming={id:string;phone:string;expiresAt:number;displayName?:string};
-export function PilotIncoming({publicKey,busy,onAccept}:{publicKey:string;busy:boolean;onAccept:(id:string)=>Promise<void>}){
+export function PilotIncoming({publicKey,busy,onAccept,staffId}:{staffId?:string;publicKey:string;busy:boolean;onAccept:(id:string)=>Promise<void>}){
  const [receiving,setReceiving]=useState<boolean|null>(null);const [saving,setSaving]=useState(false);const [target,setTarget]=useState<HTMLElement|null>(null);const changing=useRef(false);const revision=useRef(0);
  const [incoming,setIncoming]=useState<Incoming[]>([]);const [enabled,setEnabled]=useState(false);const [error,setError]=useState('');
- const [contextLink,setContextLink]=useState('');
+ const [contextLink,setContextLink]=useState('');const ringtoneStop=useRef<()=>void>(()=>{});
  const worker=useRef<ServiceWorkerRegistration|null>(null);const dismissed=useRef(new Set<string>());const prior=useRef<string[]>([]);
  async function enable(ask:boolean){
   if(!('serviceWorker' in navigator)||!('Notification' in window)){setError('Dieser Browser unterstützt keine Anrufmeldungen. Bitte Chrome verwenden.');return;}
@@ -24,7 +25,7 @@ export function PilotIncoming({publicKey,busy,onAccept}:{publicKey:string;busy:b
  useEffect(()=>{if(receiving)void enable(false);},[publicKey,receiving]);
  async function toggle(){
   changing.current=true;revision.current++;setSaving(true);setError('');
-  try{const response=await fetch('/api/ops/voice-phone/pilot',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'receiving',receiving:!receiving})});if(!response.ok)throw new Error();const data=await response.json();setReceiving(data.receiving);if(!data.receiving){setIncoming([]);const registration=worker.current||await navigator.serviceWorker?.getRegistration('/');for(const n of await registration?.getNotifications()||[])if(n.tag.startsWith('ops-call-'))n.close();}}catch{setError('Einstellung nicht gespeichert. Bitte erneut versuchen.');}finally{changing.current=false;setSaving(false);}
+  try{const response=await fetch('/api/ops/voice-phone/pilot',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'receiving',receiving:!receiving})});if(!response.ok)throw new Error();const data=await response.json();setReceiving(data.receiving);if(!data.receiving){ringtoneStop.current();setIncoming([]);const registration=worker.current||await navigator.serviceWorker?.getRegistration('/');for(const n of await registration?.getNotifications()||[])if(n.tag.startsWith('ops-call-'))n.close();}}catch{setError('Einstellung nicht gespeichert. Bitte erneut versuchen.');}finally{changing.current=false;setSaving(false);}
  }
  useEffect(()=>{
   let live=true,running=false;
@@ -73,6 +74,7 @@ export function PilotIncoming({publicKey,busy,onAccept}:{publicKey:string;busy:b
   return()=>{live=false;navigator.serviceWorker.removeEventListener('message',message);};
  },[busy,receiving,onAccept]);
  async function acceptWithContext(id:string){
+  ringtoneStop.current();
   // Reserve the window during the explicit click; audio remains in this phone tab.
   const tab=window.open('about:blank','ops-call-context-'+id);
   try{
@@ -83,9 +85,9 @@ export function PilotIncoming({publicKey,busy,onAccept}:{publicKey:string;busy:b
    setIncoming(current=>current.filter(c=>c.id!==id));
   }catch{tab?.close();setError('Annahme nicht bestätigt. Bitte den Anruf in OPS prüfen.');}
  }
- function dismiss(id:string){dismissed.current.add(id);localStorage.setItem('ops-dismissed-'+id,'1');worker.current?.active?.postMessage({type:'incoming-dismiss',id});setIncoming(current=>current.filter(c=>c.id!==id));}
+ function dismiss(id:string){ringtoneStop.current();dismissed.current.add(id);localStorage.setItem('ops-dismissed-'+id,'1');worker.current?.active?.postMessage({type:'incoming-dismiss',id});setIncoming(current=>current.filter(c=>c.id!==id));}
  const first=receiving?incoming[0]:undefined;
- const control=<div style={{fontSize:13,marginTop:8}}><button type="button" className={styles.button} role="switch" aria-checked={receiving===true} aria-label="Eingehende Anrufe" disabled={saving||receiving===null} onClick={()=>void toggle()}>{saving?'Wird gespeichert …':receiving===null?'Anrufstatus wird geladen …':'Eingehende Anrufe: '+(receiving?'An':'Aus')}</button><small style={{display:'block',marginTop:4}}>{receiving?'Stille Anrufmeldungen für dein Telefonkonto':'Keine eingehenden Meldungen · ausgehend weiter möglich'}</small>{receiving&&!enabled&&<button type="button" className={styles.button} onClick={()=>void enable(true)}>Anrufmeldungen zulassen</button>}{error&&<p role="status">{error}</p>}{contextLink&&<a href={contextLink} target="_blank" rel="noopener">Kundenübersicht öffnen</a>}</div>;
+ const control=<div style={{fontSize:13,marginTop:8}}><button type="button" className={styles.button} role="switch" aria-checked={receiving===true} aria-label="Eingehende Anrufe" disabled={saving||receiving===null} onClick={()=>void toggle()}>{saving?'Wird gespeichert …':receiving===null?'Anrufstatus wird geladen …':'Eingehende Anrufe: '+(receiving?'An':'Aus')}</button><small style={{display:'block',marginTop:4}}>{receiving?'Anrufmeldungen für dein Telefonkonto':'Keine eingehenden Meldungen · ausgehend weiter möglich'}</small>{receiving&&!enabled&&<button type="button" className={styles.button} onClick={()=>void enable(true)}>Anrufmeldungen zulassen</button>}<RingtoneControls staffId={staffId} call={!busy?first:undefined} stopRef={ringtoneStop}/>{error&&<p role="status">{error}</p>}{contextLink&&<a href={contextLink} target="_blank" rel="noopener">Kundenübersicht öffnen</a>}</div>;
  return <>
   {target?createPortal(control,target):control}
   {first&&typeof document!=='undefined'&&createPortal(<section role="dialog" aria-label="Eingehender Anruf" style={{position:'fixed',bottom:24,right:24,zIndex:10000,background:'white',border:'1px solid #c9d7cf',borderRadius:18,boxShadow:'0 12px 48px #0003',padding:24,width:'min(380px,calc(100vw - 48px))',color:'#22372d',fontFamily:'-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif',boxSizing:'border-box'}}>

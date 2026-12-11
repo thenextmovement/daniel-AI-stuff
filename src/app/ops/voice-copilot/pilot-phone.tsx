@@ -88,7 +88,7 @@ export function PilotPhone(props:{freeDial?:boolean;portalTarget?:HTMLElement|nu
   {call?.answeredAt&&active&&<strong role="timer" aria-label="Gesprächsdauer" style={{display:"block",fontVariantNumeric:"tabular-nums",fontSize:"1.5rem"}}>{duration}</strong>}
   {call?.direction==="inbound"&&active&&<IncomingCustomer callId={call.id} customerId={call.customerId} onChange={setCall}/>}
   </>}
-  {config.incomingEnabled&&config.incomingPublicKey&&<PilotIncoming publicKey={config.incomingPublicKey} busy={active||starting} onAccept={accept}/>}
+  {config.incomingEnabled&&config.incomingPublicKey&&<PilotIncoming staffId={props.staffId} publicKey={config.incomingPublicKey} busy={active||starting} onAccept={accept}/>}
   {error&&<p role="alert">{error}</p>}
  </div>;
  return props.portalTarget?createPortal(controls,props.portalTarget):controls;
