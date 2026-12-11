@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-function harness(rows=new Map(),hasTab=true){
+function harness(rows=new Map(),hasTab=true,contextOnly=false){
  const handlers={},shown=[],requests=[],focused=[],messages=[],opened=[];
  const db={createObjectStore(){},transaction(){const tx={objectStore(){return {get(id){const r={};queueMicrotask(()=>{r.result=rows.get(id);r.onsuccess?.();queueMicrotask(()=>tx.oncomplete?.());});return r;},put(value,id){rows.set(id,value);}};}};return tx;}};
  const indexedDB={open(){const r={};queueMicrotask(()=>{r.result=db;r.onupgradeneeded?.();r.onsuccess?.();});return r;}};
- const self={registration:{showNotification:async(title,options)=>shown.push({title,...options}),getNotifications:async()=>[]},addEventListener:(type,fn)=>handlers[type]=fn,skipWaiting(){},clients:{claim(){},matchAll:async()=>hasTab?[{url:'https://ops.neontrip.de/ops/voice-copilot',focus:async()=>focused.push(true),postMessage:m=>messages.push(m)}]:[],openWindow:async url=>opened.push(url)}};
+ const self={registration:{showNotification:async(title,options)=>shown.push({title,...options}),getNotifications:async()=>[]},addEventListener:(type,fn)=>handlers[type]=fn,skipWaiting(){},clients:{claim(){},matchAll:async()=>hasTab?[{url:'https://ops.neontrip.de/ops/voice-copilot'+(contextOnly?'?incomingContext=test':''),focus:async()=>focused.push(true),postMessage:m=>messages.push(m)}]:[],openWindow:async url=>opened.push(url)}};
  let incoming=[];
  vm.runInNewContext(readFileSync(new URL('../../public/ops-incoming-sw.js',import.meta.url),'utf8'),{indexedDB,self,URL,Date,fetch:async(url,options)=>{requests.push({url,options});return {ok:true,json:async()=>({incoming})};}});
  return {rows,shown,requests,focused,messages,opened,setIncoming:v=>incoming=v,async event(type,data){let promise;handlers[type]({...data,waitUntil:p=>promise=p});await promise;}};
@@ -48,4 +48,9 @@ test('ignore stays local and does not focus, answer, reject or suppress the next
 test('closed OPS opens safely without answering on page load',async()=>{
  const h=harness(new Map(),false);await h.event('notificationclick',{action:'accept',notification:{data:first,close(){}}});
  assert.deepEqual(h.opened,['/ops/voice-copilot']);assert.equal(h.messages.length,0);assert.equal(h.requests.length,0);
+});
+
+test('customer context tabs never receive telephone acceptance commands',async()=>{
+ const h=harness(new Map(),true,true);await h.event('notificationclick',{action:'accept',notification:{data:first,close(){}}});
+ assert.deepEqual(h.opened,['/ops/voice-copilot']);assert.equal(h.messages.length,0);assert.equal(h.focused.length,0);
 });

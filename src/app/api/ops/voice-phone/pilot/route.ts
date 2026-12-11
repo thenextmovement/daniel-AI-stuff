@@ -28,7 +28,13 @@ export async function GET(request:NextRequest){
   const current=await identity();
   if(process.env.OPS_PILOT_ENABLED!=="true")return reply({enabled:false});
   const id=request.nextUrl.searchParams.get("id");
-  if(id){const {call}=await pilotRequest<{call:PilotCall}>("/calls/"+requireVoiceUuid(id,"Anruf"));if(call.staffId!==current.staff.id||call.deviceId!==current.device.id)throw new QuoteValidationError("Falsche Telefonzuordnung.",[],403);return reply({call});}
+  if(id){const {call}=await pilotRequest<{call:PilotCall}>("/calls/"+requireVoiceUuid(id,"Anruf"));if(call.staffId!==current.staff.id||call.deviceId!==current.device.id)throw new QuoteValidationError("Falsche Telefonzuordnung.",[],403);if(request.nextUrl.searchParams.has("context")){
+    const directory=await listVoiceDirectory(call.customerId?"":call.phone,0,call.customerId||undefined);
+    const contact=call.customerId?directory.results.find(c=>c.customerId===call.customerId):exactIncomingCustomer(call.phone,directory.results,directory.nextOffset);
+    const requests=contact?(await voiceDirectoryAmounts([contact.customerId])).results:[];
+    return reply({phone:call.phone,contact:contact?{...contact,requestId:null}:null,requests});
+   }
+   return reply({call});}
   if(request.nextUrl.searchParams.has("incoming")){
    if(!INBOUND_TEAM.includes(current.staff.id))return reply({incoming:[],receiving:false});
    const preference=await pilotRequest<{receiving:boolean}>("/incoming/preference?staffId="+current.staff.id);
