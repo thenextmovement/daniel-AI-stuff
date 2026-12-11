@@ -7,17 +7,17 @@
 <section class="card"><div><h2>1 · Sanftes Telefonklingeln</h2><p>Zweimal „dring-dring“, dann eine kurze Pause.</p></div><button class="play" data-tone="double">▶ Anhören</button></section>
 <section class="card"><div><h2>2 · Warme Glockenfolge</h2><p>Drei weiche Glockentöne als wiederkehrende Melodie.</p></div><button class="play" data-tone="bell">▶ Anhören</button></section>
 <section class="card"><div><h2>3 · Modernes Klingeln</h2><p>Vier klare Töne mit einem sanften Auf und Ab.</p></div><button class="play" data-tone="pling">▶ Anhören</button></section>
-<section class="card"><div><span class="badge">Neu · tiefer &amp; weicher</span><h2>4 · Ruhiges, warmes Klingeln</h2><p>Zwei tiefe, weich anschwellende Töne. Viel Ruhe zwischen den Folgen.</p></div><button class="play" data-tone="warm">▶ Anhören</button></section>
+<section class="card"><div><span class="badge">Neu · warme Melodie</span><h2>4 · Warme Klingelmelodie</h2><p>Eine fließende Melodie aus acht warmen Tönen, mit kurzer Pause vor der Wiederholung.</p></div><button class="play" data-tone="warm">▶ Anhören</button></section>
 <div class="controls"><label for="volume">Lautstärke <output id="volume-value">25 %</output><br><input id="volume" type="range" min="0" max="100" value="25"></label><label><input id="repeat" type="checkbox" checked> Alle 2 Sekunden wiederholen</label><button id="stop">■ Stoppen</button></div><div class="status" id="status" role="status" aria-live="polite">Bereit zum Anhören.</div><p class="hint">Die Hörprobe spielt über dein aktuell gewähltes Audiogerät. Der ausgewählte Ton soll anschließend für alle OPS-Telefonkonten gelten.</p></main>
 <script>
 (()=>{
 let context,master,timer,active=[],selected=null,run=0;
 const volume=document.getElementById('volume'),repeat=document.getElementById('repeat'),status=document.getElementById('status');
-const names={double:'Sanftes Telefonklingeln',bell:'Warme Glockenfolge',pling:'Modernes Klingeln',warm:'Ruhiges, warmes Klingeln'};
+const names={double:'Sanftes Telefonklingeln',bell:'Warme Glockenfolge',pling:'Modernes Klingeln',warm:'Warme Klingelmelodie'};
 function stop(){run++;clearInterval(timer);timer=null;for(const oscillator of active){try{oscillator.stop()}catch{}}active=[];selected=null;status.textContent='Gestoppt.';}
 function note(frequency,offset,duration,gain,attack=.025){const oscillator=context.createOscillator(),envelope=context.createGain(),start=context.currentTime+offset;oscillator.type='sine';oscillator.frequency.value=frequency;envelope.gain.setValueAtTime(0,start);envelope.gain.linearRampToValueAtTime(gain,start+attack);envelope.gain.exponentialRampToValueAtTime(.0001,start+duration);oscillator.connect(envelope);envelope.connect(master);active.push(oscillator);oscillator.onended=()=>{oscillator.disconnect();envelope.disconnect();active=active.filter(o=>o!==oscillator)};oscillator.start(start);oscillator.stop(start+duration+.03);}
 function sound(tone){
- if(tone==='warm'){note(293.66,0,.68,.32,.09);note(349.23,.42,.72,.28,.09)}
+ if(tone==='warm'){for(const [offset,frequency,duration,gain] of [[0,196,.28,.34],[.16,246.94,.28,.29],[.32,293.66,.35,.3],[.56,246.94,.32,.27],[.8,220,.28,.3],[.96,261.63,.28,.28],[1.12,246.94,.35,.27],[1.36,196,.42,.32]])note(frequency,offset,duration,gain,.045)}
  else if(tone==='double'){for(const offset of [0,.16,.48,.64]){note(523.25,offset,.21,.29);note(659.25,offset,.21,.18)}}
  else if(tone==='bell'){for(const [offset,frequency] of [[0,659.25],[.28,783.99],[.56,659.25]]){note(frequency,offset,.65,.32);note(frequency*2,offset,.35,.055)}}
  else{for(const [offset,frequency] of [[0,587.33],[.2,739.99],[.4,880],[.6,739.99]])note(frequency,offset,.32,.36)}
