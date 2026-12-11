@@ -68,7 +68,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   updateButton();
  };
  const clearSelection=()=>{selected="";root.querySelectorAll<HTMLInputElement>('input[name="offer"]').forEach(r=>{r.checked=false;r.disabled=true;});updatePickup();};
- for(const field of [pickupDate,ready])field.addEventListener("change",()=>{ratesDirty=true;clearSelection();status.textContent="Termin geändert. Bitte Tarife für diesen Termin laden.";});
+ for(const field of [pickupDate,ready])field.addEventListener("change",()=>{ratesDirty=true;clearSelection();status.textContent="Termin geändert. Angebote werden automatisch aktualisiert …";queueMicrotask(()=>{if(!disposed&&ratesDirty)void refreshRates();});});
  deadline.addEventListener("change",()=>{if(preview)render(preview,true);ratesDirty=true;clearSelection();status.textContent="Zustelldatum geändert. Angebote werden aktualisiert …";void refreshRates();});
  for(const field of [close,pickupEnabled])field.addEventListener("change",updatePickup);
  async function refreshRates(){
@@ -169,6 +169,8 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
    card.append(el("div",a.postalCode+" "+a.city),el("div",a.countryCode),el("p",[a.phone,a.email].filter(Boolean).join(" · "),"contact"));grid.append(card);addEditor(card,label==="Lieferadresse"?"receiver":"shipper",p);
   }
   root.append(grid);
+  if(p.draft.relabel){const r=p.draft.relabel;const card=el("section",undefined,"card relabel-reference");card.append(el("h2","Umlabel-Zuordnung"),el("p",r.orderName?"Shopify: "+r.orderName:"Manuelle Sendung"),el("p","Alte DHL-Nummer: "+r.incomingTrackingNumber),el("strong","Aufdruck: ..."+r.incomingTrackingNumber.slice(-5)),el("p","Quelle: "+r.source+" · Bitte Zuordnung prüfen. Korrekturen im Chat nennen.","hint"));root.append(card);}
+
   const parcels=el("section",undefined,"card");parcels.append(el("h2","Paketdaten · "+p.draft.parcels.length+" Paket"+(p.draft.parcels.length>1?"e":"")));
   p.draft.parcels.forEach((parcel,i)=>parcels.append(el("div","Paket "+(i+1)+": "+parcel.lengthCm+" × "+parcel.widthCm+" × "+parcel.heightCm+" cm · "+parcel.weightKg+" kg","parcel")));
   parcels.append(el("p","Außenmaße und Bruttogewicht bitte prüfen. Änderungen einfach im Chat nennen.","hint"));

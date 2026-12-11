@@ -115,7 +115,9 @@ test("pickup defaults to today; changing date and start reprices before confirma
  const start=root.querySelector('[aria-label="Abholzeit von"]') as any;start.value="11:30";start.dispatchEvent(new w.Event("change"));
  const end=root.querySelector('[aria-label="Abholzeit bis"]') as any;end.value="17:30";end.dispatchEvent(new w.Event("change"));
  assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,true);
- root.querySelector<HTMLButtonElement>(".refresh-rates")!.click();await new Promise(r=>setImmediate(r));
+ await new Promise(r=>setImmediate(r));
+ assert.equal(calls.length,1);
+ assert.equal(root.querySelector<HTMLInputElement>('input[type="radio"]')!.disabled,false);
  assert.deepEqual(calls[0].draft.shippingDates,["2027-07-12T11:30:00+02:00"]);
  assert.deepEqual(calls[0].previous,{previewId:"schedule",version:1});
  assert.equal((root.querySelector('[aria-label="Abholdatum"]') as any).value,"2027-07-12");
@@ -236,4 +238,15 @@ test("sender editor updates only the sender and requires a fresh tariff selectio
  assert.deepEqual(calls[0].draft.receiver,draft.receiver);
  assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,true);
  assert.ok(root.textContent.includes("Andere Straße 12"));
+});
+
+test('incoming DHL suffix and Shopify association remain visible after automatic time repricing',async(t)=>{
+ const w=new Window();const root=w.document.createElement('main');let booked=0;
+ const p:Preview={id:'relabel',version:1,expiresAt:Date.now()+600000,mode:'preview',draft:{...draft,relabel:{shopifyOrderId:'gid://shopify/Order/1',orderName:'#NEONT1',incomingTrackingNumber:'1234500012',source:'photo'}},offers:[offer],warnings:[]};
+ const view=mountPreview(root as unknown as HTMLElement,async()=>{booked++;return {};},async args=>({...p,version:2,draft:args.draft,offers:[{...offer,shippingDate:args.draft.shippingDates[0]!}]}));
+ t.after(()=>{view.dispose();w.happyDOM.abort();});view.render(p);
+ assert.match(root.querySelector('.relabel-reference')!.textContent,/#NEONT1/);
+ const start=root.querySelector('[aria-label="Abholzeit von"]') as any;start.value='14:00';start.dispatchEvent(new w.Event('change'));await new Promise(r=>setImmediate(r));
+ assert.match(root.querySelector('.relabel-reference')!.textContent,/Aufdruck: \.\.\.00012/);
+ assert.equal(root.querySelector<HTMLInputElement>('input[type="radio"]')!.disabled,false);assert.equal(booked,0);
 });

@@ -7,14 +7,16 @@ import {createHash} from "node:crypto";
 import type {AddressInfo} from "node:net";
 import {createGatewayApp} from "../src/server.js";
 import type {GatewayConfig} from "../src/config.js";
+import {PDFDocument} from 'pdf-lib';
 import {draft} from "./fixtures/dhl-preview.js";
 test("live MCP catalog exposes booking only to app and preserves confirmation boundary",async(t)=>{
  const directory=mkdtempSync(join(tmpdir(),"dhl-http-"));t.after(()=>rmSync(directory,{recursive:true,force:true}));
  const token="pilot-test-only";const now=Date.now();
  const cfg:GatewayConfig={dhlBookingDirectory:directory,env:"test",host:"127.0.0.1",port:8787,publicUrl:new URL("http://127.0.0.1:8787/mcp"),allowedHosts:["127.0.0.1"],allowedOrigins:[],identities:[{clientId:"pilot",actor:"pilot",role:"operator",tokenSha256:createHash("sha256").update(token).digest("hex"),scopes:["system:read","shipping:preview"],expiresAt:Math.floor(now/1000)+3600}],requiredServices:[],requestTimeoutMs:1000,maxResponseBytes:1500000,requestsPerMinute:100,allowDecisionCustomerEmail:false,dhl:{environment:"test",username:"test",password:"test",accountNumber:"123456789"}};
+ const pdf=await PDFDocument.create();pdf.addPage([841.89,595.28]).drawText('Original label');const pdfContent=Buffer.from(await pdf.save()).toString('base64');
  const requests:string[]=[];
  const {app,close}=createGatewayApp({config:cfg,audit:()=>{},fetchImpl:async(url)=>{
-  requests.push(String(url));if(String(url).includes("/shipments?"))return Response.json({});if(String(url).endsWith("/shipments"))return Response.json({shipmentTrackingNumber:"1234567890",documents:[{typeCode:"label",imageFormat:"PDF",content:Buffer.from("%PDF-1.4 test").toString("base64")}]});return Response.json({products:[{productCode:"N",productName:"TEST",totalPrice:[{currencyType:"BILLC",priceCurrency:"EUR",price:42.5}]}]});
+  requests.push(String(url));if(String(url).includes("/shipments?"))return Response.json({});if(String(url).endsWith("/shipments"))return Response.json({shipmentTrackingNumber:"1234567890",documents:[{typeCode:"label",imageFormat:"PDF",content:pdfContent}]});return Response.json({products:[{productCode:"N",productName:"TEST",totalPrice:[{currencyType:"BILLC",priceCurrency:"EUR",price:42.5}]}]});
  }});
  const listener=app.listen(0,"127.0.0.1");await new Promise<void>(r=>listener.once("listening",r));
  t.after(async()=>{await close();await new Promise<void>(r=>listener.close(()=>r()));});
@@ -30,7 +32,7 @@ test("live MCP catalog exposes booking only to app and preserves confirmation bo
  assert.deepEqual(capabilities.result.structuredContent.data.capabilities.map((x:any)=>x.name).sort(),[...names].sort());
  const render=catalog.result.tools.find((x:any)=>x.name==="dhl_show_preview");
  assert.match(render._meta.ui.resourceUri,/^ui:\/\/neontrip\/dhl-preview-[a-f0-9]{16}\.html$/);
- const prepared=await rpc("tools/call",{name:"dhl_prepare_preview",arguments:{draft:{...draft,bookingDetails:{reference:"HTTP-TEST",description:"LED sign"},shippingDates:[new Date(now+86400000).toISOString().replace(/\.\d{3}Z$/,"Z")]}}});
+ const prepared=await rpc("tools/call",{name:"dhl_prepare_preview",arguments:{draft:{...draft,relabel:{shopifyOrderId:'gid://shopify/Order/123',orderName:'#NEONT123',incomingTrackingNumber:'1234500012',source:'user'},bookingDetails:{reference:"NEONT123",description:"LED sign"},shippingDates:[new Date(now+86400000).toISOString().replace(/\.\d{3}Z$/,"Z")]}}});
  const p=prepared.result.structuredContent;assert.equal(p.mode,"preview");assert.equal(p.offers.length,1);
  const shown=await rpc("tools/call",{name:"dhl_show_preview",arguments:{previewId:p.id,version:p.version}});
  assert.equal(shown.result.structuredContent.id,p.id);
@@ -47,12 +49,12 @@ test("live MCP catalog exposes booking only to app and preserves confirmation bo
  assert.ok(requests.every(u=>u==="https://express.api.dhl.com/mydhlapi/test/rates"));
  const premature=await rpc("tools/call",{name:"dhl_book_shipment",arguments:{confirmationToken:"a".repeat(64)}});assert.equal(premature.result.isError,true);
  assert.equal(requests.filter(u=>u.endsWith("/shipments")).length,0);
- const reviewResult=await rpc("tools/call",{name:"dhl_review_booking",arguments:{previewId:p.id,version:p.version,offerId:p.offers[0].id,details:{reference:"HTTP-TEST",description:"LED sign"}}});
+ const reviewResult=await rpc("tools/call",{name:"dhl_review_booking",arguments:{previewId:p.id,version:p.version,offerId:p.offers[0].id,details:{reference:"NEONT123",description:"LED sign"}}});
  const review=reviewResult.result._meta.dhlResult;assert.ok(review.confirmationToken);assert.equal(reviewResult.result.structuredContent,undefined);
  assert.equal(requests.filter(u=>u.endsWith("/shipments")).length,0);
  const booked=await rpc("tools/call",{name:"dhl_book_shipment",arguments:{confirmationToken:review.confirmationToken}});assert.equal(booked.result._meta.dhlResult.booked,true);
  assert.equal(requests.filter(u=>u.endsWith("/shipments")).length,1);
- const label=await rpc("tools/call",{name:"dhl_get_label",arguments:{reference:"HTTP-TEST",index:0}});assert.equal(label.result.content[0].resource.mimeType,"application/pdf");
+ const label=await rpc("tools/call",{name:"dhl_get_label",arguments:{reference:"NEONT123",index:0}});assert.equal(label.result.content[0].resource.mimeType,"application/pdf");
  const replay=await rpc("tools/call",{name:"dhl_book_shipment",arguments:{confirmationToken:review.confirmationToken}});assert.equal(replay.result.isError,true);assert.equal(requests.filter(u=>u.endsWith("/shipments")).length,1);
  cfg.identities[0]!.scopes=["system:read"];
  const denied=await rpc("tools/call",{name:"dhl_confirm_preview",arguments:{previewId:p.id,version:p.version,offerId:p.offers[0].id}});

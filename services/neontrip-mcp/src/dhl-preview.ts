@@ -8,6 +8,7 @@ const addressSchema=z.object({
  phone:text(40),email:z.email().max(254).optional(),
 }).strict();
 export const draftSchema=z.object({
+ relabel:z.object({shopifyOrderId:z.string().regex(/^gid:\/\/shopify\/Order\/\d+$/).optional(),orderName:z.string().regex(/^#NEONT\d+$/).optional(),incomingTrackingNumber:z.string().regex(/^\d{10}$/),source:z.enum(["trello","user","photo"]),trelloUrl:z.string().url().max(500).optional()}).strict().optional(),
  bookingDetails:bookingDetailsSchema.optional(),
  pickupPreferences:pickupPreferencesSchema.optional(),
  shipper:addressSchema.default({name:"NEONTRIP",addressLines:["Bilker Allee 29"],postalCode:"40219",city:"Düsseldorf",countryCode:"DE",phone:"+4921154257240"}).describe("Standardabsender NEONTRIP, Bilker Allee 29, 40219 Düsseldorf, DE, +4921154257240. Nur bei ausdrücklich gewünschtem anderem Absender überschreiben."),receiver:addressSchema,
