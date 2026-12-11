@@ -19,7 +19,8 @@ export const draftSchema=z.object({
  dutiesPayer:z.literal("receiver"),
 }).strict().refine(v=>!v.customsDeclarable||!!v.declaredValue,{message:"Warenwert und Währung für Zollsendungen erforderlich.",path:["declaredValue"]});
 export type Draft=z.infer<typeof draftSchema>;
-export type Offer={id:string;shippingDate:string;deliveryDate?:string;productCode:string;localProductCode?:string;productName:string;amount:number;currency:string;taxNote:string;source:"dhl-account-rate";environment:"test"|"production"};
+export type PickupWindow={earliest:string;latest:string;cutoff?:string;available:boolean};
+export type Offer={pickupWindow?:PickupWindow;id:string;shippingDate:string;deliveryDate?:string;productCode:string;localProductCode?:string;productName:string;amount:number;currency:string;taxNote:string;source:"dhl-account-rate";environment:"test"|"production"};
 export type Preview={id:string;version:number;expiresAt:number;mode:"preview";bookingEnabled?:boolean;draft:Draft;offers:Offer[];warnings:string[]};
 export interface PreviewStore {
  put(owner:string,draft:Draft,prior?:{id:string;version:number}):Preview;

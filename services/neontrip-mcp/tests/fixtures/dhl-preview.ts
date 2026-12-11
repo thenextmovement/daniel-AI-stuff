@@ -5,4 +5,4 @@ export const draft: Draft = {
   parcels:[{lengthCm:40,widthCm:30,heightCm:20,weightKg:2}],
   shippingDates:["2026-11-27T10:00:00+01:00"],customsDeclarable:false,dutiesPayer:"receiver",
 };
-export const offer: Offer = {id:"fixture-offer",shippingDate:draft.shippingDates[0]!,productCode:"N",productName:"TESTANGEBOT",amount:42.5,currency:"EUR",taxNote:"Steuerstatus nicht bestätigt",source:"dhl-account-rate",environment:"test"};
+export const offer: Offer = {pickupWindow:{earliest:"10:00",latest:"18:30",cutoff:"2026-11-27T16:00:00",available:true},id:"fixture-offer",shippingDate:draft.shippingDates[0]!,productCode:"N",productName:"TESTANGEBOT",amount:42.5,currency:"EUR",taxNote:"Steuerstatus nicht bestätigt",source:"dhl-account-rate",environment:"test"};

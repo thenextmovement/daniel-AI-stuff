@@ -26,7 +26,10 @@ export function createBookingService(d:Dependencies){
  const reviews=new Map<string,{owner:string;args:ReviewArgs;input:ShipmentInput;expiresAt:number}>();
  const same=(a:Offer,b:Offer)=>a.shippingDate===b.shippingDate&&a.productCode===b.productCode&&a.localProductCode===b.localProductCode&&a.amount===b.amount&&a.currency===b.currency&&a.environment===b.environment&&a.deliveryDate===b.deliveryDate;
  const current=(owner:string,args:ReviewArgs)=>{const p=d.previews.get(owner,args.previewId,args.version);const o=p.offers.find(x=>x.id===args.offerId);if(!o)throw Error('Tarif nicht mehr verfügbar.');return {p,o};};
- const fresh=async(input:ShipmentInput)=>{const r=await d.rates({...input.draft,shippingDates:[input.offer.shippingDate]});if(!r.offers.some(o=>same(o,input.offer)))throw Error('Tarif oder Liefertermin geändert. Bitte Preise neu abfragen und erneut bestätigen.');};
+ const fresh=async(input:ShipmentInput)=>{const r=await d.rates({...input.draft,shippingDates:[input.offer.shippingDate]});const offer=r.offers.find(o=>same(o,input.offer));if(!offer)throw Error('Tarif oder Liefertermin geändert. Bitte Preise neu abfragen und erneut bestätigen.');
+  if(input.pickup){const w=offer.pickupWindow;const localNow=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date()).replace(' ','T');
+   if(!w?.available||input.pickup.readyByTime<w.earliest||input.pickup.closeTime>w.latest||w.cutoff&&localNow>=w.cutoff)throw Error('Abholfenster von DHL nicht verfügbar oder Annahmeschluss erreicht. Bitte einen anderen Termin wählen.');
+  }};
  return {
   async review(owner:string,value:unknown){
    const args=bookingReviewSchema.parse(value);const {p,o}=current(owner,args);

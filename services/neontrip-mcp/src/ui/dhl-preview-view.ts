@@ -10,7 +10,6 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
  const button=el("button","Auswahl testweise bestätigen – keine Buchung","confirm-preview");button.type="button";button.disabled=true;
  const pickupEnabled=el("input");pickupEnabled.type="checkbox";pickupEnabled.checked=true;
  const ready=el("select"),close=el("select");ready.setAttribute("aria-label","Abholzeit von");close.setAttribute("aria-label","Abholzeit bis");
- for(let hour=0;hour<24;hour++)for(const minute of ["00","30"]){const time=String(hour).padStart(2,"0")+":"+minute;for(const select of [ready,close]){const option=el("option",time);option.value=time;select.append(option);}}
  const pickupLocation=el("select");pickupLocation.setAttribute("aria-label","Abholort");
  for(const value of ["Frontdoor","Backdoor","Reception"]){const option=el("option",value);option.value=value;pickupLocation.append(option);}
  const pickupInstructions=el("input");pickupInstructions.type="text";pickupInstructions.maxLength=75;pickupInstructions.setAttribute("aria-label","Abholhinweis");
@@ -54,31 +53,56 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   const offset=new Intl.DateTimeFormat("en",{timeZone:"Europe/Berlin",timeZoneName:"longOffset"}).formatToParts(new Date(date+"T12:00:00Z")).find(p=>p.type==="timeZoneName")!.value.replace("GMT","");
   return date+"T"+ready.value+":00"+offset;
  };
+ const cutoffPassed=(cutoff?:string)=>Boolean(cutoff&&berlin(new Date()).date+"T"+berlin(new Date()).time+":00">=cutoff);
+ const windows=()=>preview?.offers.filter(o=>berlin(new Date(o.shippingDate)).date===pickupDate.value).map(o=>o.pickupWindow).filter(w=>w?.available&&!cutoffPassed(w.cutoff))??[];
+ function syncTimes(){
+  const now=berlin(new Date());const bounds=windows();
+  const values=new Set<string>();for(let h=0;h<24;h++)for(const m of ["00","30"])values.add(String(h).padStart(2,"0")+":"+m);
+  for(const w of bounds){values.add(w!.earliest);values.add(w!.latest);}
+  for(const select of [ready,close]){
+   const previous=select.value;
+   const allowed=[...values].sort().filter(t=>(pickupDate.value>now.date||pickupDate.value===now.date&&t>now.time)&&(!pickupEnabled.checked||bounds.some(w=>t>=w!.earliest&&(select===ready?t<w!.latest:t<=w!.latest))));
+   select.replaceChildren();for(const t of allowed){const option=el("option",t);option.value=t;select.append(option);}
+   select.value=allowed.includes(previous)?previous:select===ready?(allowed[0]??""):(allowed.at(-1)??"");
+  }
+ }
+ const dayClosed=()=>Boolean(pickupEnabled.checked&&preview?.offers.some(o=>berlin(new Date(o.shippingDate)).date===pickupDate.value&&o.pickupWindow)&&!windows().length);
+ const pickupAllowed=()=>!pickupEnabled.checked||windows().some(w=>ready.value>=w!.earliest&&ready.value<close.value&&close.value<=w!.latest);
  const matches=(value:string)=>Date.parse(value)===Date.parse(shippingTime());
- const validSchedule=()=>Boolean(pickupDate.value&&pickupDate.value>=berlin(new Date()).date&&Date.parse(shippingTime())>Date.now()&&(!pickupEnabled.checked||ready.value<close.value));
- const scheduleError=()=>pickupEnabled.checked&&ready.value>=close.value?"Die Abholzeit bis muss nach der Abholzeit von liegen. Bitte die Endzeit später wählen oder die Startzeit vorziehen.":"Die Abholzeit liegt in der Vergangenheit oder ist unvollständig. Bitte einen zukünftigen Termin wählen.";
+ const validSchedule=()=>Boolean(pickupDate.value&&pickupDate.value>=berlin(new Date()).date&&Date.parse(shippingTime())>Date.now()&&pickupAllowed());
+ const scheduleError=()=>pickupEnabled.checked&&!windows().length?"DHL meldet für diesen Tag kein verfügbares Abholfenster mehr. Bitte einen anderen Abholtag wählen.":pickupEnabled.checked&&ready.value>=close.value?"Die Abholzeit bis muss nach der Abholzeit von liegen. Bitte die Endzeit später wählen oder die Startzeit vorziehen.":"Die Abholzeit liegt in der Vergangenheit oder ist unvollständig. Bitte einen zukünftigen Termin wählen.";
+ const offerPickupAllowed=(o:Offer)=>!pickupEnabled.checked||Boolean(o.pickupWindow?.available&&!cutoffPassed(o.pickupWindow.cutoff)&&ready.value>=o.pickupWindow.earliest&&close.value<=o.pickupWindow.latest);
  const eligible=(o:Offer)=>!ratesDirty&&(deadline.value?Boolean(o.deliveryDate&&o.deliveryDate.slice(0,10)===deadline.value&&berlin(new Date(o.shippingDate)).time===ready.value&&Date.parse(o.shippingDate)>Date.now()):matches(o.shippingDate));
  const pickupHint=el("p","Wunschfenster am Absenderort · noch nicht von DHL geprüft.","hint");
- const updateButton=()=>{button.disabled=busy||editing||!selected||!preview||Date.now()>=preview.expiresAt||!validSchedule()||!preview.offers.some(o=>o.id===selected&&matches(o.shippingDate)&&eligible(o));};
+ const updateButton=()=>{button.disabled=busy||editing||!selected||!preview||Date.now()>=preview.expiresAt||!validSchedule()||!preview.offers.some(o=>o.id===selected&&matches(o.shippingDate)&&eligible(o)&&offerPickupAllowed(o));};
  const updatePickup=()=>{
   dateButton.disabled=deadline.disabled=ready.disabled=pickupDate.disabled=pickupEnabled.disabled=busy||editing;
   pickupLocation.disabled=pickupInstructions.disabled=close.disabled=busy||editing||!pickupEnabled.checked;
-  refresh.disabled=busy||editing||!update||!validSchedule();
+  refresh.disabled=busy||editing||!update||pickupDate.value<berlin(new Date()).date||dayClosed();
   refresh.textContent=busy?"Tarife werden geladen …":"Tarife für diesen Termin laden";
   const numberField=root.querySelector<HTMLInputElement>('[aria-label="Trello-DHL-Nummer"]');if(numberField)numberField.disabled=busy||!update||(editing&&root.querySelector<HTMLButtonElement>(".relabel-reference button[type=button]")?.hidden===true);
-  root.querySelectorAll<HTMLInputElement>('input[name="offer"]').forEach(r=>{r.disabled=busy||editing||!validSchedule()||!preview?.offers.some(o=>o.id===r.value&&eligible(o));});
-  pickupHint.textContent=!validSchedule()?"Bitte einen zukünftigen Start und eine spätere Endzeit wählen. Für heute ggf. einen anderen Termin wählen.":pickupEnabled.checked?"Wunschfenster am Absenderort. Verfügbarkeit der Abholung wird vor der Buchung von DHL geprüft.":"Keine zusätzliche Abholung vorgesehen – etwa wenn der Fahrer ohnehin kommt.";
+  root.querySelectorAll<HTMLInputElement>('input[name="offer"]').forEach(r=>{r.disabled=busy||editing||!validSchedule()||!preview?.offers.some(o=>o.id===r.value&&eligible(o)&&offerPickupAllowed(o));});
+  pickupHint.textContent=!validSchedule()?scheduleError():pickupEnabled.checked?"Wunschfenster am Absenderort. Verfügbarkeit der Abholung wird vor der Buchung von DHL geprüft.":"Keine zusätzliche Abholung vorgesehen – etwa wenn der Fahrer ohnehin kommt.";
   updateButton();
  };
+ for(const field of [ready,close])field.addEventListener("focus",()=>{const before=ready.value;syncTimes();if(before!==ready.value){ratesDirty=true;selected="";}updatePickup();});
  const clearSelection=()=>{selected="";root.querySelectorAll<HTMLInputElement>('input[name="offer"]').forEach(r=>{r.checked=false;r.disabled=true;});updatePickup();};
- for(const field of [pickupDate,ready])field.addEventListener("change",()=>{ratesDirty=true;clearSelection();queueMicrotask(()=>{if(!disposed&&ratesDirty)void refreshRates();});});
+ for(const field of [pickupDate,ready])field.addEventListener("change",()=>{if(field===pickupDate)syncTimes();if(field===ready&&preview?.offers.some(o=>matches(o.shippingDate))&&!ratesDirty){updatePickup();return;}ratesDirty=true;clearSelection();queueMicrotask(()=>{if(!disposed&&ratesDirty)void refreshRates();});});
  deadline.addEventListener("change",()=>{if(preview)render(preview,true);ratesDirty=true;clearSelection();status.textContent="Zustelldatum geändert. Angebote werden aktualisiert …";void refreshRates();});
- for(const field of [close,pickupEnabled])field.addEventListener("change",()=>{updatePickup();status.textContent=validSchedule()?"":scheduleError();if(ratesDirty)queueMicrotask(()=>{if(!disposed&&ratesDirty)void refreshRates();});});
+ for(const field of [close,pickupEnabled])field.addEventListener("change",()=>{if(field===pickupEnabled)syncTimes();updatePickup();status.textContent=validSchedule()?"":scheduleError();if(ratesDirty)queueMicrotask(()=>{if(!disposed&&ratesDirty)void refreshRates();});});
  async function refreshRates(){
   if(busy||editing||!preview||!update)return;
-  if(!validSchedule()){status.textContent=scheduleError();return;}
+  if(pickupDate.value<berlin(new Date()).date){status.textContent=scheduleError();return;}
+  // When a day has no capabilities yet, probe rates once; never present this probe as a selectable pickup time.
+  const probe=pickupEnabled.checked&&!windows().length;
+  if(!probe&&!validSchedule()){status.textContent=scheduleError();return;}
   const current=preview;const draft=structuredClone(current.draft);draft.pickupPreferences=pickupPreferences();draft.shippingDates=[shippingTime()];
-  if(deadline.value){
+  if(probe&&!ready.value){
+   const now=berlin(new Date(Date.now()+30*60000));const t=pickupDate.value===now.date?now.time:"10:00";
+   const offset=new Intl.DateTimeFormat("en",{timeZone:"Europe/Berlin",timeZoneName:"longOffset"}).formatToParts(new Date(pickupDate.value+"T12:00:00Z")).find(p=>p.type==="timeZoneName")!.value.replace("GMT","");
+   draft.shippingDates=[pickupDate.value+"T"+t+":00"+offset];
+  }
+  if(deadline.value&&!probe){
    if(deadline.value<pickupDate.value){status.textContent="Das Zustelldatum liegt vor der Abholung. Bitte Datum ändern.";return;}
    const date=new Date(deadline.value+"T12:00:00Z");
    for(let checked=0;checked<2;){
@@ -96,6 +120,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
    if(disposed||preview!==current)return;
    if(next?.mode!=="preview"||!next.draft||!Array.isArray(next.offers))throw Error("Keine aktualisierte Vorschau erhalten.");
    render(next,true);
+   if(validSchedule()&&!next.offers.some(o=>matches(o.shippingDate))&&next.offers.length){ratesDirty=true;void refreshRates();return;}
    status.textContent=next.offers.some(eligible)?"Tarife aktualisiert. Bitte ein Versandangebot auswählen.":"Abfrage abgeschlossen. "+(next.warnings.join(" ")||"Für diesen Termin kein passendes DHL-Angebot. Bitte eine andere Abholzeit oder einen anderen Tag wählen.");
   }catch(e){if(!disposed&&preview===current){busy=false;updatePickup();status.textContent=e instanceof Error?e.message:"Tarife konnten nicht geladen werden. Bitte erneut versuchen.";}}
  }
@@ -156,13 +181,12 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   if(initial){
    const now=berlin(new Date());pickupEnabled.checked=true;pickupDate.value=now.date;
    const today=p.draft.shippingDates.find(d=>berlin(new Date(d)).date===now.date&&Date.parse(d)>Date.now());
-   const proposed=berlin(new Date(Math.ceil((Date.now()+30*60000)/1800000)*1800000));
-   ready.value=today?berlin(new Date(today)).time:proposed.date===now.date?(proposed.time>"16:00"?proposed.time:"16:00"):"23:30";
-   if(!Array.from(ready.options).some(o=>o.value===ready.value)&&today){const time=berlin(new Date(today)).time;const option=el("option",time);option.value=time;ready.append(option);ready.value=time;}
-   close.value=ready.value<"18:00"?"18:00":"23:30";
+   preview=p;syncTimes();
+   if(today&&Array.from(ready.options).some(o=>o.value===berlin(new Date(today)).time))ready.value=berlin(new Date(today)).time;
+
   }
   pickupDate.min=deadline.min=berlin(new Date()).date;ratesDirty=false;
-  preview=p;selected="";busy=false;editing=false;updatePickup();status.textContent="";root.replaceChildren();
+  preview=p;syncTimes();selected="";busy=false;editing=false;updatePickup();status.textContent="";root.replaceChildren();
   const header=el("header");header.append(el("span","NEONTRIP / VERSAND","eyebrow"),el("h1","DHL Express"),el("p","Liefertermin und Preis auswählen","subtitle"));root.append(header);
   root.append(el("p",p.bookingEnabled?"Buchung erst nach Prüfung und ausdrücklicher Bestätigung.":"TESTMODUS · Es wird nichts gebucht.","banner"));
   button.textContent=p.bookingEnabled?"Versanddaten & Preis prüfen":"Auswahl testweise bestätigen – keine Buchung";
@@ -234,8 +258,8 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   if(p.draft.bookingDetails){const details=el("section",undefined,"card");details.append(el("h2","Sendungsinhalt"),el("p",p.draft.bookingDetails.reference+" · "+p.draft.bookingDetails.description));
    const customs=p.draft.bookingDetails.customs;if(customs){details.append(el("p","Rechnung "+customs.invoiceNumber+" · "+customs.invoiceDate+" · "+customs.exportReason));for(const item of customs.items)details.append(el("p",item.quantity+" × "+item.description+" · je "+item.unitPrice+" "+p.draft.declaredValue?.currency+" · HS "+item.hsCode+" · Ursprung "+item.originCountry+" · Netto "+item.netWeightKg+" kg"));}root.append(details);}
   root.append(button,status,el("p",p.bookingEnabled?"Keine automatische Kundenmail. Angaben vor der Buchung prüfen.":"Vorschau "+p.version+" · Keine Abholung, keine Kundenmail, kein Versandlabel.","footer"));
-  if(initial&&update&&!p.draft.shippingDates.some(matches)&&validSchedule())queueMicrotask(()=>{if(!disposed&&preview===p)void refreshRates();});
-  updateButton();expiredTimer=setTimeout(()=>{selected="";updateButton();status.textContent="Angebote abgelaufen. Bitte im Chat neu abfragen.";},Math.max(0,p.expiresAt-Date.now()));
+  if(initial&&update&&!dayClosed()&&!p.draft.shippingDates.some(matches))queueMicrotask(()=>{if(!disposed&&preview===p)void refreshRates();});
+  updatePickup();expiredTimer=setTimeout(()=>{selected="";updateButton();status.textContent="Angebote abgelaufen. Bitte im Chat neu abfragen.";},Math.max(0,p.expiresAt-Date.now()));
  }
  button.addEventListener("click",async()=>{
   if(button.disabled||!preview)return;

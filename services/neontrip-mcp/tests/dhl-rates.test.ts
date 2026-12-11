@@ -52,3 +52,13 @@ test('DHL 404/996 explains unavailable pickup products without exposing upstream
   if(unavailable){assert.match(r.warnings[0]!,/27\.11\.26.*10:00/);assert.match(r.warnings[0]!,/andere Abholzeit/);}
  }
 });
+
+test('pickup capabilities retain DHL bounds and cutoff; missing or invalid windows are not invented',async()=>{
+ for(const cap of [undefined,{pickupEarliest:'bad',pickupLatest:'23:30'}, {pickupEarliest:'10:00:00',pickupLatest:'18:30:00',localCutoffDateAndTime:'2026-11-27T16:00:00',nextBusinessDay:false,pickupAdditionalDays:0}]){
+  const r=await fetchDhlRates(draft,config,async()=>Response.json({products:[{...data.products[0],pickupCapabilities:cap}]}),()=>Date.parse('2026-11-26'));
+  if(cap?.pickupEarliest==='10:00:00')assert.deepEqual(r.offers[0]!.pickupWindow,{earliest:'10:00',latest:'18:30',cutoff:'2026-11-27T16:00:00',available:true});
+  else assert.equal(r.offers[0]!.pickupWindow,undefined);
+ }
+ const r=await fetchDhlRates(draft,config,async()=>Response.json({products:[{...data.products[0],pickupCapabilities:{pickupEarliest:'10:00',pickupLatest:'18:30',nextBusinessDay:true}}]}),()=>Date.parse('2026-11-26'));
+ assert.equal(r.offers[0]!.pickupWindow?.available,false);
+});

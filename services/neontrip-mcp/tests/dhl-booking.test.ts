@@ -12,7 +12,7 @@ const details={reference:'NEONT123',description:'LED sign'};
 function setup(){
  const directory=mkdtempSync(join(tmpdir(),'dhl-test-')); const previews=createPreviewStore();
  const p=previews.put('fabienne',{...draft,relabel:{shopifyOrderId:'gid://shopify/Order/123',orderName:'#NEONT123',incomingTrackingNumber:'1234500012',source:'user'},bookingDetails:details,shippingDates:[new Date(Date.now()+86400000).toISOString()]});
- const o={...offer,shippingDate:p.draft.shippingDates[0]!};previews.setOffers('fabienne',p.id,1,[o],[]);
+ const o={...offer,pickupWindow:{earliest:"00:00",latest:"23:59",available:true},shippingDate:p.draft.shippingDates[0]!};previews.setOffers('fabienne',p.id,1,[o],[]);
  let calls=0,fail=false,price=42.5;
  const deps={directory,previews,rates:async()=>({offers:[{...o,amount:price}],warnings:[]}),validate:async()=>{},create:async()=>{calls++;if(fail)throw Error('timeout');return {shipmentTrackingNumber:'1234567890',documents:[{typeCode:'label',imageFormat:'PDF',content:Buffer.from(await testPdf()).toString('base64')}]};},tracking:async()=>({shipments:[]}),alert:async()=>({status:'provider_accepted'})};
  return {directory,previews,p,deps,service:createBookingService(deps),args:{previewId:p.id,version:1,offerId:o.id,details},calls:()=>calls,fail:()=>{fail=true;},changePrice:()=>{price=99;}};
@@ -99,4 +99,13 @@ test('annotation failure alerts once, leaves booking confirmed and never rebooks
   const file=join(s.directory,readdirSync(s.directory).find(f=>f.endsWith('.json'))!);const entry=JSON.parse(readFileSync(file,'utf8'));delete entry.relabel;writeFileSync(file,JSON.stringify(entry));
   assert.equal((await service.label('fabienne',details.reference,0)).content,content);
  }finally{rmSync(s.directory,{recursive:true,force:true});}
+});
+
+test('booking review rejects pickup outside refreshed DHL bounds and after cutoff without creating a shipment',async()=>{
+ for(const pickupWindow of [{earliest:'10:00',latest:'18:30',available:true},{earliest:'10:00',latest:'23:59',available:true,cutoff:'2020-01-01T16:00:00'},{earliest:'10:00',latest:'23:59',available:false}]){
+  const s=setup();try{
+   const rates=s.deps.rates;s.deps.rates=async()=>{const r=await rates();return {...r,offers:r.offers.map(o=>({...o,pickupWindow}))};};
+   await assert.rejects(()=>s.service.review('fabienne',{...s.args,pickup:{readyByTime:'10:00',closeTime:'23:30'}}),/Abholfenster/);assert.equal(s.calls(),0);
+  }finally{rmSync(s.directory,{recursive:true,force:true});}
+ }
 });

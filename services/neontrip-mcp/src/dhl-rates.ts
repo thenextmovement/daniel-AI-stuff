@@ -39,8 +39,13 @@ export async function fetchDhlRates(input:Draft,config:DhlRateConfig,fetchImpl:t
   for(const p of result.products.slice(0,100)){
    const price=Array.isArray(p.totalPrice)?p.totalPrice.find((v:any)=>v.currencyType==="BILLC"&&typeof v.price==="number"&&Number.isFinite(v.price)&&v.price>=0&&/^[A-Z]{3}$/.test(v.priceCurrency)):undefined;
    if(!price||typeof p.productCode!=="string")continue;
+   const cap=p.pickupCapabilities;
+   const time=(v:unknown)=>typeof v==="string"&&/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(v)?v.slice(0,5):undefined;
+   const earliest=time(cap?.pickupEarliest),latest=time(cap?.pickupLatest);
+   const cutoff=typeof cap?.localCutoffDateAndTime==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(cap.localCutoffDateAndTime)?cap.localCutoffDateAndTime:undefined;
+   const pickupWindow=earliest&&latest&&earliest<latest?{earliest,latest,...(cutoff?{cutoff}:{}),available:cap.nextBusinessDay!==true&&!(cap.pickupAdditionalDays>0)}:undefined;
    const delivery=p.deliveryCapabilities?.estimatedDeliveryDateAndTime;
-   offers.push({id:randomUUID(),shippingDate:date,...(typeof delivery==="string"&&Number.isFinite(Date.parse(delivery))?{deliveryDate:delivery}:{}),productCode:p.productCode,...(typeof p.localProductCode==="string"?{localProductCode:p.localProductCode}:{}),productName:typeof p.productName==="string"?p.productName:p.productCode,amount:price.price,currency:price.priceCurrency,taxNote:"DHL-Kostenschätzung. Steuerstatus und nachträgliche Zuschläge nicht abschließend bestätigt; Einfuhrabgaben nicht enthalten.",source:"dhl-account-rate",environment:config.environment});
+   offers.push({...(pickupWindow?{pickupWindow}:{}),id:randomUUID(),shippingDate:date,...(typeof delivery==="string"&&Number.isFinite(Date.parse(delivery))?{deliveryDate:delivery}:{}),productCode:p.productCode,...(typeof p.localProductCode==="string"?{localProductCode:p.localProductCode}:{}),productName:typeof p.productName==="string"?p.productName:p.productCode,amount:price.price,currency:price.priceCurrency,taxNote:"DHL-Kostenschätzung. Steuerstatus und nachträgliche Zuschläge nicht abschließend bestätigt; Einfuhrabgaben nicht enthalten.",source:"dhl-account-rate",environment:config.environment});
   }
   return {date,offers};
  }));

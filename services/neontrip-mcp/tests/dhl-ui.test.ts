@@ -18,7 +18,7 @@ test("form renders address as text, requires selection, confirms only versioned 
  const radio=root.querySelector('input[type="radio"]')! as any;
  radio.click(); assert.equal(button.disabled,false);button.click();
  await new Promise(r=>setImmediate(r));
- assert.deepEqual(calls,[{previewId:"p1",version:1,offerId:"fixture-offer",pickup:{readyByTime:"10:00",closeTime:"18:00",location:"Frontdoor",instructions:"Bitte mit LKW"}}]);
+ assert.deepEqual(calls,[{previewId:"p1",version:1,offerId:"fixture-offer",pickup:{readyByTime:"10:00",closeTime:"18:30",location:"Frontdoor",instructions:"Bitte mit LKW"}}]);
  assert.ok(root.textContent.includes("Test bestätigt, nichts gebucht"));
  view.render({...p,version:2,offers:[]});assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,true);
  assert.equal(root.querySelectorAll('input[type="radio"]:checked').length,0);
@@ -111,14 +111,14 @@ test("pickup defaults to today; changing date and start reprices before confirma
  assert.equal(root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked,true);
  const date=root.querySelector<HTMLInputElement>('[aria-label="Abholdatum"]');assert.ok(date);assert.equal(date.value,"2026-11-27");
  (root.querySelector('input[type="radio"]') as any).click();
- date.value="2027-07-12";date.dispatchEvent(new w.Event("change"));
+ date.value="2027-07-12";date.dispatchEvent(new w.Event("change"));await new Promise(r=>setImmediate(r));
  const start=root.querySelector('[aria-label="Abholzeit von"]') as any;start.value="11:30";start.dispatchEvent(new w.Event("change"));
  const end=root.querySelector('[aria-label="Abholzeit bis"]') as any;end.value="17:30";end.dispatchEvent(new w.Event("change"));
  assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,true);
  await new Promise(r=>setImmediate(r));
- assert.equal(calls.length,1);
+ assert.equal(calls.length,2);
  assert.equal(root.querySelector<HTMLInputElement>('input[type="radio"]')!.disabled,false);
- assert.deepEqual(calls[0].draft.shippingDates,["2027-07-12T11:30:00+02:00"]);
+ assert.deepEqual(calls[1].draft.shippingDates,["2027-07-12T11:30:00+02:00"]);
  assert.deepEqual(calls[0].previous,{previewId:"schedule",version:1});
  assert.equal((root.querySelector('[aria-label="Abholdatum"]') as any).value,"2027-07-12");
  assert.equal(root.querySelector<HTMLButtonElement>(".confirm-preview")!.disabled,true);
@@ -129,7 +129,7 @@ test("pickup defaults to today; changing date and start reprices before confirma
 test("today is repriced on opening a future-dated preview; no offers never silently changes date",async(t)=>{
  const w=new Window();const root=w.document.createElement("main");w.document.body.append(root);let calls=0;
  const p:Preview={id:"future",version:1,expiresAt:Date.now()+600000,mode:"preview",draft:{...draft,shippingDates:["2026-11-30T10:00:00+01:00"]},offers:[{...offer,shippingDate:"2026-11-30T10:00:00+01:00"}],warnings:[]};
- const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error("no confirmation");},async args=>{calls++;assert.deepEqual(args.draft.shippingDates,["2026-11-27T16:00:00+01:00"]);return {...p,version:2,draft:args.draft,offers:[]};});
+ const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error("no confirmation");},async args=>{calls++;assert.deepEqual(args.draft.shippingDates,["2026-11-27T09:30:00+01:00"]);return {...p,version:2,draft:args.draft,offers:[]};});
  t.after(()=>{view.dispose();w.happyDOM.abort();});view.render(p);await new Promise(r=>setImmediate(r));
  assert.equal(calls,1);assert.equal((root.querySelector('[aria-label="Abholdatum"]') as any).value,"2026-11-27");
  assert.equal(root.querySelectorAll('input[type="radio"]').length,0);
@@ -277,9 +277,9 @@ test('correcting the pickup end time resumes repricing and makes cards selectabl
  const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error('No booking expected');},async args=>{calls++;return {...p,version:2,draft:args.draft,offers:[{...offer,id:'updated-window',shippingDate:args.draft.shippingDates[0]!}]};});
  t.after(()=>{view.dispose();w.happyDOM.abort();});view.render(p);
  const start=root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit von"]')!,end=root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit bis"]')!;
- start.value='18:00';start.dispatchEvent(new w.Event('change'));await new Promise(r=>setImmediate(r));
+ end.value='18:00';start.value='18:00';start.dispatchEvent(new w.Event('change'));await new Promise(r=>setImmediate(r));
  assert.equal(calls,0);assert.match(root.querySelector('.status')!.textContent,/Abholzeit bis muss nach/);
- end.value='19:00';end.dispatchEvent(new w.Event('change'));await new Promise(r=>setImmediate(r));
+ end.value='18:30';end.dispatchEvent(new w.Event('change'));await new Promise(r=>setImmediate(r));
  assert.equal(calls,1);const radio=root.querySelector<HTMLInputElement>('input[type=radio]')!;assert.equal(radio.disabled,false);radio.click();assert.equal(radio.checked,true);assert.equal(root.querySelector<HTMLButtonElement>('.confirm-preview')!.disabled,false);
 });
 
@@ -309,4 +309,26 @@ test('empty tariff retries show loading and completion, then recover with select
   assert.match(root.querySelector('.status')!.textContent,i===2?/Tarife aktualisiert/:/Abfrage abgeschlossen.*keine Versandprodukte/);
  }
  assert.equal(calls,3);const radio=root.querySelector<HTMLInputElement>('input[type=radio]')!;radio.click();assert.equal(radio.checked,true);
+});
+
+test('pickup choices exclude elapsed times and respect actual DHL bounds, cutoff and missing capabilities',async(t)=>{
+ t.mock.timers.setTime(new Date('2026-11-27T12:15:00Z').getTime());
+ const w=new Window(),root=w.document.createElement('main');w.document.body.append(root);
+ const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error('No booking');});t.after(()=>{view.dispose();w.happyDOM.abort();});
+ const p:Preview={id:'bounds',version:1,expiresAt:Date.now()+600000,mode:'preview',draft,offers:[{...offer,shippingDate:'2026-11-27T13:30:00+01:00'}],warnings:[]};view.render(p);
+ const values=(label:string)=>Array.from(root.querySelector<HTMLSelectElement>('[aria-label="'+label+'"]')!.options).map(o=>o.value);
+ assert.equal(values('Abholzeit von')[0],'13:30');assert.equal(values('Abholzeit von').at(-1),'18:00');assert.equal(values('Abholzeit bis').at(-1),'18:30');assert.ok(!values('Abholzeit bis').includes('23:30'));
+ const start=root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit von"]')!;start.focus();start.blur();root.querySelector<HTMLInputElement>('input[type=radio]')!.click();assert.equal(root.querySelector<HTMLInputElement>('input[type=radio]')!.checked,true);
+ t.mock.timers.setTime(new Date('2026-11-27T15:00:00Z').getTime());view.render({...p,version:2});assert.deepEqual(values('Abholzeit von'),[]);assert.match(root.textContent,/kein verfügbares Abholfenster/);
+ view.render({...p,version:3,offers:[{...offer,pickupWindow:undefined}]});assert.deepEqual(values('Abholzeit von'),[]);
+});
+
+test('after today cutoff a new pickup day loads actual windows and cards recover',async(t)=>{
+ t.mock.timers.setTime(new Date('2026-11-27T16:00:00Z').getTime());
+ const w=new Window(),root=w.document.createElement('main');w.document.body.append(root);let calls=0;
+ const p:Preview={id:'next-day',version:1,expiresAt:Date.now()+600000,mode:'preview',draft,offers:[offer],warnings:[]};
+ const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error('No booking');},async args=>{calls++;return {...p,version:2,draft:args.draft,offers:[{...offer,shippingDate:args.draft.shippingDates[0]!,pickupWindow:{earliest:'10:00',latest:'18:30',cutoff:'2026-11-30T16:00:00',available:true}}]};});t.after(()=>{view.dispose();w.happyDOM.abort();});view.render(p);
+ const date=root.querySelector<HTMLInputElement>('[aria-label="Abholdatum"]')!;date.value='2026-11-30';date.dispatchEvent(new w.Event('change'));await new Promise(r=>setImmediate(r));
+ assert.equal(calls,1);assert.equal(root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit von"]')!.value,'10:00');
+ const radio=root.querySelector<HTMLInputElement>('input[type=radio]')!;assert.equal(radio.disabled,false);radio.click();assert.equal(radio.checked,true);
 });
