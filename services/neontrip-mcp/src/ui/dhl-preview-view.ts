@@ -56,6 +56,7 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
  };
  const matches=(value:string)=>Date.parse(value)===Date.parse(shippingTime());
  const validSchedule=()=>Boolean(pickupDate.value&&pickupDate.value>=berlin(new Date()).date&&Date.parse(shippingTime())>Date.now()&&(!pickupEnabled.checked||ready.value<close.value));
+ const scheduleError=()=>pickupEnabled.checked&&ready.value>=close.value?"Die Abholzeit bis muss nach der Abholzeit von liegen. Bitte die Endzeit später wählen oder die Startzeit vorziehen.":"Die Abholzeit liegt in der Vergangenheit oder ist unvollständig. Bitte einen zukünftigen Termin wählen.";
  const eligible=(o:Offer)=>!ratesDirty&&(deadline.value?Boolean(o.deliveryDate&&o.deliveryDate.slice(0,10)===deadline.value&&berlin(new Date(o.shippingDate)).time===ready.value&&Date.parse(o.shippingDate)>Date.now()):matches(o.shippingDate));
  const pickupHint=el("p","Wunschfenster am Absenderort · noch nicht von DHL geprüft.","hint");
  const updateButton=()=>{button.disabled=busy||editing||!selected||!preview||Date.now()>=preview.expiresAt||!validSchedule()||!preview.offers.some(o=>o.id===selected&&matches(o.shippingDate)&&eligible(o));};
@@ -64,16 +65,17 @@ export function mountPreview(root:HTMLElement,confirm:(args:Confirmation)=>Promi
   pickupLocation.disabled=pickupInstructions.disabled=close.disabled=busy||editing||!pickupEnabled.checked;
   refresh.disabled=busy||editing||!update||!validSchedule();
   const numberField=root.querySelector<HTMLInputElement>('[aria-label="Trello-DHL-Nummer"]');if(numberField)numberField.disabled=busy||!update||(editing&&root.querySelector<HTMLButtonElement>(".relabel-reference button[type=button]")?.hidden===true);
-  root.querySelectorAll<HTMLInputElement>('input[name="offer"]').forEach(r=>{r.disabled=busy||editing||!preview?.offers.some(o=>o.id===r.value&&eligible(o));});
+  root.querySelectorAll<HTMLInputElement>('input[name="offer"]').forEach(r=>{r.disabled=busy||editing||!validSchedule()||!preview?.offers.some(o=>o.id===r.value&&eligible(o));});
   pickupHint.textContent=!validSchedule()?"Bitte einen zukünftigen Start und eine spätere Endzeit wählen. Für heute ggf. einen anderen Termin wählen.":pickupEnabled.checked?"Wunschfenster am Absenderort. Verfügbarkeit der Abholung wird vor der Buchung von DHL geprüft.":"Keine zusätzliche Abholung vorgesehen – etwa wenn der Fahrer ohnehin kommt.";
   updateButton();
  };
  const clearSelection=()=>{selected="";root.querySelectorAll<HTMLInputElement>('input[name="offer"]').forEach(r=>{r.checked=false;r.disabled=true;});updatePickup();};
- for(const field of [pickupDate,ready])field.addEventListener("change",()=>{ratesDirty=true;clearSelection();status.textContent="Termin geändert. Angebote werden automatisch aktualisiert …";queueMicrotask(()=>{if(!disposed&&ratesDirty)void refreshRates();});});
+ for(const field of [pickupDate,ready])field.addEventListener("change",()=>{ratesDirty=true;clearSelection();queueMicrotask(()=>{if(!disposed&&ratesDirty)void refreshRates();});});
  deadline.addEventListener("change",()=>{if(preview)render(preview,true);ratesDirty=true;clearSelection();status.textContent="Zustelldatum geändert. Angebote werden aktualisiert …";void refreshRates();});
- for(const field of [close,pickupEnabled])field.addEventListener("change",updatePickup);
+ for(const field of [close,pickupEnabled])field.addEventListener("change",()=>{updatePickup();status.textContent=validSchedule()?"":scheduleError();if(ratesDirty)queueMicrotask(()=>{if(!disposed&&ratesDirty)void refreshRates();});});
  async function refreshRates(){
-  if(busy||editing||!preview||!update||!validSchedule())return;
+  if(busy||editing||!preview||!update)return;
+  if(!validSchedule()){status.textContent=scheduleError();return;}
   const current=preview;const draft=structuredClone(current.draft);draft.pickupPreferences=pickupPreferences();draft.shippingDates=[shippingTime()];
   if(deadline.value){
    if(deadline.value<pickupDate.value){status.textContent="Das Zustelldatum liegt vor der Abholung. Bitte Datum ändern.";return;}

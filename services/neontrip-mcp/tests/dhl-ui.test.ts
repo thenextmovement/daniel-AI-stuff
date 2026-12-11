@@ -270,3 +270,28 @@ test('optional Trello DHL field is prefilled, editable and clearable with versio
  change('');await submit();assert.equal(calls.at(-1).draft.relabel,undefined);assert.equal(input().value,'');assert.match(root.textContent,/ohne zusätzlichen Aufdruck/);
  (root.querySelector('input[type=radio]') as any).click();assert.equal(root.querySelector<HTMLButtonElement>('.confirm-preview')!.disabled,false);
 });
+
+test('correcting the pickup end time resumes repricing and makes cards selectable',async(t)=>{
+ const w=new Window(),root=w.document.createElement('main');w.document.body.append(root);let calls=0;
+ const p:Preview={id:'window-recovery',version:1,expiresAt:Date.now()+600000,mode:'preview',draft,offers:[offer],warnings:[]};
+ const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error('No booking expected');},async args=>{calls++;return {...p,version:2,draft:args.draft,offers:[{...offer,id:'updated-window',shippingDate:args.draft.shippingDates[0]!}]};});
+ t.after(()=>{view.dispose();w.happyDOM.abort();});view.render(p);
+ const start=root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit von"]')!,end=root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit bis"]')!;
+ start.value='18:00';start.dispatchEvent(new w.Event('change'));await new Promise(r=>setImmediate(r));
+ assert.equal(calls,0);assert.match(root.querySelector('.status')!.textContent,/Abholzeit bis muss nach/);
+ end.value='19:00';end.dispatchEvent(new w.Event('change'));await new Promise(r=>setImmediate(r));
+ assert.equal(calls,1);const radio=root.querySelector<HTMLInputElement>('input[type=radio]')!;assert.equal(radio.disabled,false);radio.click();assert.equal(radio.checked,true);assert.equal(root.querySelector<HTMLButtonElement>('.confirm-preview')!.disabled,false);
+});
+
+test('changing pickup end from 18 to 16 preserves valid selection and recovers from an empty window',async(t)=>{
+ const w=new Window(),root=w.document.createElement('main');w.document.body.append(root);let calls=0;
+ const p:Preview={id:'end-change',version:1,expiresAt:Date.now()+600000,mode:'preview',draft,offers:[offer],warnings:[]};
+ const view=mountPreview(root as unknown as HTMLElement,async()=>{throw Error('No booking expected');},async args=>{calls++;return {...p,version:2,draft:args.draft,offers:[{...offer,shippingDate:args.draft.shippingDates[0]!}]};});
+ t.after(()=>{view.dispose();w.happyDOM.abort();});view.render(p);
+ const start=root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit von"]')!,end=root.querySelector<HTMLSelectElement>('[aria-label="Abholzeit bis"]')!;
+ end.value='16:00';end.dispatchEvent(new w.Event('change'));
+ let radio=root.querySelector<HTMLInputElement>('input[type=radio]')!;radio.click();assert.equal(radio.checked,true);assert.equal(calls,0);
+ start.value='16:00';start.dispatchEvent(new w.Event('change'));await new Promise(r=>setImmediate(r));assert.equal(radio.disabled,true);assert.match(root.querySelector('.status')!.textContent,/Endzeit später/);
+ end.value='18:00';end.dispatchEvent(new w.Event('change'));await new Promise(r=>setImmediate(r));assert.equal(calls,1);
+ radio=root.querySelector<HTMLInputElement>('input[type=radio]')!;radio.click();assert.equal(radio.checked,true);assert.equal(root.querySelector<HTMLButtonElement>('.confirm-preview')!.disabled,false);
+});
