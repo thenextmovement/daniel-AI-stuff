@@ -34,6 +34,7 @@ export type GatewayConfig = {
   releaseCommit?: string;
   dhl?: DhlRateConfig;
   quotingDatabaseUrl?: string;
+  quotingOAuth?: { issuer: URL; subject: string; clientId: string };
   dhlBookingDirectory?: string;
   ops?: { baseUrl: URL; accessClientId: string; accessClientSecret: string };
   offers?: { baseUrl: URL; apiKey: string };
@@ -102,6 +103,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
   const offersBaseUrl = optionalServiceUrl("OFFERS_BASE_URL", env.OFFERS_BASE_URL, nodeEnv);
   const requiredServices = z.array(z.enum(["billing", "offers", "customers"])).parse(csv(env.MCP_REQUIRED_SERVICES || "billing,offers"));
   const quotingReaderClientIds = new Set(csv(env.QUOTING_READER_CLIENT_IDS));
+  const quotingOAuth = env.QUOTING_OAUTH_ISSUER || env.QUOTING_OAUTH_SUBJECT || env.QUOTING_OAUTH_CLIENT_ID
+    ? {
+      issuer: requiredUrl("QUOTING_OAUTH_ISSUER", env.QUOTING_OAUTH_ISSUER, nodeEnv, true),
+      subject: z.string().trim().min(1).parse(env.QUOTING_OAUTH_SUBJECT),
+      clientId: z.string().trim().min(1).parse(env.QUOTING_OAUTH_CLIENT_ID),
+    }
+    : undefined;
   const identities = parseIdentities(env.MCP_IDENTITIES_JSON, env.DHL_PREVIEW_IDENTITIES_JSON);
   for (const identity of identities) {
     if (identity.role === "operator" && quotingReaderClientIds.has(identity.clientId) &&
@@ -115,6 +123,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     dhlBookingDirectory: env.DHL_BOOKING_ENABLED === "true" ? z.string().startsWith("/").parse(env.DHL_BOOKING_DIRECTORY) : undefined,
     env: nodeEnv,
     quotingDatabaseUrl: env.QUOTING_DATABASE_URL || undefined,
+    quotingOAuth,
     host: env.MCP_HOST || "127.0.0.1",
     port: z.coerce.number().int().min(1).max(65535).catch(8787).parse(env.MCP_PORT),
     publicUrl,

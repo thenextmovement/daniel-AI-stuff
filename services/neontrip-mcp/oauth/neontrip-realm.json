@@ -1,0 +1,81 @@
+{
+  "realm": "neontrip",
+  "displayName": "NEONTRIP",
+  "enabled": true,
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 28800,
+  "clientScopes": [
+    {
+      "name": "quoting:read",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "NEONTRIP-Einkaufspreise lesen"
+      }
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "neontrip-quoting-gateway",
+      "enabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "implicitFlowEnabled": false,
+      "protocol": "openid-connect",
+      "attributes": { "resource_url": "${NEONTRIP_QUOTING_RESOURCE}" }
+    },
+    {
+      "clientId": "neontrip-codex-quoting",
+      "name": "NEONTRIP Team – Preisabfrage",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "consentRequired": true,
+      "fullScopeAllowed": false,
+      "protocol": "openid-connect",
+      "redirectUris": [
+        "https://chatgpt.com/connector_platform_oauth_redirect"
+      ],
+      "defaultClientScopes": ["quoting:read"],
+      "optionalClientScopes": [],
+      "attributes": { "pkce.code.challenge.method": "S256" },
+      "protocolMappers": [{
+        "name": "Angebots-Gateway",
+        "protocol": "openid-connect",
+        "protocolMapper": "oidc-audience-mapper",
+        "config": {
+          "included.client.audience": "neontrip-quoting-gateway",
+          "access.token.claim": "true",
+          "id.token.claim": "false"
+        }
+      }, {
+        "name": "Subject",
+        "protocol": "openid-connect",
+        "protocolMapper": "oidc-sub-mapper",
+        "config": { "access.token.claim": "true" }
+      }]
+    }
+  ],
+  "users": [{
+    "id": "${NEONTRIP_QUOTING_SUBJECT}",
+    "username": "rahim",
+    "enabled": true,
+    "requiredActions": ["UPDATE_PASSWORD", "CONFIGURE_TOTP"],
+    "credentials": [{
+      "type": "password",
+      "value": "${NEONTRIP_QUOTING_INITIAL_PASSWORD}",
+      "temporary": true
+    }]
+  }]
+}
