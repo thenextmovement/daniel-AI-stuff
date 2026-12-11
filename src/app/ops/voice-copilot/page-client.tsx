@@ -86,6 +86,10 @@ function logLine(message: string) {
 }
 
 export function VoiceCopilotClient({ initialHasSession, opsEnabled, liveCopilotEnabled }: VoiceCopilotClientProps) {
+  const [desktopMode, setDesktopMode] = useState(false);
+  useEffect(() => {
+    setDesktopMode(new URLSearchParams(window.location.search).get("desktop") === "1");
+  }, []);
   const [linkedTranscript, setLinkedTranscript] = useState<string | null>(null);
   useEffect(() => { setLinkedTranscript(new URLSearchParams(window.location.search).get("transcript")); }, []);
   const operatorNameKey = "neontrip-voice-copilot-operator";
@@ -351,6 +355,7 @@ export function VoiceCopilotClient({ initialHasSession, opsEnabled, liveCopilotE
         activeApp="voiceCopilot"
         operatorName={operatorName}
         password={token}
+        compact={desktopMode}
         error={error}
         buttonLabel="Einloggen"
         onOperatorNameChange={setOperatorName}
@@ -361,7 +366,7 @@ export function VoiceCopilotClient({ initialHasSession, opsEnabled, liveCopilotE
   }
 
   const busy = status === "connecting" || status === "live" || humanBusy || Boolean(voiceSessionIdRef.current);
-  return <PhoneCentral operatorName={operatorName} onOperatorNameChange={setOperatorName}
+  return <PhoneCentral desktopMode={desktopMode} operatorName={operatorName} onOperatorNameChange={setOperatorName}
     selected={selectedContext} onSelect={context => { setSelectedContext(context); setCopilotHints([]); }} busy={busy} status={statusLabel(status)}
     liveAssistSession={liveAssistSession} workspace={workspace} onWorkspaceChange={setWorkspace} hints={copilotHints} linkedTranscript={linkedTranscript}
     settings={<div className="grid gap-8"><VoicePlatformPanel operatorName={operatorName}/><KnowledgePanel operatorName={operatorName}/></div>}>
