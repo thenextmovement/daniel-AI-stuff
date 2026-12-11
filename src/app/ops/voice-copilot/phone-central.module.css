@@ -1343,3 +1343,6 @@
 .phoneReceivingRow button { min-width:64px; }
 .phoneSettingsError { font-size:12px; max-width:180px; }
 @media(max-width:600px) { .centralHeading { flex-wrap:wrap; } .centralHeading h1 { flex:1 1 auto; } .centralRefresh > span { display:none; } .phoneSettingsPanel { padding:20px; } }
+
+.phoneSettingsFields button { border:1px solid #d5ded8; border-radius:10px; padding:10px 14px; background:#f3f7f4; color:#24563d; font:inherit; cursor:pointer; }
+.phoneSettingsFields button:disabled { opacity:.5; cursor:default; }
