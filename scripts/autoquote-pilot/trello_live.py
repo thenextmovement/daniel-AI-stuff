@@ -5,12 +5,15 @@ import urllib.parse
 import urllib.request
 
 CARD = "6b1a995ed8ce8f368d7e371f"
+NOVA = "6b1ab6a6427f1be122eca532"
 BOARD = "63d10c34105771f01ccf4296"
 LIST = "6b1a8638fbead44d363b97ba"
 AUTHORIZATION = Path.home() / ".config/autoquote-pilot/trello.authorization"
 
 
-def get_card():
+def get_card(card_id=CARD):
+    if card_id not in {CARD, NOVA}:
+        raise ValueError("Card outside AutoQuote pilot")
     query = urllib.parse.urlencode({
         "fields": "id,idBoard,idList,name,desc,idLabels,shortUrl,idAttachmentCover,closed",
         "attachments": "true", "attachment_fields": "id,name,url,mimeType,date",
@@ -18,12 +21,12 @@ def get_card():
         "action_fields": "id,data,date,type,idMemberCreator",
     })
     request = urllib.request.Request(
-        "https://api.trello.com/1/cards/" + CARD + "?" + query,
+        "https://api.trello.com/1/cards/" + card_id + "?" + query,
         headers={"Authorization": AUTHORIZATION.read_text().strip(), "Accept": "application/json"},
     )
     with urllib.request.urlopen(request, timeout=15) as response:
         card = json.load(response)
-    if [card["id"], card["idBoard"], card["idList"]] != [CARD, BOARD, LIST] or card["closed"]:
+    if [card["id"], card["idBoard"], card["idList"]] != [card_id, BOARD, LIST] or card["closed"]:
         raise RuntimeError("Trello card outside correction pilot")
     return card
 
@@ -36,7 +39,7 @@ def get_attachment(card, attachment_id):
     if not attachment or attachment.get("mimeType") not in {"image/png", "image/jpeg"}:
         raise ValueError("Current PNG or JPEG attachment required")
     address = urllib.parse.urlsplit(attachment["url"])
-    expected = f"/1/cards/{CARD}/attachments/{attachment_id}/download/"
+    expected = f"/1/cards/{card['id']}/attachments/{attachment_id}/download/"
     if (address.scheme, address.netloc) != ("https", "trello.com") or not address.path.startswith(expected):
         raise ValueError("Trello attachment URL outside scope")
     if not re.fullmatch(r"[a-f0-9]{24}", attachment_id):
