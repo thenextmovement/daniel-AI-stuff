@@ -2,8 +2,10 @@ const {
   app,
   BrowserWindow,
   dialog,
+  ipcMain,
   Menu,
   nativeImage,
+  Notification,
   powerMonitor,
   session,
   shell,
@@ -19,6 +21,7 @@ const PERSISTENT_PARTITION = "persist:neontrip-ops";
 let mainWindow = null;
 let tray = null;
 let isQuitting = false;
+const nativeIncomingNotifications = new Map();
 
 const isDevelopment = process.argv.includes("--dev");
 
@@ -103,6 +106,66 @@ function focusMainWindow() {
   mainWindow.show();
   mainWindow.focus();
 }
+
+function parseIncomingNotificationPayload(value) {
+  if (!value || typeof value !== "object") return null;
+  const id = typeof value.id === "string" && /^[a-f0-9-]{36}$/.test(value.id) ? value.id : null;
+  const phone = typeof value.phone === "string" && value.phone.length <= 40 ? value.phone.trim() : "";
+  const expiresAt = Number(value.expiresAt);
+  if (!id || !phone || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return null;
+  const displayName = typeof value.displayName === "string" ? value.displayName.trim().slice(0, 120) : "";
+  return { id, phone, expiresAt, displayName };
+}
+
+function dispatchIncomingFocus(call) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const send = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("neontrip:incoming-focus", call);
+  };
+  if (mainWindow.webContents.isLoading()) mainWindow.webContents.once("did-finish-load", send);
+  else send();
+}
+
+function showNativeIncomingCall(value) {
+  const call = parseIncomingNotificationPayload(value);
+  if (!call || !mainWindow || mainWindow.isDestroyed() || mainWindow.isFocused() || !Notification.isSupported()) return;
+  if (nativeIncomingNotifications.has(call.id)) return;
+  const notification = new Notification({
+    title: "Eingehender Anruf · NEONTRIP",
+    subtitle: call.displayName || "Unbekannte Rufnummer",
+    body: call.phone,
+    silent: false,
+    timeoutType: "default",
+  });
+  nativeIncomingNotifications.set(call.id, notification);
+  const clear = () => {
+    if (nativeIncomingNotifications.get(call.id) === notification) nativeIncomingNotifications.delete(call.id);
+  };
+  notification.on("click", () => {
+    clear();
+    focusMainWindow();
+    dispatchIncomingFocus(call);
+  });
+  notification.on("close", clear);
+  notification.show();
+}
+
+function closeNativeIncomingCall(id) {
+  const notification = nativeIncomingNotifications.get(id);
+  if (!notification) return;
+  nativeIncomingNotifications.delete(id);
+  notification.close();
+}
+
+ipcMain.on("neontrip:incoming-call", (event, value) => {
+  if (event.sender !== mainWindow?.webContents || !isAllowedAppUrl(event.sender.getURL())) return;
+  showNativeIncomingCall(value);
+});
+
+ipcMain.on("neontrip:close-incoming-call", (event, id) => {
+  if (event.sender !== mainWindow?.webContents || !isAllowedAppUrl(event.sender.getURL())) return;
+  if (typeof id === "string" && /^[a-f0-9-]{36}$/.test(id)) closeNativeIncomingCall(id);
+});
 
 function updateTrayMenu() {
   if (!tray) return;
