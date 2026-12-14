@@ -1,3 +1,9 @@
+import {
+  messageText,
+  readable,
+  signaturePhones,
+  summarize,
+} from "./dunning-call-brief";
 import { createHash } from "node:crypto";
 import { supabaseRequest } from "@/lib/quotes/supabase-rest";
 import { microsoftGraphToken, requiredEnv } from "./arrival-labels/clients";
@@ -6,7 +12,7 @@ import { reminder } from "./dunning-calls";
 
 export const digest = (v: unknown) =>
   createHash("sha256").update(JSON.stringify(v)).digest("hex");
-type Address = { emailAddress?: { address?: string } };
+type Address = { emailAddress?: { address?: string; name?: string } };
 type Mail = {
   id: string;
   from: Address;
@@ -68,7 +74,7 @@ export async function invoicePDF(c: Entry) {
   return pdf.toString("base64");
 }
 
-export async function review(c: Entry) {
+export async function review(c: Entry, brief = false) {
   const email = c.email?.trim().toLowerCase() || "";
   if (
     !valid(email) ||
@@ -79,6 +85,14 @@ export async function review(c: Entry) {
     throw Error("Identität");
   const domain = email.split("@")[1];
   const doc = await (await easy("documents/" + c.easybillDocumentId)).json();
+  // Negative entries can be reviewed internally only. Every action still fails closed.
+  const mismatch =
+    Number(doc.amount) - Number(doc.paid_amount) !== c.amountCents;
+  const inspectOnly =
+    brief &&
+    mismatch &&
+    Number(doc.paid_amount) < 0 &&
+    Number(doc.amount) === c.amountCents;
   if (
     String(doc.id) !== c.easybillDocumentId ||
     doc.number !== c.easybillInvoiceNumber ||
@@ -90,7 +104,7 @@ export async function review(c: Entry) {
     doc.cancelled_at ||
     doc.currency !== "EUR" ||
     doc.paid_amount == null ||
-    Number(doc.amount) - Number(doc.paid_amount) !== c.amountCents ||
+    (mismatch && !inspectOnly) ||
     !doc.due_date ||
     !(Date.parse(doc.due_date) < Date.now()) ||
     !/^\d+$/.test(String(doc.customer_id))
@@ -246,7 +260,11 @@ export async function review(c: Entry) {
         people.some((a) => emails.has(a)) &&
         (own(addr(m.from)) || emails.has(addr(m.from)));
       const sameThread =
-        threads.has(m.conversationId) &&
+        (threads.has(m.conversationId) ||
+          (m.subject + " " + m.body.content)
+            .toUpperCase()
+            .match(/NEONT\d+/g)
+            ?.includes(c.key)) &&
         !!company &&
         people.some((a) => a.endsWith("@" + domain));
       if (!direct && (sameThread || m.subject.toUpperCase().includes(c.key)))
@@ -260,6 +278,47 @@ export async function review(c: Entry) {
     });
   const risks = new Set<string>(),
     events: string[] = [];
+  if (inspectOnly) risks.add("Easybill-Saldo abweichend");
+  const mails: {
+    day: string;
+    out: boolean;
+    subject: string;
+    text: string;
+    party: string;
+  }[] = [];
+  const signatures = new Map<string, Set<string>>();
+  const names = new Map<string, string>(),
+    numbers = new Map<string, Set<string>>();
+  const date = (v: string) =>
+    new Date(v).toLocaleDateString("de-DE", {
+      timeZone: "Europe/Berlin",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    });
+  for (const m of [...messages.values()].sort((a, b) =>
+    a.sentDateTime.localeCompare(b.sentDateTime),
+  )) {
+    for (const a of [...m.toRecipients, ...m.ccRecipients, m.from]) {
+      const address = addr(a),
+        name = a.emailAddress?.name?.trim();
+      if (
+        name &&
+        !name.includes("@") &&
+        (emails.has(address) || hints.has(address))
+      )
+        names.set(address, name.slice(0, 100));
+    }
+    const from = addr(m.from);
+    if (
+      !own(from) &&
+      (emails.has(from) || (company && from.endsWith("@" + domain)))
+    ) {
+      const found = numbers.get(from) ?? new Set<string>();
+      for (const n of signaturePhones(m.body.content)) found.add(n);
+      numbers.set(from, found);
+    }
+  }
   if (plans.length) risks.add("Kontaktsperre");
   const invoiceEmails: string[] =
     JSON.stringify([customer.emails, customer.email])
@@ -273,10 +332,8 @@ export async function review(c: Entry) {
     !invoiceEmails.includes(email)
   )
     risks.add("Rechnungsempfänger prüfen");
-  let last = "",
-    sent = 0,
-    incoming = 0,
-    reminders = 0;
+  let reminders = 0;
+  const dates: string[] = [];
   for (const m of related) {
     const out = own(addr(m.from));
     const other = m.subject.toUpperCase().match(/NEONT\d+/g);
@@ -298,27 +355,21 @@ export async function review(c: Entry) {
       risks.add("Zustellung prüfen");
     if (!out && !emails.has(addr(m.from))) hints.add(addr(m.from));
     if (out) {
-      sent++;
       if (
         /mahnung|zahlungserinnerung|freundliche Erinnerung|zahlungsaufforderung/i.test(
           m.subject,
         ) &&
         topic.toUpperCase().includes(c.key)
-      )
+      ) {
         reminders++;
+        dates.push(date(m.sentDateTime));
+      }
       if (
         /Bevorstehendes Gerichtsverfahren/i.test(m.subject) &&
         topic.toUpperCase().includes(c.key)
       )
         risks.add("Gerichtshinweis bereits versandt");
     } else {
-      incoming++;
-      last = content.replace(/\s+/g, " ").trim().slice(0, 240);
-      if (emails.has(addr(m.from)))
-        for (const hit of content.matchAll(
-          /(?:tel(?:efon)?|mobil[e]?|fon|handy|phone|rufnummer|whatsapp)[. :/-]*((?:\+|0)[\d ()/.-]{7,24})/gi,
-        ))
-          phone(hit[1]);
       for (const a of content.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi) || [])
         if (valid(a) && !own(a) && !emails.has(a.toLowerCase()))
           hints.add(a.toLowerCase());
@@ -340,14 +391,55 @@ export async function review(c: Entry) {
       )
         risks.add("Neue Antwort");
     }
+    const party = out
+      ? m.toRecipients
+          .map(addr)
+          .filter((a) => !own(a))
+          .join(", ")
+      : addr(m.from);
+    const text = messageText(m.body.content).replace(/\s+/g, " ").trim();
+    const day = date(m.sentDateTime);
+    mails.push({ day, out, party, subject: m.subject, text });
     events.push(
-      m.sentDateTime.slice(0, 10) +
-        " · " +
-        (out ? "An Kunde" : "Vom Kunden") +
-        " · " +
-        m.subject,
+      day + " · " + (out ? "An " : "Von ") + party + " · " + m.subject,
     );
   }
+  const normalized = (v: string) =>
+    v.replace(/\D/g, "").replace(/^00/, "").replace(/^0/, "49");
+  // Prefer a labelled signature over the same number mentioned in another sender's message.
+  const labelled = new Set<string>();
+  for (const m of messages.values()) {
+    if (!numbers.has(addr(m.from))) continue;
+    const assigned = signatures.get(addr(m.from)) ?? new Set<string>();
+    for (const n of signaturePhones(m.body.content, true)) {
+      labelled.add(normalized(n));
+      assigned.add(normalized(n));
+    }
+    signatures.set(addr(m.from), assigned);
+  }
+  const contacts = [...emails, ...hints]
+    .filter((a) => valid(a) && !own(a))
+    .map((a) => ({
+      email: a,
+      name: names.get(a) || (a === email ? c.customerName : ""),
+      kind:
+        a === email
+          ? "Bestellung"
+          : billing.has(a)
+            ? "Rechnung"
+            : emails.has(a)
+              ? "Stammdaten"
+              : numbers.has(a)
+                ? "E-Mail-Kontakt"
+                : "Weitere Adresse",
+      phones: [...(numbers.get(a) || [])].filter(
+        (n) =>
+          !phones.has(normalized(n)) &&
+          (!labelled.has(normalized(n)) ||
+            signatures.get(a)?.has(normalized(n))),
+      ),
+      hint: !emails.has(a),
+    }));
   for (const a of emails) {
     const blocked = await supabaseRequest<unknown[]>(
       "followup_blacklist",
@@ -367,20 +459,23 @@ export async function review(c: Entry) {
     phones: [...phones.values()].sort(),
     hints: [...hints].sort(),
     events,
-    summary:
-      sent +
-      " gesendet · " +
-      incoming +
-      " eingegangen · " +
-      reminders +
-      " Zahlungsaufforderungen im Postfach. " +
-      (last ? "Letzte Antwort „" + last + "“" : "Keine Antwort gefunden."),
+    contacts,
+    dates,
+    prior,
+    timeline: mails.map((m) => ({
+      ...m,
+      text: readable(m.text) || "Kein lesbarer Nachrichtentext",
+    })),
+    summary: mails.length
+      ? mails.length + " E-Mails ausgewertet"
+      : "Keine zugeordnete E-Mail gefunden",
     risks: [...risks],
     to,
     ...reminder(c, reminders > 0),
   };
   return {
     ...data,
+    brief: brief ? await summarize(c.key, digest([c.key, mails]), mails) : null,
     hash: digest([
       data,
       c.key,

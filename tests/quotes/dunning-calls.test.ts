@@ -96,3 +96,82 @@ test("paid, blocked, submitted and nominated stay out even if otherwise eligible
     ),
   );
 });
+import {
+  verifiedBrief,
+  signaturePhones,
+  messageText,
+  summarize,
+} from "../../src/lib/ops/dunning-call-brief";
+test("Signatur mit H und Mobil ohne zitierte eigene Rufnummer", () => {
+  assert.deepEqual(
+    signaturePhones(
+      "H: +49 176 12345678\nMobil: +49(0)15140168111\nFax: 0309999999\nVon: Support\nTel: 03077777777",
+    ),
+    ["+4917612345678", "+4915140168111"],
+  );
+  assert.equal(messageText("Info [cid:1234]\nFrom: example"), "Info");
+});
+test("Zahlungsgrund nur aus einer belegten Kundenmail", () => {
+  const m = {
+    out: false,
+    day: "10.12.",
+    subject: "AW",
+    party: "Kunde",
+    text: "Wir zahlen nicht, weil die Rechnung fehlt.",
+  };
+  const value = {
+    verlauf: "Test",
+    grund: "Rechnung fehlt",
+    beleg: m.text,
+    nummer: 1,
+    frage: "Kopie angekommen?",
+  };
+  assert.equal(verifiedBrief(value, [m]).reason, value.grund);
+  assert.equal(verifiedBrief(value, [{ ...m, out: true }]).reason, "");
+  assert.equal(
+    verifiedBrief({ ...value, beleg: "Zahlung wurde vergessen" }, [m]).reason,
+    "",
+  );
+  assert.equal(
+    verifiedBrief({ ...value, beleg: "die Rechnung fehlt." }, [m]).reason,
+    "",
+  );
+});
+test("KI erhält alle Nachrichten und keine Werkzeuge, Ausfall bleibt erkennbar", async () => {
+  const old = process.env.COMPANY_BRAIN_OPENAI_API_KEY,
+    original = global.fetch;
+  process.env.COMPANY_BRAIN_OPENAI_API_KEY = "test";
+  const m = {
+    out: false,
+    day: "10.12.",
+    subject: "AW",
+    party: "Kunde",
+    text: "Bitte Kopie senden.",
+  };
+  let body: any;
+  try {
+    global.fetch = async (_, options) => {
+      body = JSON.parse(String(options?.body));
+      return Response.json({
+        output_text: JSON.stringify({
+          verlauf: "Kopie erbeten",
+          grund: "",
+          beleg: "",
+          nummer: 0,
+          frage: "Angekommen?",
+        }),
+      });
+    };
+    const result = await summarize("NEONT1", "a", Array(28).fill(m));
+    assert.equal(result?.story, "Kopie erbeten");
+    assert.equal(JSON.parse(body.input).mails.length, 28);
+    assert.equal(body.store, false);
+    assert.equal(body.tools, undefined);
+    global.fetch = async () => new Response(null, { status: 503 });
+    assert.equal(await summarize("NEONT1", "b", [m]), null);
+  } finally {
+    global.fetch = original;
+    if (old === undefined) delete process.env.COMPANY_BRAIN_OPENAI_API_KEY;
+    else process.env.COMPANY_BRAIN_OPENAI_API_KEY = old;
+  }
+});

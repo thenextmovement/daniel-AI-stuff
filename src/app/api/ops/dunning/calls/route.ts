@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
       });
     const c = queue.rows.find((x) => x.key === p.key);
     if (!c) return fail("Fall nicht mehr verfügbar. Bitte neu abgleichen.");
-    const r = await review(c);
+    const r = await review(c, p.action === "review" && p.brief === true);
     if (p.action === "review") return NextResponse.json(r);
     if (r.hash !== p.hash || r.risks.length || Date.now() >= deadline)
       return fail("Stand geändert oder gesperrt. Neu prüfen.");
