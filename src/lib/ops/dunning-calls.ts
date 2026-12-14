@@ -110,3 +110,23 @@ export function reminder(c: Entry, hasReminder: boolean) {
   ].join("\n\n");
   return { subject, body };
 }
+
+// Confirmed advance-payment terms apply only to this December phone campaign.
+export function deliveryCheck(
+  c: Pick<Entry, "fulfillmentStatus" | "carrierDeliveryConfirmed">,
+  terms: string[],
+  now: number,
+) {
+  if (c.fulfillmentStatus === "fulfilled" || c.carrierDeliveryConfirmed)
+    return "delivered";
+  if (
+    now >= deadline ||
+    terms.some((t) =>
+      /auf\s+rechnung|(?:zahl\w*|überweis\w*|rechnung|begleich\w*|fällig).{0,55}nach\s+(?:(?:dem|der)\s+)?(?:erhalt|lieferung|zustellung|wareneingang)|zahlungsziel|nachnahme/i.test(
+        t.replace(/\s+/g, " "),
+      ),
+    )
+  )
+    return "check";
+  return "prepayment";
+}

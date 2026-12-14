@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { supabaseRequest } from "@/lib/quotes/supabase-rest";
 import { microsoftGraphToken, requiredEnv } from "./arrival-labels/clients";
 import type { DunningCaseSummary as Entry } from "./dunning";
-import { reminder } from "./dunning-calls";
+import { deliveryCheck, reminder } from "./dunning-calls";
 
 export const digest = (v: unknown) =>
   createHash("sha256").update(JSON.stringify(v)).digest("hex");
@@ -453,9 +453,19 @@ export async function review(c: Entry, brief = false) {
     );
     if (blocked.length) risks.add("Kontaktsperre");
   }
-  if (c.fulfillmentStatus !== "fulfilled" && !c.carrierDeliveryConfirmed)
-    risks.add("Lieferung ungeklärt");
+  const delivery = deliveryCheck(
+    c,
+    [
+      String(doc.text || ""),
+      String(doc.text_prefix || ""),
+      ...mails.map((m) => m.text),
+    ],
+    Date.now(),
+  );
+  if (delivery === "check")
+    risks.add("Zahlungsbedingungen und Lieferung prüfen");
   const data = {
+    prepayment: delivery === "prepayment",
     emails: [...emails].sort(),
     phones: [...phones.values()].sort(),
     hints: [...hints].sort(),

@@ -6,6 +6,7 @@ import type {
 } from "../../src/lib/ops/dunning";
 import {
   callQueue,
+  deliveryCheck,
   olderThanTwoMonths,
   reminder,
 } from "../../src/lib/ops/dunning-calls";
@@ -246,4 +247,26 @@ test("Nur bei 404 alternativer strukturierter Abruf mit identischem Verlauf", as
     if (old === undefined) delete process.env.COMPANY_BRAIN_OPENAI_API_KEY;
     else process.env.COMPANY_BRAIN_OPENAI_API_KEY = old;
   }
+});
+
+test("December prepayment calls allow pending delivery but guard other terms", () => {
+  const pending = {
+    fulfillmentStatus: "unfulfilled",
+    carrierDeliveryConfirmed: false,
+  };
+  assert.equal(
+    deliveryCheck(pending, ["Versand nach Zahlung"], today),
+    "prepayment",
+  );
+  for (const t of [
+    "Sie zahlen nach Erhalt",
+    "Kauf auf Rechnung",
+    "Zahlungsziel 30 Tage",
+  ])
+    assert.equal(deliveryCheck(pending, [t], today), "check");
+  assert.equal(deliveryCheck(pending, [], Date.parse("2026-12-18")), "check");
+  assert.equal(
+    deliveryCheck({ ...pending, carrierDeliveryConfirmed: true }, [], today),
+    "delivered",
+  );
 });

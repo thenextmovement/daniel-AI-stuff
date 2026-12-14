@@ -5,6 +5,7 @@ import {
   BookOpenText,
   UsersRound,
   ArrowLeft,
+  ArrowRight,
   RefreshCw,
   MessageCircle,
   ExternalLink,
@@ -49,6 +50,7 @@ export function Calls() {
   const [checks, setChecks] = useState<Record<string, Evidence | string>>({});
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [selected, setSelected] = useState("");
   const [preview, setPreview] = useState("");
   useEffect(() => {
     let cancelled = false;
@@ -125,6 +127,7 @@ export function Calls() {
         confirm: r.to,
       });
       setResult(key + " · " + data.result + " · Automatik pausiert");
+      setSelected(rows[index + 1]?.key ?? rows[index - 1]?.key ?? "");
       setList(
         (old) =>
           old && { ...old, rows: old.rows.filter((row) => row.key !== key) },
@@ -148,6 +151,23 @@ export function Calls() {
   const held = rows.filter(
     (row) => !ready.includes(row) && !waiting.includes(row),
   );
+  const index = Math.max(
+    0,
+    rows.findIndex((row) => row.key === selected),
+  );
+  const row = rows[index];
+  const evidence = row && checks[row.key];
+  function choose(key: string) {
+    setSelected(key);
+    setPreview("");
+  }
+  function status(item: Row) {
+    return waiting.includes(item)
+      ? "Prüfung läuft"
+      : held.includes(item)
+        ? "Nicht kontaktieren"
+        : "Anruf bereit";
+  }
   return (
     <main className="min-h-screen bg-[#f2f5f8] px-4 py-6 text-slate-900 sm:px-7">
       <div className="mx-auto max-w-[1216px] space-y-5">
@@ -206,7 +226,10 @@ export function Calls() {
               {waiting.length} in Prüfung
             </span>
             <span className="rounded-full bg-slate-200 px-4 py-2">
-              {held.length + list.withheld} zurückgestellt
+              {held.length} nicht kontaktieren
+            </span>
+            <span className="self-center text-slate-600">
+              {list.withheld} weitere Fälle außerhalb der Anrufliste
             </span>
           </div>
         ) : (
@@ -227,177 +250,207 @@ export function Calls() {
             {result}
           </p>
         )}
-        {list && !ready.length && (
-          <p className="rounded-xl bg-white p-5">
-            {waiting.length
-              ? "Die Gesprächsvorbereitung läuft. Freigegebene Fälle erscheinen hier."
-              : "Keine weiteren Anrufe freigegeben."}
-          </p>
-        )}
-        {ready.map((row, i) => {
-          const key = row.key,
-            r = checks[key];
-          if (!r || typeof r === "string" || r.risks.length) return null;
-          const disabled = busy || Date.now() >= deadline;
-          return (
-            <article
-              key={key}
-              className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+        {list && !rows.length && <p>Keine weiteren Fälle in der Liste.</p>}
+        {row && (
+          <nav
+            aria-label="Fall wechseln"
+            className="flex flex-wrap items-center justify-between gap-2"
+          >
+            <button
+              className={button + " inline-flex items-center gap-2 bg-white"}
+              disabled={busy || !index}
+              onClick={() => choose(rows[index - 1].key)}
             >
-              <header className="flex flex-wrap items-center justify-between gap-4 bg-[#172c40] p-5 text-white md:px-7">
-                <div className="min-w-0 [overflow-wrap:anywhere]">
-                  <p className="text-sm font-semibold text-teal-200">
-                    Anruf {i + 1} von {ready.length} · #{key}
+              <ArrowLeft size={17} /> Zurück
+            </button>
+            <div className="order-last flex w-full min-w-0 items-center justify-center gap-3 sm:order-none sm:w-auto sm:flex-1">
+              <strong aria-live="polite" className="shrink-0 text-sm">
+                Fall {index + 1} von {rows.length}
+              </strong>
+              <select
+                aria-label="Fall auswählen"
+                value={row.key}
+                disabled={busy}
+                onChange={(e) => choose(e.target.value)}
+                className="min-w-0 max-w-md truncate rounded-lg border border-slate-200 bg-white p-2 text-sm"
+              >
+                {rows.map((item) => (
+                  <option key={item.key} value={item.key}>
+                    {status(item)} · #{item.key} · {item.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              className={button + " inline-flex items-center gap-2 bg-white"}
+              disabled={busy || index === rows.length - 1}
+              onClick={() => choose(rows[index + 1].key)}
+            >
+              Nächster Fall <ArrowRight size={17} />
+            </button>
+          </nav>
+        )}
+        {row && !ready.includes(row) && (
+          <article
+            key={row.key}
+            className="overflow-hidden rounded-2xl bg-white shadow-sm"
+          >
+            <header className="bg-amber-50 p-5 text-amber-950">
+              <h2 className="text-xl font-bold">
+                {row.name} · #{row.key}
+              </h2>
+              <p className="mt-2 font-semibold">
+                {!evidence
+                  ? "Bitte warten, der Abgleich läuft."
+                  : "Nicht kontaktieren"}
+              </p>
+              {typeof evidence === "string" ? (
+                <p>{evidence}</p>
+              ) : (
+                evidence?.risks.map((reason) => (
+                  <p key={reason}>
+                    {reason === "Easybill-Saldo abweichend"
+                      ? "Der offene Betrag in Easybill weicht von OPS ab. Bitte zuerst die Buchungen prüfen."
+                      : reason}
                   </p>
-                  <h2 className="my-1 text-2xl font-bold tracking-tight">
-                    {row.name}
-                  </h2>
-                  <p className="text-sm text-slate-200">
-                    Bestellt am{" "}
-                    {new Date(row.date).toLocaleDateString("de-DE", {
-                      timeZone: "Europe/Berlin",
-                    })}{" "}
-                    · {row.stage}
-                  </p>
-                </div>
-                <div className="sm:text-right">
-                  <p className="text-xs uppercase tracking-widest text-slate-200">
-                    Noch offen
-                  </p>
-                  <p className="text-3xl font-semibold tabular-nums">
-                    {(row.cents / 100).toLocaleString("de-DE", {
-                      style: "currency",
-                      currency: "EUR",
-                    })}
-                  </p>
-                  <a
-                    href={row.invoice}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-2 text-sm text-teal-200 hover:underline"
-                  >
-                    Rechnung öffnen
-                    <ExternalLink size={14} />
-                  </a>
-                </div>
-              </header>
-              <Briefing
-                row={row}
-                r={r}
-                disabled={disabled}
-                call={(t) => void dial(key, r, t)}
-              />
-              <div className="space-y-3 border-t p-5 md:px-7">
-                <label className="block font-bold" htmlFor={key}>
-                  Gesprächsnotiz
-                </label>
-                <textarea
-                  id={key}
-                  maxLength={360}
-                  className="w-full rounded-xl border p-3"
-                  aria-label={"Notiz " + key}
-                  placeholder="Gesprächsnotiz, z. B. Zahlung innerhalb von 24 Stunden zugesagt"
-                  value={notes[key] || ""}
-                  onChange={(e) =>
-                    setNotes({ ...notes, [key]: e.target.value })
-                  }
-                />
-                <p className="text-xs">
-                  Jeder Abschluss pausiert weitere automatische Mahnungen bis
-                  zur manuellen Prüfung.
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    disabled={disabled || !(notes[key]?.trim().length >= 3)}
-                    className={button}
-                    onClick={() => void act("note", key, r)}
-                  >
-                    Notiz speichern & weiter
-                  </button>
-                  <button
-                    disabled={disabled || !(notes[key]?.trim().length >= 3)}
-                    className={button}
-                    onClick={() => void act("hold", key, r)}
-                  >
-                    Zahlung / Einwand klären
-                  </button>
-                  <button
-                    disabled={disabled}
-                    className={button + " bg-amber-200 hover:bg-amber-300"}
-                    onClick={() => void act("court", key, r)}
-                  >
-                    Gelber Brief · nur vormerken
-                  </button>
-                  <button
-                    disabled={disabled}
-                    className={
-                      button + " bg-slate-900 hover:bg-slate-800 text-white"
-                    }
-                    onClick={() => setPreview(preview === key ? "" : key)}
-                  >
-                    E-Mail prüfen
-                  </button>
-                </div>
-                {preview === key && (
-                  <div className="space-y-4 rounded-xl border p-4">
-                    <p>
-                      An {r.to} · Originalrechnung {key}.pdf
+                ))
+              )}
+            </header>
+            {evidence && typeof evidence !== "string" && (
+              <Briefing row={row} r={evidence} disabled />
+            )}
+          </article>
+        )}
+        {row &&
+          evidence &&
+          typeof evidence !== "string" &&
+          !evidence.risks.length &&
+          (() => {
+            const key = row.key,
+              r = evidence;
+            const disabled = busy || Date.now() >= deadline;
+            return (
+              <article
+                key={key}
+                className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+              >
+                <header className="flex flex-wrap items-center justify-between gap-4 bg-[#172c40] p-5 text-white md:px-7">
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
+                    <p className="text-sm font-semibold text-teal-200">
+                      Anruf bereit · #{key}
+                      {r.prepayment && " · Vorkasse – Versand nach Zahlung"}
                     </p>
-                    <strong>{r.subject}</strong>
-                    <p className="whitespace-pre-wrap">{r.body}</p>
+                    <h2 className="my-1 text-2xl font-bold tracking-tight">
+                      {row.name}
+                    </h2>
+                    <p className="text-sm text-slate-200">
+                      Bestellt am{" "}
+                      {new Date(row.date).toLocaleDateString("de-DE", {
+                        timeZone: "Europe/Berlin",
+                      })}{" "}
+                      · {row.stage}
+                    </p>
+                  </div>
+                  <div className="sm:text-right">
+                    <p className="text-xs uppercase tracking-widest text-slate-200">
+                      Noch offen
+                    </p>
+                    <p className="text-3xl font-semibold tabular-nums">
+                      {(row.cents / 100).toLocaleString("de-DE", {
+                        style: "currency",
+                        currency: "EUR",
+                      })}
+                    </p>
+                    <a
+                      href={row.invoice}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-2 text-sm text-teal-200 hover:underline"
+                    >
+                      Rechnung öffnen
+                      <ExternalLink size={14} />
+                    </a>
+                  </div>
+                </header>
+                <Briefing
+                  row={row}
+                  r={r}
+                  disabled={disabled}
+                  call={(t) => void dial(key, r, t)}
+                />
+                <div className="space-y-3 border-t p-5 md:px-7">
+                  <label className="block font-bold" htmlFor={key}>
+                    Gesprächsnotiz
+                  </label>
+                  <textarea
+                    id={key}
+                    maxLength={360}
+                    className="w-full rounded-xl border p-3"
+                    aria-label={"Notiz " + key}
+                    placeholder="Gesprächsnotiz, z. B. Zahlung innerhalb von 24 Stunden zugesagt"
+                    value={notes[key] || ""}
+                    onChange={(e) =>
+                      setNotes({ ...notes, [key]: e.target.value })
+                    }
+                  />
+                  <p className="text-xs">
+                    Jeder Abschluss pausiert weitere automatische Mahnungen bis
+                    zur manuellen Prüfung.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      disabled={disabled || !(notes[key]?.trim().length >= 3)}
+                      className={button}
+                      onClick={() => void act("note", key, r)}
+                    >
+                      Notiz speichern & weiter
+                    </button>
+                    <button
+                      disabled={disabled || !(notes[key]?.trim().length >= 3)}
+                      className={button}
+                      onClick={() => void act("hold", key, r)}
+                    >
+                      Zahlung / Einwand klären
+                    </button>
+                    <button
+                      disabled={disabled}
+                      className={button + " bg-amber-200 hover:bg-amber-300"}
+                      onClick={() => void act("court", key, r)}
+                    >
+                      Gelber Brief · nur vormerken
+                    </button>
                     <button
                       disabled={disabled}
                       className={
                         button + " bg-slate-900 hover:bg-slate-800 text-white"
                       }
-                      onClick={() => void act("send", key, r)}
+                      onClick={() => setPreview(preview === key ? "" : key)}
                     >
-                      E-Mail jetzt senden
+                      E-Mail prüfen
                     </button>
                   </div>
-                )}
-              </div>
-            </article>
-          );
-        })}
-        {!!(held.length + waiting.length) && (
-          <details className="rounded-xl border bg-white p-5">
-            <summary className="cursor-pointer font-semibold">
-              Keine Kontaktfreigabe · {held.length + waiting.length}{" "}
-              Einzelprüfungen
-            </summary>
-            <p className="my-3 text-sm text-slate-600">
-              {list?.withheld} weitere Fälle wurden bereits bei der Vorauswahl
-              zurückgestellt.
-            </p>
-            {[...held, ...waiting].map((row) => {
-              const r = checks[row.key];
-              const title = (
-                <span className="text-sm">
-                  <b>
-                    #{row.key} · {row.name}
-                  </b>{" "}
-                  —{" "}
-                  {!r
-                    ? "Prüfung läuft"
-                    : typeof r === "string"
-                      ? r
-                      : r.risks.join(" · ")}
-                </span>
-              );
-              return r && typeof r !== "string" ? (
-                <details key={row.key} className="border-t py-3">
-                  <summary className="cursor-pointer">{title}</summary>
-                  <Briefing r={r} row={row} disabled />
-                </details>
-              ) : (
-                <p key={row.key} className="border-t py-3">
-                  {title}
-                </p>
-              );
-            })}
-          </details>
-        )}
+                  {preview === key && (
+                    <div className="space-y-4 rounded-xl border p-4">
+                      <p>
+                        An {r.to} · Originalrechnung {key}.pdf
+                      </p>
+                      <strong>{r.subject}</strong>
+                      <p className="whitespace-pre-wrap">{r.body}</p>
+                      <button
+                        disabled={disabled}
+                        className={
+                          button + " bg-slate-900 hover:bg-slate-800 text-white"
+                        }
+                        onClick={() => void act("send", key, r)}
+                      >
+                        E-Mail jetzt senden
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })()}
       </div>
     </main>
   );
