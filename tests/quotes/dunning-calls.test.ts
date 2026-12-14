@@ -6,6 +6,7 @@ import type {
 } from "../../src/lib/ops/dunning";
 import {
   callQueue,
+  canClarifyByPhone,
   deliveryCheck,
   olderThanTwoMonths,
   reminder,
@@ -65,6 +66,13 @@ test("newest first with or without prior email", () => {
     /^Bevorstehendes Gerichtsverfahren/,
   );
   assert.match(reminder(past, true).body, /123,45/);
+  assert.match(reminder(past, true).html, /Mika Zangane/);
+  assert.match(reminder(past, true).html, /tel:\+4921154257240/);
+  assert.doesNotMatch(
+    reminder({ ...base, easybillInvoiceNumber: "<img onerror=alert()>" }, true)
+      .html,
+    /onerror=alert\(\)>/,
+  );
 });
 test("paid, blocked, submitted and nominated stay out even if otherwise eligible", () => {
   for (const change of [
@@ -269,4 +277,39 @@ test("December prepayment calls allow pending delivery but guard other terms", (
     deliveryCheck({ ...pending, carrierDeliveryConfirmed: true }, [], today),
     "delivered",
   );
+});
+
+test("exclusions count each order once without exposing contact data", () => {
+  const q = callQueue(
+    {
+      ...dashboard,
+      cases: [
+        base,
+        { ...base, key: "A", paused: true, customerReplied: true },
+        { ...base, key: "B", stopTag: true },
+      ],
+    },
+    today,
+  );
+  assert.deepEqual(Object.values(q.excluded).flat().sort(), ["A", "B"]);
+  assert.equal(q.withheld, 2);
+});
+test("negative Easybill entry only qualifies for clarification without other payment evidence", () => {
+  const c = {
+    ...base,
+    bankPaymentsCents: 0,
+    reviewedPaymentCents: 0,
+    orderTotalCents: 12345,
+  };
+  assert.ok(canClarifyByPhone(c, 12345, -12345));
+  for (const patch of [
+    { financialStatus: "partially_paid" },
+    { bankPaymentsCents: 1 },
+    { reviewedPaymentCents: 1 },
+    { paymentReviewNote: "check" },
+    { orderTotalCents: 12346 },
+  ])
+    assert.ok(!canClarifyByPhone({ ...c, ...patch }, 12345, -12345));
+  assert.ok(!canClarifyByPhone(c, 12345, 100));
+  assert.ok(!canClarifyByPhone(c, 12346, -100));
 });

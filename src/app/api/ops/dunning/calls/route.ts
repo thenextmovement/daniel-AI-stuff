@@ -64,6 +64,10 @@ export async function POST(req: NextRequest) {
     if (!c) return fail("Fall nicht mehr verfügbar. Bitte neu abgleichen.");
     const r = await review(c, p.action === "review" && p.brief === true);
     if (p.action === "review") return NextResponse.json(r);
+    if (r.phoneOnly && !["note", "hold"].includes(p.action))
+      return fail(
+        "Betrag ungeklärt. Nur Gesprächsnotizen und Klärung möglich.",
+      );
     if (r.hash !== p.hash || r.risks.length || Date.now() >= deadline)
       return fail("Stand geändert oder gesperrt. Neu prüfen.");
     const note = String(p.note || "").trim();
@@ -73,7 +77,8 @@ export async function POST(req: NextRequest) {
     )
       return fail("Bitte Gesprächsnotiz prüfen.");
     const sending = p.action === "send";
-    if (sending && p.confirm !== r.to) return fail("Empfänger prüfen.");
+    if (sending && p.confirm !== [r.to, ...r.cc].join(", "))
+      return fail("Empfänger prüfen.");
     const pdf = sending ? await invoicePDF(c) : null;
     const id = randomUUID();
     const reason =
@@ -140,7 +145,8 @@ export async function POST(req: NextRequest) {
       const response = await api("sendMail", {
         message: {
           subject: r.subject,
-          body: { contentType: "Text", content: r.body },
+          body: { contentType: "HTML", content: r.html },
+          ccRecipients: r.cc.map((address) => ({ emailAddress: { address } })),
           toRecipients: [{ emailAddress: { address: r.to } }],
           attachments: [
             {
@@ -162,7 +168,8 @@ export async function POST(req: NextRequest) {
             "mailFolders/sentitems/messages?" +
               new URLSearchParams({
                 $filter: "subject eq '" + r.subject.replaceAll("'", "''") + "'",
-                $select: "toRecipients,isDraft,hasAttachments,sentDateTime",
+                $select:
+                  "toRecipients,ccRecipients,isDraft,hasAttachments,sentDateTime",
               }),
           )
         ).json();
@@ -172,11 +179,17 @@ export async function POST(req: NextRequest) {
               isDraft: boolean;
               hasAttachments: boolean;
               sentDateTime: string;
+              ccRecipients: { emailAddress: { address: string } }[];
               toRecipients: { emailAddress: { address: string } }[];
             }) =>
               !m.isDraft &&
               m.hasAttachments &&
               Date.parse(m.sentDateTime) > Date.now() - 120000 &&
+              m.ccRecipients
+                .map((x) => x.emailAddress.address.toLowerCase())
+                .sort()
+                .join(",") === r.cc.join(",") &&
+              m.toRecipients.length === 1 &&
               m.toRecipients[0]?.emailAddress.address.toLowerCase() === r.to,
           )
         ) {

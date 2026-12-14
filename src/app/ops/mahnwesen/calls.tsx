@@ -25,7 +25,12 @@ type Row = {
   invoice: string;
   notes: { note: string }[];
 };
-type List = { rows: Row[]; withheld: number; bank: string };
+type List = {
+  rows: Row[];
+  excluded?: Record<string, string[]>;
+  withheld: number;
+  bank: string;
+};
 async function request<T>(
   action: string,
   fields: Record<string, unknown> = {},
@@ -113,7 +118,12 @@ export function Calls() {
       return;
     if (
       action === "send" &&
-      !confirm("Einmalig an " + r.to + " mit Originalrechnung senden?")
+      !confirm(
+        "Einmalig an " +
+          r.to +
+          (r.cc.length ? " (CC: " + r.cc.join(", ") + ")" : "") +
+          " mit Originalrechnung senden?",
+      )
     )
       return;
     setBusy(true);
@@ -124,7 +134,7 @@ export function Calls() {
         key,
         hash: r.hash,
         note: notes[key],
-        confirm: r.to,
+        confirm: [r.to, ...r.cc].join(", "),
       });
       setResult(key + " · " + data.result + " · Automatik pausiert");
       setSelected(rows[index + 1]?.key ?? rows[index - 1]?.key ?? "");
@@ -161,12 +171,19 @@ export function Calls() {
     setSelected(key);
     setPreview("");
   }
+  function phoneOnly(item: Row) {
+    const r = checks[item.key];
+    return typeof r !== "string" && r?.phoneOnly;
+  }
+  const clarify = ready.filter(phoneOnly).length;
   function status(item: Row) {
     return waiting.includes(item)
       ? "Prüfung läuft"
       : held.includes(item)
         ? "Nicht kontaktieren"
-        : "Anruf bereit";
+        : phoneOnly(item)
+          ? "Nur Zahlung klären"
+          : "Anruf bereit";
   }
   return (
     <main className="min-h-screen bg-[#f2f5f8] px-4 py-6 text-slate-900 sm:px-7">
@@ -220,7 +237,10 @@ export function Calls() {
             className="flex flex-wrap gap-3 text-sm font-medium"
           >
             <span className="rounded-full bg-teal-100 px-4 py-2 text-teal-900">
-              {ready.length} freigegeben
+              {ready.length - clarify} reguläre Anrufe
+            </span>
+            <span className="rounded-full bg-sky-100 px-4 py-2 text-sky-950">
+              {clarify} nur telefonisch klären
             </span>
             <span className="rounded-full bg-white px-4 py-2">
               {waiting.length} in Prüfung
@@ -228,9 +248,31 @@ export function Calls() {
             <span className="rounded-full bg-slate-200 px-4 py-2">
               {held.length} nicht kontaktieren
             </span>
-            <span className="self-center text-slate-600">
-              {list.withheld} weitere Fälle außerhalb der Anrufliste
-            </span>
+            <details className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3">
+              <summary className="cursor-pointer font-semibold">
+                {rows.length} Fälle in der Liste · Warum sind {list.withheld}{" "}
+                weitere ausgeblendet?
+              </summary>
+              <p className="my-3 text-slate-600">
+                Diese Bestellungen sind ebenfalls über zwei Monate alt. Pro Fall
+                steht hier der erste Grund, der einen Anruf verhindert.
+              </p>
+              {Object.entries(list.excluded || {})
+                .sort((a, b) => b[1].length - a[1].length)
+                .map(([reason, keys]) => (
+                  <div
+                    key={reason}
+                    className="grid gap-1 border-t py-2 sm:grid-cols-[18rem_1fr]"
+                  >
+                    <strong>
+                      {keys.length} · {reason}
+                    </strong>
+                    <span className="font-normal text-slate-600">
+                      {keys.map((k) => "#" + k).join(" · ")}
+                    </span>
+                  </div>
+                ))}
+            </details>
           </div>
         ) : (
           !error && (
@@ -337,7 +379,7 @@ export function Calls() {
                 <header className="flex flex-wrap items-center justify-between gap-4 bg-[#172c40] p-5 text-white md:px-7">
                   <div className="min-w-0 [overflow-wrap:anywhere]">
                     <p className="text-sm font-semibold text-teal-200">
-                      Anruf bereit · #{key}
+                      {status(row)} · #{key}
                       {r.prepayment && " · Vorkasse – Versand nach Zahlung"}
                     </p>
                     <h2 className="my-1 text-2xl font-bold tracking-tight">
@@ -353,7 +395,9 @@ export function Calls() {
                   </div>
                   <div className="sm:text-right">
                     <p className="text-xs uppercase tracking-widest text-slate-200">
-                      Noch offen
+                      {r.phoneOnly
+                        ? "Bestellwert · Restbetrag ungeklärt"
+                        : "Noch offen"}
                     </p>
                     <p className="text-3xl font-semibold tabular-nums">
                       {(row.cents / 100).toLocaleString("de-DE", {
@@ -372,6 +416,15 @@ export function Calls() {
                     </a>
                   </div>
                 </header>
+                {r.phoneOnly && (
+                  <p className="bg-sky-50 px-6 py-4 text-sky-950">
+                    <strong>Nur Zahlung klären.</strong> Easybill zeigt einen
+                    negativen Zahlungsbetrag. OPS hat keinen Zahlungseingang
+                    zugeordnet. Bitte nach Zahlungsdatum und Verwendungszweck
+                    fragen. Keinen Betrag anmahnen, keine E-Mail und keinen
+                    gelben Brief auslösen.
+                  </p>
+                )}
                 <Briefing
                   row={row}
                   r={r}
@@ -412,30 +465,48 @@ export function Calls() {
                     >
                       Zahlung / Einwand klären
                     </button>
-                    <button
-                      disabled={disabled}
-                      className={button + " bg-amber-200 hover:bg-amber-300"}
-                      onClick={() => void act("court", key, r)}
-                    >
-                      Gelber Brief · nur vormerken
-                    </button>
-                    <button
-                      disabled={disabled}
-                      className={
-                        button + " bg-slate-900 hover:bg-slate-800 text-white"
-                      }
-                      onClick={() => setPreview(preview === key ? "" : key)}
-                    >
-                      E-Mail prüfen
-                    </button>
+                    {!r.phoneOnly && (
+                      <>
+                        <button
+                          disabled={disabled}
+                          className={
+                            button + " bg-amber-200 hover:bg-amber-300"
+                          }
+                          onClick={() => void act("court", key, r)}
+                        >
+                          Gelber Brief · nur vormerken
+                        </button>
+                        <button
+                          disabled={disabled}
+                          className={
+                            button +
+                            " bg-slate-900 hover:bg-slate-800 text-white"
+                          }
+                          onClick={() => setPreview(preview === key ? "" : key)}
+                        >
+                          E-Mail-Vorschau öffnen
+                        </button>
+                      </>
+                    )}
                   </div>
-                  {preview === key && (
+                  {!r.phoneOnly && preview === key && (
                     <div className="space-y-4 rounded-xl border p-4">
                       <p>
-                        An {r.to} · Originalrechnung {key}.pdf
+                        <b>An</b> {r.to}
+                        <br />
+                        <b>CC</b>{" "}
+                        {r.cc.join(", ") ||
+                          "Keine weiteren bestätigten Empfänger"}
+                        <br />
+                        Originalrechnung {key}.pdf · Mika Zangane
                       </p>
                       <strong>{r.subject}</strong>
-                      <p className="whitespace-pre-wrap">{r.body}</p>
+                      <iframe
+                        sandbox=""
+                        title="E-Mail-Vorschau"
+                        className="h-[540px] w-full rounded-lg border"
+                        srcDoc={r.html}
+                      />
                       <button
                         disabled={disabled}
                         className={
@@ -500,7 +571,11 @@ function Briefing({
           )}
         </div>
         <div>
-          <h4 className="font-bold">Warum ist die Rechnung offen?</h4>
+          <h4 className="font-bold">
+            {r.phoneOnly
+              ? "Was sagt der Mailverlauf zur Zahlung?"
+              : "Warum ist die Rechnung offen?"}
+          </h4>
           <p className="mt-1 text-slate-700">
             {b?.reason ||
               (b
@@ -525,9 +600,11 @@ function Briefing({
               Einstieg ins Gespräch
             </h4>
             „
-            {b?.question ||
-              r.overview?.question ||
-              "Ist die Rechnung bei Ihnen angekommen und gibt es dazu noch offene Fragen?"}
+            {r.phoneOnly
+              ? "Können Sie mir sagen, ob die Rechnung schon überwiesen wurde? Falls ja, wann und mit welchem Verwendungszweck?"
+              : b?.question ||
+                r.overview?.question ||
+                "Ist die Rechnung bei Ihnen angekommen und gibt es dazu noch offene Fragen?"}
             “
           </div>
         )}
@@ -619,7 +696,11 @@ function Briefing({
                         (p.kind === "Rechnung" ? "Rechnungseingang" : "")}
                     </strong>
                     <span className="text-xs font-medium text-slate-600">
-                      {p.email === r.to ? "Empfänger der E-Mail" : p.kind}
+                      {p.email === r.to
+                        ? "Empfänger der E-Mail"
+                        : r.cc.includes(p.email)
+                          ? "CC"
+                          : p.kind}
                     </span>
                   </div>
                   <div className="mt-0.5 flex items-center gap-2 select-all text-slate-700">

@@ -1,3 +1,4 @@
+import { MIKA_INSTALLATION_SIGNATURE_HTML } from "./shipping-installation-signature";
 import type { DunningCaseSummary as Entry, DunningDashboard } from "./dunning";
 
 export const deadline = Date.parse("2026-12-17T23:00:00Z");
@@ -38,34 +39,14 @@ export function callQueue(d: DunningDashboard, now = Date.now()) {
       c.state !== "closed" &&
       !["paid", "voided", "refunded"].includes(c.financialStatus),
   );
+  const excluded: Record<string, string[]> = {};
   const rows = remaining
-    .filter(
-      (c) =>
-        ["action_required", "court_review", "scheduled"].includes(c.state) &&
-        c.shopifyOrderId &&
-        c.easybillDocumentId &&
-        c.currency === "EUR" &&
-        (c.daysOverdue || 0) > 0 &&
-        !c.paused &&
-        !c.stopTag &&
-        !c.paymentException &&
-        !c.customerReplied &&
-        !c.preliminaryOnly &&
-        !c.finalReminderWaiting &&
-        !c.insolvencyCheck?.matchCount &&
-        (!c.insolvencyCheck ||
-          c.insolvencyCheck.resultCode === "no_public_notice_found") &&
-        ["pending", "partially_paid"].includes(c.financialStatus) &&
-        c.blockers.every((b) =>
-          [
-            "Nicht im aktuellen Shopify-/Easybill-Live-Kandidatenbestand",
-            "Keine weitere E-Mail-Stufe vorgesehen",
-            "Letzter Versandnachweis für die automatische Fortsetzung fehlt",
-            "Nächste Mahnstufe ist nicht bestimmbar",
-          ].includes(b),
-        ) &&
-        !c.phoneCalls?.some((p) => p.note.startsWith("[Telefonaktion 12/26]")),
-    )
+    .filter((c) => {
+      const reason = exclusion(c);
+      if (!reason) return true;
+      (excluded[reason] ??= []).push(c.key);
+      return false;
+    })
     .sort(
       (a, b) =>
         Date.parse(b.orderCreatedAt!) - Date.parse(a.orderCreatedAt!) ||
@@ -73,6 +54,7 @@ export function callQueue(d: DunningDashboard, now = Date.now()) {
     );
   return {
     rows,
+    excluded,
     withheld: remaining.length - rows.length,
     bank: h.bankObservedAt,
   };
@@ -105,10 +87,24 @@ export function reminder(c: Entry, hasReminder: boolean) {
       amount +
       "\nVerwendungszweck: " +
       c.orderNumber,
-    "Falls Sie bereits bezahlt haben oder Einwände bestehen, melden Sie sich bitte umgehend bei uns, damit wir das gemeinsam klären können.",
-    "Mit freundlichen Grüßen\nIhr NEONTRIP-Team\nDARA NOVA GmbH",
+    "Falls Sie bereits bezahlt haben oder Einwände bestehen, melden Sie sich bitte umgehend bei uns, damit wir das gemeinsam klären können. Sie erreichen mich telefonisch unter +49 211 54257240 oder per Antwort auf diese E-Mail.",
+    "Mit freundlichen Grüßen\nMika Zangane\nDARA NOVA GmbH",
   ].join("\n\n");
-  return { subject, body };
+  const html =
+    body
+      .split("\n\n")
+      .map(
+        (p) =>
+          '<p style="font:15px/1.5 Arial,sans-serif;margin:0 0 16px">' +
+          p
+            .replaceAll("&", "&amp;")
+            .replaceAll("<", "&lt;")
+            .replaceAll(">", "&gt;")
+            .replaceAll("\n", "<br>") +
+          "</p>",
+      )
+      .join("") + MIKA_INSTALLATION_SIGNATURE_HTML;
+  return { subject, body, html };
 }
 
 // Confirmed advance-payment terms apply only to this December phone campaign.
@@ -129,4 +125,65 @@ export function deliveryCheck(
   )
     return "check";
   return "prepayment";
+}
+
+function exclusion(c: Entry) {
+  if (c.stopTag)
+    return c.blockers.some(
+      (b) => b.includes("Shopify-Tag") && b.includes("Inkasso"),
+    )
+      ? "Inkasso in Shopify vermerkt"
+      : "Kontaktsperre in Shopify";
+  if (c.paused || c.state === "paused") return "In OPS pausiert";
+  if (
+    c.insolvencyCheck?.matchCount ||
+    (c.insolvencyCheck &&
+      c.insolvencyCheck.resultCode !== "no_public_notice_found")
+  )
+    return "Insolvenzprüfung klären";
+  if (
+    c.paymentException ||
+    c.blockers.some((b) => /Zahlungszuordnung|Mögliche Zahlung/.test(b))
+  )
+    return "Zahlung oder Teilzahlung zuordnen";
+  if (c.customerReplied) return "Kundenantwort prüfen";
+  if (c.preliminaryOnly)
+    return c.blockers.some((b) => b.includes("Bestandskundenschutz"))
+      ? "Bestandskundenschutz"
+      : "Mahnstufe manuell prüfen";
+  if (!c.easybillDocumentId) return "Easybill-Beleg fehlt";
+  if (!c.shopifyOrderId || c.currency !== "EUR")
+    return "Bestellung oder Währung prüfen";
+  if (!((c.daysOverdue || 0) > 0) || c.finalReminderWaiting)
+    return "Frist noch offen oder Fälligkeit unklar";
+  if (c.phoneCalls?.some((p) => p.note.startsWith("[Telefonaktion 12/26]")))
+    return "In dieser Telefonaktion bearbeitet";
+  if (
+    !["action_required", "court_review", "scheduled"].includes(c.state) ||
+    !["pending", "partially_paid"].includes(c.financialStatus) ||
+    !c.blockers.every((b) =>
+      [
+        "Nicht im aktuellen Shopify-/Easybill-Live-Kandidatenbestand",
+        "Keine weitere E-Mail-Stufe vorgesehen",
+        "Letzter Versandnachweis für die automatische Fortsetzung fehlt",
+        "Nächste Mahnstufe ist nicht bestimmbar",
+      ].includes(b),
+    )
+  )
+    return "Status im Mahnwesen prüfen";
+  return null;
+}
+
+export function canClarifyByPhone(c: Entry, amount: number, paid: number) {
+  return (
+    Number.isSafeInteger(paid) &&
+    paid < 0 &&
+    amount === c.amountCents &&
+    amount === c.orderTotalCents &&
+    c.financialStatus === "pending" &&
+    c.bankPaymentsCents === 0 &&
+    c.reviewedPaymentCents === 0 &&
+    !c.lastBankPaymentAt &&
+    !c.paymentReviewNote
+  );
 }

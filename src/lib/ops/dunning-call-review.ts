@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { supabaseRequest } from "@/lib/quotes/supabase-rest";
 import { microsoftGraphToken, requiredEnv } from "./arrival-labels/clients";
 import type { DunningCaseSummary as Entry } from "./dunning";
-import { deliveryCheck, reminder } from "./dunning-calls";
+import { canClarifyByPhone, deliveryCheck, reminder } from "./dunning-calls";
 
 export const digest = (v: unknown) =>
   createHash("sha256").update(JSON.stringify(v)).digest("hex");
@@ -86,9 +86,11 @@ export async function review(c: Entry, brief = false) {
     throw Error("Identität");
   const domain = email.split("@")[1];
   const doc = await (await easy("documents/" + c.easybillDocumentId)).json();
-  // Negative entries can be reviewed internally only. Every action still fails closed.
   const mismatch =
     Number(doc.amount) - Number(doc.paid_amount) !== c.amountCents;
+  const phoneOnly =
+    mismatch &&
+    canClarifyByPhone(c, Number(doc.amount), Number(doc.paid_amount));
   const inspectOnly =
     brief &&
     mismatch &&
@@ -105,7 +107,7 @@ export async function review(c: Entry, brief = false) {
     doc.cancelled_at ||
     doc.currency !== "EUR" ||
     doc.paid_amount == null ||
-    (mismatch && !inspectOnly) ||
+    (mismatch && !inspectOnly && !phoneOnly) ||
     !doc.due_date ||
     !(Date.parse(doc.due_date) < Date.now()) ||
     !/^\d+$/.test(String(doc.customer_id))
@@ -217,12 +219,21 @@ export async function review(c: Entry, brief = false) {
     ?.match(/\[E-MAIL-PRUEFUNG [^\]]+\]([\s\S]*?)\[\/E-MAIL-PRUEFUNG\]/)?.[1]
     ?.trim();
   const billing = new Set<string>();
+  const invoiceCopies = new Set<string>();
   for (const m of messages.values()) {
     if (
       !own(addr(m.from)) ||
       !new RegExp("^Rechnung[- ]+#?" + c.key + "(?:\\s|$)", "i").test(m.subject)
     )
       continue;
+    for (const a of m.ccRecipients.map(addr)) {
+      if (
+        valid(a) &&
+        !own(a) &&
+        (emails.has(a) || (company && a.endsWith("@" + domain)))
+      )
+        invoiceCopies.add(a);
+    }
     for (const person of m.toRecipients) {
       const a = addr(person);
       if (
@@ -233,7 +244,7 @@ export async function review(c: Entry, brief = false) {
         billing.add(a);
     }
   }
-  for (const a of billing) emails.add(a);
+  for (const a of [...billing, ...invoiceCopies]) emails.add(a);
   const threads = new Set(
     [...messages.values()]
       .filter(
@@ -279,7 +290,7 @@ export async function review(c: Entry, brief = false) {
     });
   const risks = new Set<string>(),
     events: string[] = [];
-  if (inspectOnly) risks.add("Easybill-Saldo abweichend");
+  if (inspectOnly && !phoneOnly) risks.add("Easybill-Saldo abweichend");
   const mails: {
     day: string;
     out: boolean;
@@ -325,8 +336,24 @@ export async function review(c: Entry, brief = false) {
     JSON.stringify([customer.emails, customer.email])
       .toLowerCase()
       .match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/g) || [];
-  if (billing.size > 1) risks.add("Mehrere Rechnungsempfänger prüfen");
-  const to = billing.size === 1 ? [...billing][0] : email;
+  const to = [...billing].sort()[0] || email;
+  const cc = [...new Set([email, ...billing, ...invoiceCopies])]
+    .filter((a) => a !== to)
+    .sort();
+  for (const a of [to, ...cc]) {
+    if (a === email) continue;
+    const stop = await supabaseRequest<unknown[]>(
+      "lead_followup_plans",
+      {},
+      {
+        select: "id",
+        customer_email: "eq." + a,
+        contactability_status: "eq.do_not_contact",
+        limit: 1,
+      },
+    );
+    if (stop.length) risks.add("Kontaktsperre");
+  }
   if (
     invoiceEmails.length &&
     !invoiceEmails.includes(to) &&
@@ -465,6 +492,7 @@ export async function review(c: Entry, brief = false) {
   if (delivery === "check")
     risks.add("Zahlungsbedingungen und Lieferung prüfen");
   const data = {
+    phoneOnly,
     prepayment: delivery === "prepayment",
     emails: [...emails].sort(),
     phones: [...phones.values()].sort(),
@@ -482,6 +510,7 @@ export async function review(c: Entry, brief = false) {
       : "Keine zugeordnete E-Mail gefunden",
     risks: [...risks],
     to,
+    cc,
     ...reminder(c, reminders > 0),
   };
   return {
@@ -492,6 +521,7 @@ export async function review(c: Entry, brief = false) {
       data,
       c.key,
       c.amountCents,
+      doc.paid_amount,
       c.pauseSnapshotHash,
       c.easybillDocumentId,
       related.map((m) => m.id),
