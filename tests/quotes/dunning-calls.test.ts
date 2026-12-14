@@ -200,3 +200,50 @@ test("Überblick bei KI-Ausfall verbindet Rechnungsversand und Kundenwunsch ohne
   assert.doesNotMatch(x.story, /Maria/);
   assert.match(x.question, /08.09./);
 });
+test("Nur bei 404 alternativer strukturierter Abruf mit identischem Verlauf", async () => {
+  const old = process.env.COMPANY_BRAIN_OPENAI_API_KEY,
+    original = global.fetch;
+  process.env.COMPANY_BRAIN_OPENAI_API_KEY = "test";
+  const m = {
+    out: false,
+    day: "10.12.",
+    subject: "AW",
+    party: "Kunde",
+    text: "Bitte Kopie senden.",
+  };
+  const calls: any[] = [];
+  try {
+    global.fetch = async (url, options) => {
+      calls.push([String(url), JSON.parse(String(options?.body))]);
+      return calls.length === 1
+        ? new Response(null, { status: 404 })
+        : Response.json({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    verlauf: "Kopie erbeten",
+                    grund: "",
+                    beleg: "",
+                    nummer: 0,
+                    frage: "Angekommen?",
+                  }),
+                },
+              },
+            ],
+          });
+    };
+    assert.equal(
+      (await summarize("NEONT1", "404-test", [m]))?.story,
+      "Kopie erbeten",
+    );
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1][0], "https://api.openai.com/v1/chat/completions");
+    assert.equal(calls[1][1].store, false);
+    assert.equal(calls[1][1].messages[1].content, calls[0][1].input);
+  } finally {
+    global.fetch = original;
+    if (old === undefined) delete process.env.COMPANY_BRAIN_OPENAI_API_KEY;
+    else process.env.COMPANY_BRAIN_OPENAI_API_KEY = old;
+  }
+});
