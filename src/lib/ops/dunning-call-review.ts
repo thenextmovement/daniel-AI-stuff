@@ -197,6 +197,28 @@ export async function review(c: Entry) {
       path = page["@odata.nextLink"] || "";
     }
   }
+  // Preserve the last reviewed correspondence separately from newly found messages.
+  const prior = c.pauseNote
+    ?.match(/\[E-MAIL-PRUEFUNG [^\]]+\]([\s\S]*?)\[\/E-MAIL-PRUEFUNG\]/)?.[1]
+    ?.trim();
+  const billing = new Set<string>();
+  for (const m of messages.values()) {
+    if (
+      !own(addr(m.from)) ||
+      !new RegExp("^Rechnung[- ]+#?" + c.key + "(?:\\s|$)", "i").test(m.subject)
+    )
+      continue;
+    for (const person of m.toRecipients) {
+      const a = addr(person);
+      if (
+        valid(a) &&
+        !own(a) &&
+        (emails.has(a) || (company && a.endsWith("@" + domain)))
+      )
+        billing.add(a);
+    }
+  }
+  for (const a of billing) emails.add(a);
   const threads = new Set(
     [...messages.values()]
       .filter(
@@ -243,7 +265,13 @@ export async function review(c: Entry) {
     JSON.stringify([customer.emails, customer.email])
       .toLowerCase()
       .match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/g) || [];
-  if (invoiceEmails.length && !invoiceEmails.includes(email))
+  if (billing.size > 1) risks.add("Mehrere Rechnungsempfänger prüfen");
+  const to = billing.size === 1 ? [...billing][0] : email;
+  if (
+    invoiceEmails.length &&
+    !invoiceEmails.includes(to) &&
+    !invoiceEmails.includes(email)
+  )
     risks.add("Rechnungsempfänger prüfen");
   let last = "",
     sent = 0,
@@ -251,6 +279,8 @@ export async function review(c: Entry) {
     reminders = 0;
   for (const m of related) {
     const out = own(addr(m.from));
+    const other = m.subject.toUpperCase().match(/NEONT\d+/g);
+    if (other && !other.includes(c.key)) continue;
     const content = m.body.content.split(
       /\n(?:Von:|From:|Am .+ schrieb|On .+ wrote:|--+Original)/i,
     )[0];
@@ -346,7 +376,7 @@ export async function review(c: Entry) {
       " Zahlungsaufforderungen im Postfach. " +
       (last ? "Letzte Antwort „" + last + "“" : "Keine Antwort gefunden."),
     risks: [...risks],
-    to: email,
+    to,
     ...reminder(c, reminders > 0),
   };
   return {

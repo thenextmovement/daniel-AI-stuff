@@ -193,6 +193,9 @@ export function Calls() {
                     ? r
                     : r.risks.join(", ")}{" "}
                 · Kein Kontakt
+                {r && typeof r !== "string" && (
+                  <span className="block mt-2">{r.summary}</span>
+                )}
               </p>
             );
           const disabled = busy || Date.now() >= deadline;
