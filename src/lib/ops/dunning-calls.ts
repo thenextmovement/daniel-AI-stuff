@@ -42,7 +42,7 @@ export function callQueue(d: DunningDashboard, now = Date.now()) {
   const excluded: Record<string, string[]> = {};
   const rows = remaining
     .filter((c) => {
-      const reason = exclusion(c);
+      const reason = exclusion(c, now);
       if (!reason) return true;
       (excluded[reason] ??= []).push(c.key);
       return false;
@@ -127,7 +127,55 @@ export function deliveryCheck(
   return "prepayment";
 }
 
-function exclusion(c: Entry) {
+// The conditional in our acknowledgement does not itself grant deferred payment.
+export function reviewedTerms(text: string) {
+  return text
+    .replace(/\s+/g, " ")
+    .replace(
+      "Zahlbar sofort. Falls wir Ihnen schriftlich eine Zahlung nach Zustellung bestätigt haben, gilt stattdessen diese Vereinbarung.",
+      "Zahlbar sofort.",
+    );
+}
+
+// Individually reviewed on 14 Dec. Only for phone clarification in this campaign.
+const callbacks: Record<string, [string, string, string, number, number]> = {
+  NEONT4581: ["8439288856843", "3645119203", "#NEONT4581", 134232, 2],
+  NEONT4586: ["8442136297739", "3647234356", "#NEONT4586", 4760, 0],
+  NEONT4705: ["8527572336907", "3682069637", "PF-NEONT4705-1", 161483, 0],
+  NEONT4733: ["8557073563915", "3691838145", "PF-NEONT4733", 117572, 0],
+};
+export function reviewedInquiry(c: Entry, now = Date.now()) {
+  const match = callbacks[c.key];
+  if (!match || now >= deadline || !c.preliminaryOnly) return false;
+  const [order, doc, number, amount, version] = match;
+  const final = c.key === "NEONT4581";
+  const expected = final
+    ? [
+        "Automatik ausgeschlossen: final_stage_review",
+        "Keine weitere E-Mail-Stufe vorgesehen",
+      ]
+    : [
+        "Versand blockiert: Bestandskundenschutz: bezahlter Vorauftrag derselben Firma",
+        "Automatischer Versand blockiert; letzten Prüfgrund prüfen",
+      ];
+  return (
+    c.shopifyOrderId === order &&
+    c.easybillDocumentId === doc &&
+    c.easybillInvoiceNumber === number &&
+    c.amountCents === amount &&
+    c.orderTotalCents === amount &&
+    c.pauseVersion === version &&
+    c.state === (final ? "court_review" : "data_issue") &&
+    c.blockers.length === expected.length &&
+    expected.every((b) => c.blockers.includes(b)) &&
+    c.financialStatus === "pending" &&
+    c.bankPaymentsCents === 0 &&
+    c.reviewedPaymentCents === 0 &&
+    !c.lastBankPaymentAt &&
+    !c.paymentReviewNote
+  );
+}
+function exclusion(c: Entry, now: number) {
   if (c.stopTag)
     return c.blockers.some(
       (b) => b.includes("Shopify-Tag") && b.includes("Inkasso"),
@@ -147,7 +195,8 @@ function exclusion(c: Entry) {
   )
     return "Zahlung oder Teilzahlung zuordnen";
   if (c.customerReplied) return "Kundenantwort prüfen";
-  if (c.preliminaryOnly)
+  const inquiry = reviewedInquiry(c, now);
+  if (c.preliminaryOnly && !inquiry)
     return c.blockers.some((b) => b.includes("Bestandskundenschutz"))
       ? "Bestandskundenschutz"
       : "Mahnstufe manuell prüfen";
@@ -158,6 +207,7 @@ function exclusion(c: Entry) {
     return "Frist noch offen oder Fälligkeit unklar";
   if (c.phoneCalls?.some((p) => p.note.startsWith("[Telefonaktion 12/26]")))
     return "In dieser Telefonaktion bearbeitet";
+  if (inquiry) return null;
   if (
     !["action_required", "court_review", "scheduled"].includes(c.state) ||
     !["pending", "partially_paid"].includes(c.financialStatus) ||

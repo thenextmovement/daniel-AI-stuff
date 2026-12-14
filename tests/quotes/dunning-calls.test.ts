@@ -8,6 +8,7 @@ import {
   callQueue,
   canClarifyByPhone,
   deliveryCheck,
+  reviewedTerms,
   olderThanTwoMonths,
   reminder,
 } from "../../src/lib/ops/dunning-calls";
@@ -312,4 +313,55 @@ test("negative Easybill entry only qualifies for clarification without other pay
     assert.ok(!canClarifyByPhone({ ...c, ...patch }, 12345, -12345));
   assert.ok(!canClarifyByPhone(c, 12345, 100));
   assert.ok(!canClarifyByPhone(c, 12346, -100));
+});
+test("reviewed callbacks expire and never bypass holds, payment or a changed document", () => {
+  const c = {
+    ...base,
+    key: "NEONT4586",
+    shopifyOrderId: "8442136297739",
+    easybillDocumentId: "3647234356",
+    easybillInvoiceNumber: "#NEONT4586",
+    amountCents: 4760,
+    orderTotalCents: 4760,
+    pauseVersion: 0,
+    bankPaymentsCents: 0,
+    reviewedPaymentCents: 0,
+    preliminaryOnly: true,
+    state: "data_issue",
+    blockers: [
+      "Versand blockiert: Bestandskundenschutz: bezahlter Vorauftrag derselben Firma",
+      "Automatischer Versand blockiert; letzten Prüfgrund prüfen",
+    ],
+  } as DunningCaseSummary;
+  const check = (patch: Partial<DunningCaseSummary>, now = today) =>
+    callQueue({ ...dashboard, cases: [{ ...c, ...patch }] }, now).rows.length;
+  assert.equal(check({}), 1);
+  for (const patch of [
+    { paused: true },
+    { customerReplied: true },
+    { bankPaymentsCents: 1 },
+    { easybillDocumentId: "999" },
+    { blockers: [...c.blockers, "Stop"] },
+    { pauseVersion: 1 },
+    { key: "NEONT7777" },
+  ])
+    assert.equal(check(patch), 0);
+  assert.equal(check({}, Date.parse("2026-12-18")), 0);
+});
+
+test("immediate payment boilerplate preserves any separate deferred agreement", () => {
+  const terms =
+    "Zahlbar sofort. Falls wir Ihnen schriftlich eine Zahlung nach Zustellung bestätigt haben, gilt stattdessen diese Vereinbarung.";
+  assert.equal(
+    deliveryCheck(base, [reviewedTerms(terms)], today),
+    "prepayment",
+  );
+  assert.equal(
+    deliveryCheck(
+      base,
+      [reviewedTerms(terms + " Zahlung nach Lieferung vereinbart.")],
+      today,
+    ),
+    "check",
+  );
 });

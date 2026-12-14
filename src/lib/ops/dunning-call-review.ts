@@ -9,7 +9,13 @@ import { createHash } from "node:crypto";
 import { supabaseRequest } from "@/lib/quotes/supabase-rest";
 import { microsoftGraphToken, requiredEnv } from "./arrival-labels/clients";
 import type { DunningCaseSummary as Entry } from "./dunning";
-import { canClarifyByPhone, deliveryCheck, reminder } from "./dunning-calls";
+import {
+  reviewedInquiry,
+  reviewedTerms,
+  canClarifyByPhone,
+  deliveryCheck,
+  reminder,
+} from "./dunning-calls";
 
 export const digest = (v: unknown) =>
   createHash("sha256").update(JSON.stringify(v)).digest("hex");
@@ -88,9 +94,13 @@ export async function review(c: Entry, brief = false) {
   const doc = await (await easy("documents/" + c.easybillDocumentId)).json();
   const mismatch =
     Number(doc.amount) - Number(doc.paid_amount) !== c.amountCents;
+  const inquiry = reviewedInquiry(c);
+  const proforma = inquiry && doc.number?.startsWith("PF-");
+  const due = doc.due_date || (proforma ? c.dueDate : null);
   const phoneOnly =
-    mismatch &&
-    canClarifyByPhone(c, Number(doc.amount), Number(doc.paid_amount));
+    inquiry ||
+    (mismatch &&
+      canClarifyByPhone(c, Number(doc.amount), Number(doc.paid_amount)));
   const inspectOnly =
     brief &&
     mismatch &&
@@ -99,8 +109,16 @@ export async function review(c: Entry, brief = false) {
   if (
     String(doc.id) !== c.easybillDocumentId ||
     doc.number !== c.easybillInvoiceNumber ||
-    String(doc.number).replace(/^#/, "") !== c.key ||
-    doc.type !== "INVOICE" ||
+    (inquiry &&
+      (mismatch ||
+        doc.paid_amount !== 0 ||
+        doc.cancel_id ||
+        doc.is_archive ||
+        Number(doc.amount) !== c.amountCents)) ||
+    (proforma
+      ? doc.type !== "PROFORMA_INVOICE" || doc.order_number !== "#" + c.key
+      : String(doc.number).replace(/^#/, "") !== c.key ||
+        doc.type !== "INVOICE") ||
     doc.is_draft ||
     doc.paid_at ||
     doc.is_canceled ||
@@ -108,8 +126,8 @@ export async function review(c: Entry, brief = false) {
     doc.currency !== "EUR" ||
     doc.paid_amount == null ||
     (mismatch && !inspectOnly && !phoneOnly) ||
-    !doc.due_date ||
-    !(Date.parse(doc.due_date) < Date.now()) ||
+    !due ||
+    !(Date.parse(due) < Date.now()) ||
     !/^\d+$/.test(String(doc.customer_id))
   )
     throw Error("Saldo");
@@ -214,7 +232,24 @@ export async function review(c: Entry, brief = false) {
       path = page["@odata.nextLink"] || "";
     }
   }
-  // Preserve the last reviewed correspondence separately from newly found messages.
+  let inquiryPhone = false;
+  if (inquiry && c.key === "NEONT4581" && !phones.size) {
+    for (const m of messages.values()) {
+      if (
+        !own(addr(m.from)) ||
+        m.subject !== "Neue Anfrage (mit Design) - Google Ads" ||
+        Date.parse(m.sentDateTime) !== Date.parse("2026-08-06T13:25:27Z")
+      )
+        continue;
+      const lead = m.body.content
+        .replace(/\s+/g, " ")
+        .match(
+          /E-Mail:\s*\|?\s*([^\s|]+)\s*\|?\s*Telefon:\s*\|?\s*([+\d ()\/.-]+)\s*\|?\s*Produkt:/i,
+        );
+      if (lead && lead[1].toLowerCase() === email) phone(lead[2]);
+    }
+    inquiryPhone = phones.size > 0;
+  }
   const prior = c.pauseNote
     ?.match(/\[E-MAIL-PRUEFUNG [^\]]+\]([\s\S]*?)\[\/E-MAIL-PRUEFUNG\]/)?.[1]
     ?.trim();
@@ -408,6 +443,13 @@ export async function review(c: Entry, brief = false) {
       )
         risks.add("Zahlungshinweis");
       if (
+        // The June damage report concerns the stands before the separate August reshipment.
+        !(
+          inquiry &&
+          c.key === "NEONT4586" &&
+          Date.parse(m.sentDateTime) === Date.parse("2026-06-23T09:57:34Z") &&
+          content.includes("Ständer komplett beschädigt")
+        ) &&
         /reklam|widerruf|storn|widerspr|mangel|mängel|defekt|nicht erhalten|anwalt|insolven|nicht mehr kontaktieren/i.test(
           topic,
         )
@@ -415,7 +457,12 @@ export async function review(c: Entry, brief = false) {
         risks.add("Einwand oder Kontaktsperre");
       if (
         Date.parse(m.sentDateTime) >
-        Date.parse(c.lastSentAt || c.invoiceDate || c.orderCreatedAt!)
+        Math.max(
+          Date.parse(c.lastSentAt || c.invoiceDate || c.orderCreatedAt!),
+          inquiry && c.key === "NEONT4586"
+            ? Date.parse("2026-09-21T09:16:00Z")
+            : 0,
+        )
       )
         risks.add("Neue Antwort");
     }
@@ -485,13 +532,19 @@ export async function review(c: Entry, brief = false) {
     [
       String(doc.text || ""),
       String(doc.text_prefix || ""),
-      ...mails.map((m) => m.text),
+      ...mails.map((m) =>
+        inquiry && c.key === "NEONT4733" && m.out
+          ? reviewedTerms(m.text)
+          : m.text,
+      ),
     ],
     Date.now(),
   );
   if (delivery === "check")
     risks.add("Zahlungsbedingungen und Lieferung prüfen");
   const data = {
+    inquiryPhone,
+    inquiry,
     phoneOnly,
     prepayment: delivery === "prepayment",
     emails: [...emails].sort(),

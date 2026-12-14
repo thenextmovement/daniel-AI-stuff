@@ -10,7 +10,7 @@ import {
   MessageCircle,
   ExternalLink,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { review } from "@/lib/ops/dunning-call-review";
 import { deadline } from "@/lib/ops/dunning-calls";
 
@@ -56,13 +56,12 @@ export function Calls() {
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState("");
-  const [preview, setPreview] = useState("");
+  const previewDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     let cancelled = false;
     setList(undefined);
     setError("");
     setChecks({});
-    setPreview("");
     void (async () => {
       const data = await request<List>("list");
       if (cancelled) return;
@@ -142,7 +141,6 @@ export function Calls() {
         (old) =>
           old && { ...old, rows: old.rows.filter((row) => row.key !== key) },
       );
-      setPreview("");
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Status unklar. Nicht wiederholen.",
@@ -169,7 +167,6 @@ export function Calls() {
   const evidence = row && checks[row.key];
   function choose(key: string) {
     setSelected(key);
-    setPreview("");
   }
   function phoneOnly(item: Row) {
     const r = checks[item.key];
@@ -418,11 +415,13 @@ export function Calls() {
                 </header>
                 {r.phoneOnly && (
                   <p className="bg-sky-50 px-6 py-4 text-sky-950">
-                    <strong>Nur Zahlung klären.</strong> Easybill zeigt einen
-                    negativen Zahlungsbetrag. OPS hat keinen Zahlungseingang
-                    zugeordnet. Bitte nach Zahlungsdatum und Verwendungszweck
-                    fragen. Keinen Betrag anmahnen, keine E-Mail und keinen
-                    gelben Brief auslösen.
+                    <strong>Nur Zahlung klären.</strong>{" "}
+                    {r.inquiry
+                      ? "Der Fall wurde für eine telefonische Rückfrage einzeln geprüft."
+                      : "Easybill zeigt einen negativen Zahlungsbetrag."}{" "}
+                    OPS hat keinen Zahlungseingang zugeordnet. Bitte nach
+                    Zahlungsdatum und Verwendungszweck fragen. Keinen Betrag
+                    anmahnen, keine E-Mail und keinen gelben Brief auslösen.
                   </p>
                 )}
                 <Briefing
@@ -482,41 +481,65 @@ export function Calls() {
                             button +
                             " bg-slate-900 hover:bg-slate-800 text-white"
                           }
-                          onClick={() => setPreview(preview === key ? "" : key)}
+                          type="button"
+                          aria-haspopup="dialog"
+                          onClick={() => previewDialog.current?.showModal()}
                         >
                           E-Mail-Vorschau öffnen
                         </button>
                       </>
                     )}
                   </div>
-                  {!r.phoneOnly && preview === key && (
-                    <div className="space-y-4 rounded-xl border p-4">
-                      <p>
-                        <b>An</b> {r.to}
-                        <br />
-                        <b>CC</b>{" "}
-                        {r.cc.join(", ") ||
-                          "Keine weiteren bestätigten Empfänger"}
-                        <br />
-                        Originalrechnung {key}.pdf · Mika Zangane
-                      </p>
-                      <strong>{r.subject}</strong>
-                      <iframe
-                        sandbox=""
-                        title="E-Mail-Vorschau"
-                        className="h-[540px] w-full rounded-lg border"
-                        srcDoc={r.html}
-                      />
-                      <button
-                        disabled={disabled}
-                        className={
-                          button + " bg-slate-900 hover:bg-slate-800 text-white"
-                        }
-                        onClick={() => void act("send", key, r)}
-                      >
-                        E-Mail jetzt senden
-                      </button>
-                    </div>
+                  {!r.phoneOnly && (
+                    <dialog
+                      ref={previewDialog}
+                      aria-labelledby="mail-title"
+                      className="fixed inset-0 m-auto max-h-[92dvh] w-[min(94vw,48rem)] overflow-y-auto rounded-2xl bg-white text-slate-950 shadow-xl backdrop:bg-slate-950/60"
+                    >
+                      <div className="sticky top-0 flex items-center justify-between gap-2 border-b bg-white px-5 py-3">
+                        <h2 id="mail-title" className="font-bold">
+                          E-Mail-Vorschau · #{key}
+                        </h2>
+                        <button
+                          type="button"
+                          className={button}
+                          disabled={busy}
+                          onClick={() => previewDialog.current?.close()}
+                        >
+                          Schließen
+                        </button>
+                      </div>
+                      <div className="space-y-4 p-5 [overflow-wrap:anywhere]">
+                        <p>
+                          <b>An</b> {r.to}
+                          <br />
+                          <b>CC</b>{" "}
+                          {r.cc.join(", ") ||
+                            "Keine weiteren bestätigten Empfänger"}
+                          <br />
+                          Originalrechnung {key}.pdf · Mika Zangane
+                        </p>
+                        <strong>{r.subject}</strong>
+                        <iframe
+                          sandbox=""
+                          title="E-Mail-Vorschau"
+                          className="h-[min(52dvh,540px)] w-full rounded-lg border"
+                          srcDoc={r.html}
+                        />
+                        <button
+                          disabled={disabled}
+                          className={
+                            button +
+                            " bg-slate-900 hover:bg-slate-800 text-white"
+                          }
+                          onClick={() => void act("send", key, r)}
+                        >
+                          {busy
+                            ? "Versand wird geprüft …"
+                            : "E-Mail jetzt senden"}
+                        </button>
+                      </div>
+                    </dialog>
                   )}
                 </div>
               </article>
@@ -649,7 +672,9 @@ function Briefing({
           Ansprechpartner
         </h3>
         <p className="mb-2 text-sm text-slate-600">
-          Rufnummern aus den Stammdaten
+          {r.inquiryPhone
+            ? "Rufnummer aus der Anfrage vom 06.08.2026"
+            : "Rufnummern aus den Stammdaten"}
         </p>
         <div className="mb-3 flex flex-wrap gap-2">
           {r.phones.length
