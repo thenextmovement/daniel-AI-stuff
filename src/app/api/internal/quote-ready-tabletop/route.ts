@@ -34,7 +34,15 @@ export async function POST(request: Request) {
       chunks.push(part.value);
     }
 
-    const { png, shape } = await renderTabletopArtwork(Buffer.concat(chunks, size));
+    const header = request.headers.get("x-tabletop-light") ?? "";
+    if (header.length > 720) return error("invalid_light", 400);
+    let requested: string;
+    try {
+      requested = decodeURIComponent(header);
+    } catch {
+      return error("invalid_light", 400);
+    }
+    const { png, shape } = await renderTabletopArtwork(Buffer.concat(chunks, size), requested);
     return NextResponse.json({ data: [{ b64_json: png.toString("base64") }], tabletopShape: shape }, { headers });
   } catch (cause) {
     if (cause instanceof TabletopArtworkError) return error(cause.message, 422);

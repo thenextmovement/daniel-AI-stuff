@@ -83,7 +83,7 @@
 
 ## Quote Ready Tabletop
 
-Der interne Renderer leitet die Lichtfarbe aus dem Originalmotiv ab und beleuchtet Gravur und Schnittkanten vom Sockel aus. Bei monochromen Logos erscheint warmweißes Licht. [Betriebsdokumentation](../../operations/design-ops.md#quote-ready-tabletop)
+Der interne Renderer beleuchtet Gravur und Schnittkanten in der angegebenen Lichtfarbe. Ohne eindeutige Vorgabe verwendet er die dominante Logofarbe, bei farblosen Motiven Warmweiß. [Betriebsdokumentation](../../operations/design-ops.md#quote-ready-tabletop)
 
 ## Bestandskunden-Erkennung
 

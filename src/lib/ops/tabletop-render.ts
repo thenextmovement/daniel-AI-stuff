@@ -1,3 +1,5 @@
+import sharp from "sharp";
+import { renderPdfPagesToPng } from "./arrival-labels/pdf";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createCanvas, loadImage, type SKRSContext2D } from "@napi-rs/canvas";
@@ -11,21 +13,60 @@ type Rgb = readonly [number, number, number];
 
 const warmWhite: Rgb = [244, 234, 216];
 
+// Same 1448 × 1086 product photographs and acrylic contours as the configurator.
 const plates = {
-  landscape: { centerY: 479, width: 595, height: 314, slotY: 678, rimWidth: 776, rimHeight: 416 },
-  square: { centerY: 462, width: 521, height: 515, slotY: 790, rimWidth: 684, rimHeight: 676 },
-  round: { centerY: 462, width: 478, height: 472, slotY: 790, rimWidth: 684, rimHeight: 676 },
+  landscape: { x: 724, y: 499, width: 650, height: 350 },
+  square: { x: 723.5, y: 472, width: 410, height: 410 },
+  round: { x: 720, y: 444, width: 410, height: 410 },
 };
 
-function inputFormat(bytes: Buffer) {
-  if (bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "png";
-  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "jpeg";
-  if (bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP") return "webp";
-  throw new TabletopArtworkError("PNG, JPEG oder WebP als Originalgrafik erforderlich.");
+const lights = new Map<string, Rgb>([
+  ["goldgelb", [255, 190, 33]], ["zitronengelb", [255, 246, 40]], ["lemonyellow", [255, 246, 40]],
+  ["4000k", [255, 255, 248]], ["6000k", [211, 235, 255]], ["6500k", [211, 235, 255]],
+  ["warmweiss", warmWhite], ["warmwhite", warmWhite], ["3000k", warmWhite], ["2700k", warmWhite],
+  ["weiss", [255, 255, 255]], ["white", [255, 255, 255]], ["neutralweiss", [255, 255, 248]],
+  ["kaltweiss", [211, 235, 255]], ["coolwhite", [211, 235, 255]], ["coldwhite", [211, 235, 255]],
+  ["grun", [48, 255, 135]], ["gruen", [48, 255, 135]], ["green", [48, 255, 135]], ["hellgruen", [150, 255, 65]],
+  ["rot", [255, 35, 38]], ["red", [255, 35, 38]], ["orange", [255, 101, 28]],
+  ["blau", [52, 120, 255]], ["blue", [52, 120, 255]], ["dunkelblau", [45, 70, 255]],
+  ["eisblau", [99, 234, 255]], ["hellblau", [99, 234, 255]], ["iceblue", [99, 234, 255]],
+  ["tuerkis", [41, 255, 229]], ["turquoise", [41, 255, 229]], ["cyan", [41, 255, 255]],
+  ["gelb", [255, 224, 25]], ["yellow", [255, 224, 25]], ["gold", [255, 193, 47]],
+  ["pink", [255, 49, 162]], ["rosa", [255, 135, 192]], ["magenta", [255, 32, 217]],
+  ["lila", [180, 107, 255]], ["violett", [180, 107, 255]], ["purple", [180, 107, 255]],
+]);
+
+function requestedLight(value: string) {
+  const name = value.trim().normalize("NFC").toLowerCase().replace(/ß/g, "ss").replace(/ü/g, "ue")
+    .replace(/[ -]/g, "").replace(/^(warmweiss|kaltweiss|neutralweiss|warmwhite|coolwhite)\(\d{4}k\)$/, "$1");
+  if (!/^#[a-f0-9]{6}$/.test(name)) return lights.get(name);
+  const channels = [1, 3, 5].map(i => parseInt(name.slice(i, i + 2), 16));
+  const peak = Math.max(...channels);
+  if (!peak) return warmWhite;
+  return channels.map(c => Math.round(255 * c / peak)) as [number, number, number];
 }
 
-const brightness = (pixels: Uint8ClampedArray, index: number) =>
-  .2126 * pixels[index] + .7152 * pixels[index + 1] + .0722 * pixels[index + 2];
+async function decodeOriginal(bytes: Buffer) {
+  try {
+    if (bytes.toString("ascii", 0, 5) === "%PDF-") {
+      [bytes] = await renderPdfPagesToPng(bytes, 3, 1, 2400);
+    }
+    const input = sharp(bytes, { limitInputPixels: 40_000_000, failOn: "error" });
+    const meta = await input.metadata();
+    if (!["png", "jpeg", "webp", "svg"].includes(meta.format ?? "") || (meta.pages ?? 1) !== 1) {
+      throw new TabletopArtworkError("Bitte eine einzelne PNG-, JPEG-, WebP-, SVG- oder PDF-Grafik verwenden.");
+    }
+    if (meta.format === "svg" && /<!ENTITY|<script\b|<foreignObject\b|<image\b|@import|href\s*=\s*["'](?!#)|url\(\s*["']?(?!["']?#)/i.test(bytes.toString("utf8"))) {
+      throw new TabletopArtworkError("Bitte eine eigenständige SVG-Vektorgrafik verwenden.");
+    }
+    return await input.autoOrient().resize(2400, 2400, {
+      fit: "inside", withoutEnlargement: meta.format !== "svg",
+    }).toColourspace("srgb").ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  } catch (error) {
+    if (error instanceof TabletopArtworkError) throw error;
+    throw new TabletopArtworkError("Originalgrafik nicht lesbar oder keine einzelne geeignete Seite.");
+  }
+}
 
 // Adjacent shades vote for the same hue. A single LED uses one dominant colour.
 function hueBucket(red: number, green: number, blue: number, maximum: number, chroma: number) {
@@ -37,24 +78,8 @@ function hueBucket(red: number, green: number, blue: number, maximum: number, ch
   return (Math.round(hue * 2) + 12) % 12;
 }
 
-async function extractArtwork(bytes: Buffer) {
-  inputFormat(bytes);
-  const image = await loadImage(bytes).catch(() => {
-    throw new TabletopArtworkError("Die Originalgrafik ist nicht lesbar.");
-  });
-  const sourcePixels = image.width * image.height;
-  if (image.width < 2 || image.height < 2 || sourcePixels > 20_000_000) {
-    throw new TabletopArtworkError("Die Originalgrafik hat ungültige Abmessungen.");
-  }
-
-  // Large email artwork can be processed at a bounded working size.
-  const scale = sourcePixels > 16_000_000 ? 2048 / Math.max(image.width, image.height) : 1;
-  const width = Math.max(2, Math.round(image.width * scale));
-  const height = Math.max(2, Math.round(image.height * scale));
-  const source = createCanvas(width, height);
-  const ctx = source.getContext("2d");
-  ctx.drawImage(image, 0, 0, width, height);
-  const pixels = ctx.getImageData(0, 0, width, height).data;
+async function extractArtwork(bytes: Buffer, requested: string) {
+  const { data: pixels, info: { width, height } } = await decodeOriginal(bytes);
   const border: number[] = [];
   for (let x = 0; x < width; x += Math.max(1, Math.floor(width / 64))) {
     border.push(x * 4, ((height - 1) * width + x) * 4);
@@ -63,26 +88,16 @@ async function extractArtwork(bytes: Buffer) {
     border.push(y * width * 4, (y * width + width - 1) * 4);
   }
 
-  const mode = border.every((offset) => pixels[offset + 3] < 32)
-    ? "transparent"
-    : border.every((offset) => pixels[offset + 3] > 245 && brightness(pixels, offset) > 246)
-      ? "light"
-      : border.every((offset) => pixels[offset + 3] > 245 && brightness(pixels, offset) < 9)
-        ? "dark"
-        : null;
-  if (!mode) {
-    // Tight transparent logos can touch the edge; opaque photos and mockups stay excluded.
-    const corners = [0, (width - 1) * 4, (height - 1) * width * 4, (height * width - 1) * 4];
-    if (!corners.every((offset) => pixels[offset + 3] < 32)) {
-      throw new TabletopArtworkError("Die Originalgrafik braucht einen transparenten oder einfarbig schwarzen oder weißen Hintergrund.");
-    }
+  // A cropped logo can cross a border. JPEG noise is common even on plain backgrounds.
+  const transparent = border.filter(i => pixels[i + 3] < 32).length >= border.length * .18;
+  const median = (channel: number) => border.map(i => pixels[i + channel]).sort((a,b) => a-b)[Math.floor(border.length / 2)];
+  const bg = [median(0), median(1), median(2)];
+  const distance = (i: number) => Math.max(Math.abs(pixels[i] - bg[0]), Math.abs(pixels[i + 1] - bg[1]), Math.abs(pixels[i + 2] - bg[2]));
+  if (!transparent && border.filter(i => pixels[i + 3] > 240 && distance(i) < 24).length < border.length * .72) {
+    throw new TabletopArtworkError("Kein eindeutig abgrenzbarer Logohintergrund. Bitte Original prüfen.");
   }
-
-  const matte = (offset: number) => {
-    if (mode === "transparent" || mode === null) return pixels[offset + 3];
-    const red = pixels[offset], green = pixels[offset + 1], blue = pixels[offset + 2];
-    return mode === "light" ? 255 - Math.min(red, green, blue) : Math.max(red, green, blue);
-  };
+  const matte = (i: number) => transparent ? pixels[i + 3]
+    : Math.min(255, Math.max(0, distance(i) - 13) * 1.65) * pixels[i + 3] / 255;
 
   const hues = Array.from({ length: 12 }, () => ({ count: 0, red: 0, green: 0, blue: 0 }));
   let foregroundCount = 0;
@@ -112,14 +127,14 @@ async function extractArtwork(bytes: Buffer) {
 
   const dominant = hues.reduce((largest, current) => current.count > largest.count ? current : largest);
   // Ignore stray chromatic pixels from compression in monochrome artwork.
-  let brandLight: Rgb | undefined;
-  if (dominant.count >= Math.max(4, foregroundCount * .015)) {
+  let brandLight = requestedLight(requested);
+  if (!brandLight && dominant.count >= Math.max(4, foregroundCount * .015)) {
     const peak = Math.max(dominant.red, dominant.green, dominant.blue);
     const illuminated = (channel: number) => Math.round(32 + 223 * channel / peak);
     brandLight = [illuminated(dominant.red), illuminated(dominant.green), illuminated(dominant.blue)];
   }
   // Frosted engraving scatters a brighter, softer version of the rim light.
-  const engravingLight = brandLight?.map(channel => channel + (255 - channel) * .17) ?? warmWhite;
+  const engravingLight = brandLight?.map(channel => channel + (255 - channel) * .19) ?? warmWhite;
 
   const logoWidth = right - left + 1;
   const logoHeight = bottom - top + 1;
@@ -164,77 +179,101 @@ async function extractArtwork(bytes: Buffer) {
   return { extraction, shape, brandLight };
 }
 
-function tintLedSlot(ctx: SKRSContext2D, slotY: number, light: Rgb) {
-  const left = 308, top = slotY - 16;
-  const slot = ctx.getImageData(left, top, 408, 40);
-  for (let offset = 0; offset < slot.data.length; offset += 4) {
-    const luminance = brightness(slot.data, offset);
-    // Tint the existing illuminated slot and its reflections, preserving the black housing.
-    const influence = Math.min(1, Math.max(0, (luminance - 91) / 100));
-    const intensity = Math.min(1, .34 + luminance / 285);
-    for (let channel = 0; channel < 3; channel++) {
-      slot.data[offset + channel] = slot.data[offset + channel] * (1 - influence) + light[channel] * intensity * influence;
-    }
-  }
-  ctx.putImageData(slot, left, top);
-}
-
 function lightAcrylic(ctx: SKRSContext2D, shape: Shape, light: Rgb) {
-  const { centerY, rimWidth, rimHeight, slotY } = plates[shape];
-  const centerX = ctx.canvas.width / 2;
-  const left = centerX - rimWidth / 2;
-  const top = centerY - rimHeight / 2;
-  const rgb = light.join(", ");
-  const tint = (alpha: number) => `rgba(${rgb}, ${alpha})`;
+  const tint = (alpha: number) => `rgba(${light.join(",")},${alpha})`;
+  function reflection(x: number, y: number, rx: number, ry: number, intensity: number) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(rx, ry);
+    const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    gradient.addColorStop(0, tint(intensity));
+    gradient.addColorStop(1, tint(0));
+    ctx.fillStyle = gradient;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+  reflection(550, 995, 49, 132, .17);
+  reflection(886, 995, 44, 131, .13);
+  reflection(720, 958, 219, 44, .08);
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(720, 725, 187, 32, 0, 0, Math.PI * 2);
+  ctx.clip();
+  reflection(720, 724, 194, 32, .56);
+  ctx.restore();
+  ctx.restore();
 
   ctx.save();
   ctx.beginPath();
   if (shape === "round") {
-    ctx.ellipse(centerX, centerY, rimWidth / 2, rimHeight / 2, 0, 0, 2 * Math.PI);
+    ctx.moveTo(619, 719);
+    ctx.lineTo(619, 701);
+    ctx.ellipse(720, 444, 275.5, 276.5, 0, 1.946, Math.PI * 2 + 1.218);
+    ctx.lineTo(815, 719);
   } else {
-    ctx.roundRect(left, top, rimWidth, rimHeight, 27);
+    const [left, top, right, bottom] = shape === "landscape" ? [341, 285, 1108, 716] : [475, 226, 972, 718];
+    ctx.moveTo(599, bottom);
+    ctx.arcTo(left, bottom, left, top, 18);
+    ctx.arcTo(left, top, right, top, 18);
+    ctx.arcTo(right, top, right, bottom, 18);
+    ctx.arcTo(right, bottom, left, bottom, 18);
+    ctx.lineTo(839, bottom);
   }
-
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.shadowColor = tint(.95);
+  for (const [width, blur, alpha] of [[4, 12, .5], [3, 5, .86], [1, 0, .54]]) {
+    ctx.shadowBlur = blur;
+    ctx.lineWidth = width;
+    ctx.strokeStyle = blur ? tint(alpha) : `rgba(245,255,255,${alpha})`;
+    ctx.stroke();
+  }
   ctx.save();
   ctx.clip();
-  const wash = ctx.createLinearGradient(0, slotY - 112, 0, slotY);
+  const wash = ctx.createLinearGradient(0, 590, 0, 720);
   wash.addColorStop(0, tint(0));
-  wash.addColorStop(1, tint(.14));
+  wash.addColorStop(1, tint(.15));
   ctx.fillStyle = wash;
-  ctx.fillRect(left, slotY - 112, rimWidth, 120);
+  ctx.fillRect(0, 590, 1448, 135);
   ctx.restore();
-
-  // Light escapes from the polished edge most strongly close to the LED.
-  const rim = ctx.createLinearGradient(0, top, 0, slotY);
-  rim.addColorStop(0, tint(.62));
-  rim.addColorStop(1, tint(.95));
-  ctx.strokeStyle = rim;
-  ctx.lineWidth = 2;
-  ctx.shadowColor = tint(.6);
-  ctx.shadowBlur = 7;
+  ctx.beginPath();
+  ctx.moveTo(shape === "round" ? 619 : 599, 718);
+  ctx.lineTo(shape === "round" ? 815 : 839, 718);
+  ctx.shadowBlur = 10;
+  ctx.strokeStyle = tint(.94);
+  ctx.lineWidth = 3;
   ctx.stroke();
   ctx.restore();
 }
 
-export async function renderTabletopArtwork(bytes: Buffer) {
+export async function renderTabletopArtwork(bytes: Buffer, requested = "") {
   if (!bytes.length || bytes.length > MAX_TABLETOP_ARTWORK_BYTES) {
     throw new TabletopArtworkError("Die Originalgrafik fehlt oder ist größer als 8 MB.");
   }
-  const { extraction, shape, brandLight } = await extractArtwork(bytes);
+  const { extraction, shape, brandLight } = await extractArtwork(bytes, requested);
   const template = await loadImage(await readFile(join(process.cwd(), "public", "ops", "tabletop", shape + ".webp")));
-  const output = createCanvas(template.width, template.height);
+  // Centre-crop without stretching the device. Preserve the existing square PNG contract.
+  const output = createCanvas(1024, 1024);
   const ctx = output.getContext("2d");
+  ctx.scale(1024 / template.height, 1024 / template.height);
+  ctx.translate((template.height - template.width) / 2, 0);
   ctx.drawImage(template, 0, 0);
+  ctx.fillStyle = "rgba(7,6,6,.17)";
+  ctx.fillRect(0, 0, template.width, template.height);
   const plate = plates[shape];
-  if (brandLight) tintLedSlot(ctx, plate.slotY, brandLight);
   const light = brandLight ?? warmWhite;
   lightAcrylic(ctx, shape, light);
   const scale = Math.min(plate.width / extraction.width, plate.height / extraction.height);
   const width = extraction.width * scale;
   const height = extraction.height * scale;
-  ctx.shadowColor = `rgba(${light.join(", ")}, .55)`;
-  ctx.shadowBlur = 6;
-  ctx.globalAlpha = .91;
-  ctx.drawImage(extraction, (template.width - width) / 2, plate.centerY - height / 2, width, height);
-  return { png: await output.encode("png"), shape };
+  ctx.shadowColor = `rgb(${light.join(",")})`;
+  for (const [blur, alpha] of [[18, .34], [6, .98]]) {
+    ctx.shadowBlur = blur;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(extraction, plate.x - width / 2, plate.y - height / 2, width, height);
+  }
+  return { png: await output.encode("png"), shape, light };
 }
