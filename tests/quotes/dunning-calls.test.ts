@@ -1,0 +1,249 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type {
+  DunningDashboard,
+  DunningCaseSummary,
+} from "../../src/lib/ops/dunning";
+import {
+  callQueue,
+  olderThanTwoMonths,
+  reminder,
+} from "../../src/lib/ops/dunning-calls";
+const today = Date.parse("2026-12-14T10:00:00Z");
+const base = {
+  key: "NEONT1",
+  orderNumber: "#NEONT1",
+  easybillInvoiceNumber: "#NEONT1",
+  orderCreatedAt: "2026-10-13T21:59:59Z",
+  courtEvents: [],
+  amountCents: 12345,
+  daysOverdue: 30,
+  financialStatus: "pending",
+  state: "action_required",
+  shopifyOrderId: "1",
+  currency: "EUR",
+  easybillDocumentId: "123",
+  blockers: [],
+  lastSentAt: null,
+} as unknown as DunningCaseSummary;
+const dashboard = {
+  sourceHealth: {
+    bankComplete: true,
+    bankFresh: true,
+    shopifyLive: true,
+    shopifyMirrorFresh: true,
+    intakeComplete: true,
+    intakeFresh: true,
+    historicalFresh: true,
+  },
+  cases: [base],
+} as DunningDashboard;
+test("Berlin calendar boundaries include only strictly older orders", () => {
+  assert.equal(olderThanTwoMonths(base.orderCreatedAt, today), true);
+  for (const date of ["2026-10-13T22:00:00Z", "2026-11-16", "bad", null])
+    assert.equal(olderThanTwoMonths(date, today), false);
+  assert.equal(
+    olderThanTwoMonths("2026-12-31", Date.parse("2027-02-28")),
+    false,
+  );
+});
+test("newest first with or without prior email", () => {
+  const past = {
+    ...base,
+    key: "NEONT2",
+    orderCreatedAt: "2025-03-11",
+    lastSentAt: "2025-06-11",
+  };
+  assert.deepEqual(
+    callQueue({ ...dashboard, cases: [past, base] }, today).rows,
+    [base, past],
+  );
+  assert.doesNotMatch(reminder(base, false).body, /Gericht|bisherige|Trotz/);
+  assert.match(
+    reminder(past, true).subject,
+    /^Bevorstehendes Gerichtsverfahren/,
+  );
+  assert.match(reminder(past, true).body, /123,45/);
+});
+test("paid, blocked, submitted and nominated stay out even if otherwise eligible", () => {
+  for (const change of [
+    { paused: true },
+    { stopTag: true },
+    { amountCents: 0 },
+    { financialStatus: "paid" },
+    { customerReplied: true },
+    { paymentException: true },
+    { courtEvents: [{ eventType: "application_submitted" }] },
+    { courtNomination: {} },
+    { blockers: ["Unklare Zahlung"] },
+    { insolvencyCheck: { matchCount: 1 } },
+    { preliminaryOnly: true },
+  ])
+    assert.equal(
+      callQueue(
+        { ...dashboard, cases: [{ ...base, ...change } as DunningCaseSummary] },
+        today,
+      ).rows.length,
+      0,
+    );
+  assert.throws(() =>
+    callQueue(
+      {
+        ...dashboard,
+        sourceHealth: { ...dashboard.sourceHealth, bankFresh: false },
+      },
+      today,
+    ),
+  );
+});
+import {
+  verifiedBrief,
+  signaturePhones,
+  messageText,
+  summarize,
+} from "../../src/lib/ops/dunning-call-brief";
+test("Signatur mit H und Mobil ohne zitierte eigene Rufnummer", () => {
+  assert.deepEqual(
+    signaturePhones(
+      "H: +49 176 12345678\nMobil: +49(0)15140168111\nFax: 0309999999\nVon: Support\nTel: 03077777777",
+    ),
+    ["+4917612345678", "+4915140168111"],
+  );
+  assert.equal(messageText("Info [cid:1234]\nFrom: example"), "Info");
+});
+test("Zahlungsgrund nur aus einer belegten Kundenmail", () => {
+  const m = {
+    out: false,
+    day: "10.12.",
+    subject: "AW",
+    party: "Kunde",
+    text: "Wir zahlen nicht, weil die Rechnung fehlt.",
+  };
+  const value = {
+    verlauf: "Test",
+    grund: "Rechnung fehlt",
+    beleg: m.text,
+    nummer: 1,
+    frage: "Kopie angekommen?",
+  };
+  assert.equal(verifiedBrief(value, [m]).reason, value.grund);
+  assert.equal(verifiedBrief(value, [{ ...m, out: true }]).reason, "");
+  assert.equal(
+    verifiedBrief({ ...value, beleg: "Zahlung wurde vergessen" }, [m]).reason,
+    "",
+  );
+  assert.equal(
+    verifiedBrief({ ...value, beleg: "die Rechnung fehlt." }, [m]).reason,
+    "",
+  );
+});
+test("KI erhält alle Nachrichten und keine Werkzeuge, Ausfall bleibt erkennbar", async () => {
+  const old = process.env.COMPANY_BRAIN_OPENAI_API_KEY,
+    original = global.fetch;
+  process.env.COMPANY_BRAIN_OPENAI_API_KEY = "test";
+  const m = {
+    out: false,
+    day: "10.12.",
+    subject: "AW",
+    party: "Kunde",
+    text: "Bitte Kopie senden.",
+  };
+  let body: any;
+  try {
+    global.fetch = async (_, options) => {
+      body = JSON.parse(String(options?.body));
+      return Response.json({
+        output_text: JSON.stringify({
+          verlauf: "Kopie erbeten",
+          grund: "",
+          beleg: "",
+          nummer: 0,
+          frage: "Angekommen?",
+        }),
+      });
+    };
+    const result = await summarize("NEONT1", "a", Array(28).fill(m));
+    assert.equal(result?.story, "Kopie erbeten");
+    assert.equal(JSON.parse(body.input).mails.length, 28);
+    assert.equal(body.store, false);
+    assert.equal(body.tools, undefined);
+    global.fetch = async () => new Response(null, { status: 503 });
+    assert.equal(await summarize("NEONT1", "b", [m]), null);
+  } finally {
+    global.fetch = original;
+    if (old === undefined) delete process.env.COMPANY_BRAIN_OPENAI_API_KEY;
+    else process.env.COMPANY_BRAIN_OPENAI_API_KEY = old;
+  }
+});
+
+import { mailOverview } from "../../src/lib/ops/dunning-call-brief";
+test("Überblick bei KI-Ausfall verbindet Rechnungsversand und Kundenwunsch ohne Signatur", () => {
+  const m = {
+    day: "08.09.",
+    out: false,
+    subject: "AW",
+    party: "a@example.com",
+    text: "Bitte Rechnung an b@example.com Danke Maria Muster GmbH H: +49 123456789",
+  };
+  const x = mailOverview([
+    m,
+    {
+      ...m,
+      out: true,
+      subject: "Rechnung #NEONT1",
+      party: "b@example.com",
+      text: "anbei",
+    },
+  ]);
+  assert.match(x.story, /ging die Rechnungs-Mail an b@example.com/);
+  assert.match(x.story, /Bitte Rechnung/);
+  assert.doesNotMatch(x.story, /Maria/);
+  assert.match(x.question, /08.09./);
+});
+test("Nur bei 404 alternativer strukturierter Abruf mit identischem Verlauf", async () => {
+  const old = process.env.COMPANY_BRAIN_OPENAI_API_KEY,
+    original = global.fetch;
+  process.env.COMPANY_BRAIN_OPENAI_API_KEY = "test";
+  const m = {
+    out: false,
+    day: "10.12.",
+    subject: "AW",
+    party: "Kunde",
+    text: "Bitte Kopie senden.",
+  };
+  const calls: any[] = [];
+  try {
+    global.fetch = async (url, options) => {
+      calls.push([String(url), JSON.parse(String(options?.body))]);
+      return calls.length === 1
+        ? new Response(null, { status: 404 })
+        : Response.json({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    verlauf: "Kopie erbeten",
+                    grund: "",
+                    beleg: "",
+                    nummer: 0,
+                    frage: "Angekommen?",
+                  }),
+                },
+              },
+            ],
+          });
+    };
+    assert.equal(
+      (await summarize("NEONT1", "404-test", [m]))?.story,
+      "Kopie erbeten",
+    );
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1][0], "https://api.openai.com/v1/chat/completions");
+    assert.equal(calls[1][1].store, false);
+    assert.equal(calls[1][1].messages[1].content, calls[0][1].input);
+  } finally {
+    global.fetch = original;
+    if (old === undefined) delete process.env.COMPANY_BRAIN_OPENAI_API_KEY;
+    else process.env.COMPANY_BRAIN_OPENAI_API_KEY = old;
+  }
+});

@@ -1,0 +1,12 @@
+{
+  "workflowId": "FyZCGkPNoA6EQI3N",
+  "nodeName": "Bank Sync Schedule",
+  "rule": {
+    "interval": [
+      {
+        "field": "cronExpression",
+        "expression": "0 */30 * * * *"
+      }
+    ]
+  }
+}

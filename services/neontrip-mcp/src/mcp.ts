@@ -3,6 +3,7 @@ import {registerDhlPreviewTools, type DhlPreviewContext} from "./dhl-preview-mcp
 import { notifyWriteFailure } from "./write-alerts.js";
 import { OPS_OPERATIONS, OPS_COVERAGE, opsOperation } from "./ops-catalog.js";
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { McpServer, fromJsonSchema, type AuthInfo, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { AuditSink } from "./audit.js";
@@ -21,6 +22,15 @@ import {
 } from "./safety.js";
 import type { Identity, JsonValue, Scope, ToolEnvelope } from "./types.js";
 import { NeontripApi } from "./upstream.js";
+import { estimateNeontripQuote, quotePriceSchema } from "./quote-prices.js";
+
+function readSkill(name: string): string {
+  const skill = readFileSync(new URL(`../skills/${name}/SKILL.md`, import.meta.url), "utf8");
+  return skill.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").trim();
+}
+
+const purchasePriceInstructions = readSkill("neontrip-einkaufspreise");
+const shippingInstructions = readSkill("neontrip-versand");
 
 const uuid = z.string().uuid();
 // Prisma uses CUID v1 for Offer, OfferItem and OfferImage; retain UUID clients.
@@ -150,7 +160,15 @@ export function createNeontripMcpServer(input: {
   dhlPreview?: DhlPreviewContext;
 }) {
   const identity = identityFromAuth(input.authInfo);
-  const server = new McpServer({ name: "neontrip-operations", version: "0.1.0" });
+  const instructions = [
+    input.config.quotingDatabaseUrl && hasScope(identity, "quoting:read")
+      ? "Bei einer NEONTRIP-Preisanfrage rufe estimate_neontrip_purchase_price auf. Dessen Beschreibung enthält die zentralen Preisregeln."
+      : "",
+    identity.role === "operator" && hasScope(identity, "shipping:preview")
+      ? shippingInstructions
+      : "",
+  ].filter(Boolean).join("\n\n");
+  const server = new McpServer({ name: "neontrip-operations", version: "0.1.0" }, { instructions });
   const registerTool = server.registerTool.bind(server) as unknown as (
     name: string,
     config: {
@@ -211,7 +229,8 @@ export function createNeontripMcpServer(input: {
         });
         const alertTool=options.name === "ops_write" && isRecord(args) && OPS_OPERATIONS.some(operation => operation.id === args.operation)
           ? "ops_"+String(args.operation) : options.name;
-        const notification=options.readOnly ? undefined : await notifyWriteFailure({clientId:identity.clientId,tool:alertTool,args,correlationId,code:failure.code,notify:notice=>input.api.notifyWriteFailure(notice)});
+        const orderReadFailure=options.name==="shopify_find_orders" && failure.status>=500;
+        const notification=options.readOnly && !orderReadFailure ? undefined : await notifyWriteFailure({clientId:identity.clientId,tool:alertTool,args:orderReadFailure?{idempotencyKey:"shopify-read-"+failure.code+"-"+Math.floor(Date.now()/3600000)}:args,correlationId,code:failure.code,notify:notice=>input.api.notifyWriteFailure(notice)});
         const result=toolResult({
           ok: false,
           error: {
@@ -269,13 +288,37 @@ export function createNeontripMcpServer(input: {
     }
   }
 
+  const quoteDatabaseUrl = input.config.quotingDatabaseUrl;
+  if (quoteDatabaseUrl) register({
+    name: "estimate_neontrip_purchase_price",
+    title: "NEONTRIP-Einkaufspreis für Schilder schätzen",
+    description: "Schätzt NEONTRIP-Lieferantenpreise für Schilder aus Supabase. " + purchasePriceInstructions,
+    scope: "quoting:read",
+    schema: quotePriceSchema,
+    readOnly: true,
+    destructive: false,
+    run: (args) => estimateNeontripQuote(args, quoteDatabaseUrl),
+  });
+
+  if(identity.role==="operator" && input.config.ops) register({
+    name:"shopify_find_orders",title:"Shopify-Bestellungen für DHL finden",
+    description:"Liest aktuelle NEONTRIP-Shopify-Bestellungen, auch als erster Schritt der DHL-Express-Vorbereitung. reference akzeptiert eine Bestellnummer, eine numerische Shopify-ID oder einen Shopify-Admin-Link. Ohne reference werden die neuesten Bestellungen zuerst geliefert. " + shippingInstructions,
+    scope:"shipping:preview",schema:z.object({reference:z.string().trim().min(1).max(500).optional(),limit:z.number().int().min(1).max(20).default(5),after:z.string().max(1000).optional()}).strict(),readOnly:true,destructive:false,
+    run:async args=>input.api.shippingOrders(args),
+  });
+
   register({
     name: "neontrip_capabilities", title: "Verfügbare NEONTRIP-Funktionen",
     description: "Listet exakt die für diese Identität freigeschalteten Funktionen und deren Nebenwirkungen.",
     scope: "system:read", schema: z.object({}).strict(), readOnly: true, destructive: false,
     run: async () => ({
       identity: { clientId: identity.clientId, actor: identity.actor, role: identity.role },
-      capabilities: [...capabilitiesForScopes(identity.scopes),...nativeCapabilities,
+      capabilities: [
+        ...capabilitiesForScopes(identity.scopes).filter(
+          (capability) => capability.scope !== "quoting:read" || quoteDatabaseUrl,
+        ),
+        ...nativeCapabilities,
+        ...(identity.role==="operator" && input.config.ops && hasScope(identity,"shipping:preview")?[{name:"shopify_find_orders",access:"read",destructive:false,sideEffects:["Liest Shopify-Bestellungen für den Versand; keine Buchung oder Bestelländerung."]}]:[]),
         ...(input.dhlPreview && identity.role === "operator" && hasScope(identity,"shipping:preview")
           ? [...["dhl_prepare_preview","dhl_show_preview","dhl_confirm_preview"].map(name=>({name,access:"read",destructive:false,sideEffects:["Nur Vorschau; keine Sendung, Abholung oder Label-Erstellung."]})),...(input.dhlPreview.booking?DHL_BOOKING_TOOLS.map(name=>({name,access:name==="dhl_book_shipment"?"write":"read",destructive:name==="dhl_book_shipment",sideEffects:["Buchung ausschließlich nach menschlicher Bestätigung im Formular."]})):[])]
           : []),

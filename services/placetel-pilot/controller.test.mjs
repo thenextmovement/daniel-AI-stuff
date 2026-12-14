@@ -91,3 +91,37 @@ test("owned snoop entering Stasis is retained without claiming or dialing a seco
  await control.event({type:"StasisStart",args:[row.id,"recording","operator"],channel:{id:`role-operator-${row.id}`,name:"Snoop/browser"}});
  assert.equal(actions.length,0);assert.equal(calls.get(row.id).state,"connected");
 });
+test("incoming call stays unanswered until explicit Fabienne acceptance and browser media",async t=>{
+ const {calls}=setup(t);const actions=[];const control=new PilotController(calls,async(...a)=>{actions.push(a);return {};});control.ready=true;
+ await control.event({type:"StasisStart",args:["incoming"],channel:{id:"provider-in",name:"PJSIP/placetel-1",caller:{number:"+4915904209999"}}});
+ const row=calls.list().find(r=>r.direction==="inbound");assert.ok(row);assert.equal(row.state,"ringing");
+ assert.equal(actions.some(([,p])=>p.endsWith("/answer")),false);
+ assert.throws(()=>calls.acceptIncoming(row.id,"wrong-staff","device"));
+ calls.acceptIncoming(row.id,"0f828912-0611-4c89-a8d5-89ff52a6c202","fabienne-device");
+ assert.equal(actions.some(([,p])=>p.endsWith("/answer")),false);
+ await control.event({type:"StasisStart",args:[row.id],channel:{id:"browser-in",name:"PJSIP/ops-pilot-1"}});
+ assert.ok(actions.some(([,p])=>p==="/channels/provider-in/answer"));
+ assert.equal(actions.some(([,p])=>p==="/channels/create"),false);
+ await control.event({type:"ChannelStateChange",channel:{id:"provider-in",state:"Up"}});
+ assert.equal(actions.filter(([,p])=>p==="/channels/browser-in/answer").length,1);
+ assert.equal(calls.get(row.id).state,"connected");
+ assert.throws(()=>calls.associateIncoming(row.id,row.staffId,"other-device",null));
+ calls.associateIncoming(row.id,row.staffId,"fabienne-device","11111111-1111-4111-8111-111111111111");
+ assert.equal(calls.get(row.id).customerId,"11111111-1111-4111-8111-111111111111");
+ calls.associateIncoming(row.id,row.staffId,"fabienne-device",null);
+ assert.equal(calls.get(row.id).customerId,null);
+});
+test("incoming retries preserve identity and an expired call cannot be accepted",async t=>{
+ const {calls}=setup(t);let now=1000;calls.clock=()=>now;
+ const row=calls.receiveIncoming("provider-in","");
+ assert.equal(calls.receiveIncoming("provider-in","").id,row.id);
+ now=100000;
+ assert.throws(()=>calls.acceptIncoming(row.id,"0f828912-0611-4c89-a8d5-89ff52a6c202","device"));
+ assert.equal(calls.get(row.id).answeredAt,null);
+});
+test("a browser cannot impersonate the carrier inbound leg",async t=>{
+ const {calls}=setup(t);const actions=[];const control=new PilotController(calls,async(...a)=>{actions.push(a);return {};});control.ready=true;
+ await control.event({type:"StasisStart",args:["incoming"],channel:{id:"rogue",name:"PJSIP/ops-pilot-1",caller:{number:"+4915904209999"}}});
+ assert.equal(calls.list().some(r=>r.direction==="inbound"),false);
+ assert.deepEqual(actions,[["DELETE","/channels/rogue"]]);
+});

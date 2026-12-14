@@ -1,0 +1,29 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "neontrip-gateway": {
+      "type": "streamable-http",
+      "url": "https://qcwk40sg840ko4cc4o00gkk0.91.99.61.158.sslip.io/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "api_key",
+            "headerScheme": "bearer"
+          }
+        }
+      }
+    },
+    "neontrip-angebote": {
+      "type": "streamable-http",
+      "url": "https://angebote.neontrip.de/api/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "api_key",
+            "headerScheme": "bearer"
+          }
+        }
+      }
+    }
+  }
+}

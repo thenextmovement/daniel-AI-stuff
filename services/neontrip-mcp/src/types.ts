@@ -1,6 +1,7 @@
 export const SCOPES = [
   "system:read",
   "shipping:preview",
+  "quoting:read",
   "ops:read",
   "ops:write",
   "offers:full",

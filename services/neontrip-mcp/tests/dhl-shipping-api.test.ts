@@ -16,3 +16,10 @@ test('customs data and pickup timing are mandatory and cannot silently diverge f
  const body=shipmentBody({...input,draft:{...draft,receiver:{...draft.receiver,countryCode:'CH'},customsDeclarable:true,declaredValue:{amount:200,currency:'EUR'}},details:{...input.details,customs}},'123456789');
  assert.equal(body.content.exportDeclarations?.[0]?.incoterm,'DAP');assert.equal(body.content.exportDeclarations?.[0]?.lineItems[0]?.manufacturerCountry,'CN');
 });
+
+test('pickup location and instructions reach DHL; explicitly cleared notes stay omitted',()=>{
+ const pickup={readyByTime:'10:00',closeTime:'18:00'};
+ assert.deepEqual(shipmentBody({...input,pickup},'123456789').pickup,{isRequested:true,closeTime:'18:00',location:'Frontdoor',specialInstructions:[{value:'Bitte mit LKW'}]});
+ assert.deepEqual(shipmentBody({...input,pickup:{...pickup,location:'Backdoor',instructions:''}},'123456789').pickup,{isRequested:true,closeTime:'18:00',location:'Backdoor'});
+ const custom=shipmentBody({...input,pickup:{...pickup,location:'Reception',instructions:'Bitte klingeln'}},'123456789').pickup;assert.ok('specialInstructions' in custom);assert.deepEqual(custom.specialInstructions,[{value:'Bitte klingeln'}]);
+});

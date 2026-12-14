@@ -2,14 +2,20 @@ import {randomUUID} from "node:crypto";
 import {draftSchema,type Draft,type Offer} from "./dhl-preview.js";
 export type DhlRateConfig={environment:"test"|"production";username:string;password:string;accountNumber:string};
 const MAX_BYTES=1500000;
+class NoProductsForPickup extends Error {}
 async function boundedJson(response:Response):Promise<any>{
- if(!response.ok)throw new Error("DHL HTTP "+response.status);
+ if(!response.ok&&response.status!==404)throw new Error("DHL HTTP "+response.status);
  if(Number(response.headers.get("content-length"))>MAX_BYTES)throw new Error("Antwort zu groß");
  const reader=response.body?.getReader();if(!reader)throw new Error("Leere Antwort");
  const chunks:Uint8Array[]=[];let size=0;
  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>MAX_BYTES){await reader.cancel();throw new Error("Antwort zu groß");}chunks.push(value);}}
  finally{reader.releaseLock();}
- return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+ const result=JSON.parse(Buffer.concat(chunks).toString("utf8"));
+ if(!response.ok){
+  if(response.status===404&&typeof result?.detail==="string"&&/^996:/.test(result.detail))throw new NoProductsForPickup();
+  throw new Error("DHL HTTP "+response.status);
+ }
+ return result;
 }
 export async function fetchDhlRates(input:Draft,config:DhlRateConfig,fetchImpl:typeof fetch=fetch,now:()=>number=Date.now):Promise<{offers:Offer[];warnings:string[]}>{
  const draft=draftSchema.parse(input);
@@ -33,14 +39,20 @@ export async function fetchDhlRates(input:Draft,config:DhlRateConfig,fetchImpl:t
   for(const p of result.products.slice(0,100)){
    const price=Array.isArray(p.totalPrice)?p.totalPrice.find((v:any)=>v.currencyType==="BILLC"&&typeof v.price==="number"&&Number.isFinite(v.price)&&v.price>=0&&/^[A-Z]{3}$/.test(v.priceCurrency)):undefined;
    if(!price||typeof p.productCode!=="string")continue;
+   const cap=p.pickupCapabilities;
+   const time=(v:unknown)=>typeof v==="string"&&/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(v)?v.slice(0,5):undefined;
+   const earliest=time(cap?.pickupEarliest),latest=time(cap?.pickupLatest);
+   const cutoff=typeof cap?.localCutoffDateAndTime==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(cap.localCutoffDateAndTime)?cap.localCutoffDateAndTime:undefined;
+   const pickupWindow=earliest&&latest&&earliest<latest?{earliest,latest,...(cutoff?{cutoff}:{}),available:cap.nextBusinessDay!==true&&!(cap.pickupAdditionalDays>0)}:undefined;
    const delivery=p.deliveryCapabilities?.estimatedDeliveryDateAndTime;
-   offers.push({id:randomUUID(),shippingDate:date,...(typeof delivery==="string"&&Number.isFinite(Date.parse(delivery))?{deliveryDate:delivery}:{}),productCode:p.productCode,...(typeof p.localProductCode==="string"?{localProductCode:p.localProductCode}:{}),productName:typeof p.productName==="string"?p.productName:p.productCode,amount:price.price,currency:price.priceCurrency,taxNote:"DHL-Kostenschätzung. Steuerstatus und nachträgliche Zuschläge nicht abschließend bestätigt; Einfuhrabgaben nicht enthalten.",source:"dhl-account-rate",environment:config.environment});
+   offers.push({...(pickupWindow?{pickupWindow}:{}),id:randomUUID(),shippingDate:date,...(typeof delivery==="string"&&Number.isFinite(Date.parse(delivery))?{deliveryDate:delivery}:{}),productCode:p.productCode,...(typeof p.localProductCode==="string"?{localProductCode:p.localProductCode}:{}),productName:typeof p.productName==="string"?p.productName:p.productCode,amount:price.price,currency:price.priceCurrency,taxNote:"DHL-Kostenschätzung. Steuerstatus und nachträgliche Zuschläge nicht abschließend bestätigt; Einfuhrabgaben nicht enthalten.",source:"dhl-account-rate",environment:config.environment});
   }
   return {date,offers};
  }));
  const offers:Offer[]=[];const warnings:string[]=[];
  outcomes.forEach((r,i)=>{
   if(r.status==="fulfilled"){offers.push(...r.value.offers);if(!r.value.offers.length)warnings.push("Für "+draft.shippingDates[i]+" liegt kein auswertbarer DHL-Kundentarif vor.");}
+  else if(r.reason instanceof NoProductsForPickup)warnings.push("DHL bietet für den "+new Intl.DateTimeFormat("de-DE",{dateStyle:"short",timeStyle:"short",timeZone:"Europe/Berlin"}).format(new Date(draft.shippingDates[i]!))+" Uhr keine Versandprodukte an. Bitte eine andere Abholzeit oder einen anderen Tag wählen.");
   else warnings.push("DHL-Preisabfrage für "+draft.shippingDates[i]+" nicht bestätigt. Bitte Eingaben und Zugang prüfen oder erneut abfragen.");
  });
  return {offers,warnings};

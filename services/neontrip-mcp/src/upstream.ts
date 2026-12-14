@@ -161,6 +161,13 @@ export class NeontripApi {
     }
   }
 
+  async shippingOrders(input: {reference?:string;limit:number;after?:string}) {
+    const query=new URLSearchParams({limit:String(input.limit)});
+    if(input.reference)query.set("reference",input.reference);
+    if(input.after)query.set("after",input.after);
+    return this.request("customers","/api/internal/shipping-orders?"+query.toString(),{timeoutMs:15_000});
+  }
+
   async opsOperation(id: string, pathParameters: Record<string,string>, query: Record<string,string|number|boolean>, body?: JsonValue) {
     const {operation,path}=opsRequest(id,pathParameters,query);
     const result=await this.request("customers",path,{method:operation.method as RequestOptions["method"],body:operation.method==="GET"?undefined:body,binary:true,attachment:id==="customer_records_trello_attachments_get",timeoutMs:operation.readOnly?30_000:210_000});

@@ -9778,6 +9778,14 @@
       ]
     },
     {
+      "source": "src/app/api/ops/dunning/calls/route.ts",
+      "sha256": "341008620583108bf1e998a6f2b3c680cc6156ab5bdd6aff82aa636dadc928b5",
+      "methods": [
+        "POST"
+      ],
+      "coverage": "The December call queue requires an authenticated Ops browser session and manual review before any reminder or court nomination. No MCP operation is exposed."
+    },
+    {
       "source": "src/app/api/ops/dunning/route.ts",
       "sha256": "f2fb9fd2823fbac3f720f82375c7db7413ac82c28101eb7a7fcb51d7f86db1aa",
       "methods": [
@@ -10179,7 +10187,7 @@
     },
     {
       "source": "src/app/api/ops/voice-phone/pilot/route.ts",
-      "sha256": "96d1b9ed08ea48d060369265d406da567bc9c4a634213f998cd5fe35455318a9",
+      "sha256": "bdbf8ca391bc56d6530faed8a2349fe9c22faf826fffe08520ba2c6b4f50f978",
       "methods": [
         "GET",
         "POST"
@@ -10434,7 +10442,7 @@
     },
     {
       "source": "src/lib/ops/dunning.ts",
-      "sha256": "7823683a2b19f788e6c92b9ecb6bc629c74972d6a1d7dbb5d5481522928fe6b5"
+      "sha256": "c031d8df483f7c730ec76e576a19db876fbb56755f17e45c79c988416a0bdac1"
     },
     {
       "source": "src/lib/ops/dunning-status.ts",

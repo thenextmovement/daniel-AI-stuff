@@ -2,6 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createPreviewStore, draftSchema} from "../src/dhl-preview.js";
 import {draft,offer} from "./fixtures/dhl-preview.js";
+test("omitted shipper uses NEONTRIP default while explicit senders remain unchanged",()=>{
+ const {shipper,...input}=draft;
+ const parsed=draftSchema.parse(input);
+ assert.deepEqual(parsed.shipper,{name:"NEONTRIP",addressLines:["Bilker Allee 29"],postalCode:"40219",city:"Düsseldorf",countryCode:"DE",phone:"+4921154257240"});
+ assert.deepEqual(createPreviewStore().put("rahim",parsed).draft.shipper,parsed.shipper);
+ assert.deepEqual(draftSchema.parse(draft).shipper,shipper);
+});
 test("preview confirmation cannot book and rejects stale versions, other owners and unknown offers",()=>{
  const s=createPreviewStore(()=>1000); const p=s.put("rahim",draft);
  s.setOffers("rahim",p.id,p.version,[offer],[]);

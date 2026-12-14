@@ -1,4 +1,4 @@
-import {bookingDetailsSchema} from "./dhl-booking.js";
+import {bookingDetailsSchema,pickupPreferencesSchema} from "./dhl-booking.js";
 import {randomUUID} from "node:crypto";
 import {z} from "zod";
 const text=(max:number)=>z.string().trim().min(1).max(max).refine(v=>!/[\u0000-\u001f\u007f]/u.test(v),"Kontrollzeichen sind nicht erlaubt.");
@@ -8,8 +8,10 @@ const addressSchema=z.object({
  phone:text(40),email:z.email().max(254).optional(),
 }).strict();
 export const draftSchema=z.object({
+ relabel:z.object({shopifyOrderId:z.string().regex(/^gid:\/\/shopify\/Order\/\d+$/).optional(),orderName:z.string().regex(/^#NEONT\d+$/).optional(),incomingTrackingNumber:z.string().regex(/^\d{10}$/),source:z.enum(["trello","user","photo"]),trelloUrl:z.string().url().max(500).optional()}).strict().optional(),
  bookingDetails:bookingDetailsSchema.optional(),
- shipper:addressSchema,receiver:addressSchema,
+ pickupPreferences:pickupPreferencesSchema.optional(),
+ shipper:addressSchema.default({name:"NEONTRIP",addressLines:["Bilker Allee 29"],postalCode:"40219",city:"Düsseldorf",countryCode:"DE",phone:"+4921154257240"}).describe("Standardabsender NEONTRIP, Bilker Allee 29, 40219 Düsseldorf, DE, +4921154257240. Nur bei ausdrücklich gewünschtem anderem Absender überschreiben."),receiver:addressSchema,
  parcels:z.array(z.object({lengthCm:z.number().finite().positive().max(3000),widthCm:z.number().finite().positive().max(3000),heightCm:z.number().finite().positive().max(3000),weightKg:z.number().finite().positive().max(3000)}).strict()).min(1).max(10),
  shippingDates:z.array(z.iso.datetime({offset:true})).min(1).max(3),
  customsDeclarable:z.boolean(),
@@ -17,7 +19,8 @@ export const draftSchema=z.object({
  dutiesPayer:z.literal("receiver"),
 }).strict().refine(v=>!v.customsDeclarable||!!v.declaredValue,{message:"Warenwert und Währung für Zollsendungen erforderlich.",path:["declaredValue"]});
 export type Draft=z.infer<typeof draftSchema>;
-export type Offer={id:string;shippingDate:string;deliveryDate?:string;productCode:string;localProductCode?:string;productName:string;amount:number;currency:string;taxNote:string;source:"dhl-account-rate";environment:"test"|"production"};
+export type PickupWindow={earliest:string;latest:string;cutoff?:string;available:boolean};
+export type Offer={pickupWindow?:PickupWindow;id:string;shippingDate:string;deliveryDate?:string;productCode:string;localProductCode?:string;productName:string;amount:number;currency:string;taxNote:string;source:"dhl-account-rate";environment:"test"|"production"};
 export type Preview={id:string;version:number;expiresAt:number;mode:"preview";bookingEnabled?:boolean;draft:Draft;offers:Offer[];warnings:string[]};
 export interface PreviewStore {
  put(owner:string,draft:Draft,prior?:{id:string;version:number}):Preview;

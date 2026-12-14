@@ -45,3 +45,24 @@ test("separate DHL testers cannot inherit or inject Ops, Offers or booking acces
  assert.throws(()=>loadConfig(environment({DHL_PREVIEW_IDENTITIES_JSON:JSON.stringify([{...tester,scopes:["ops:write"]}])})));
  assert.throws(()=>loadConfig(environment({DHL_PREVIEW_IDENTITIES_JSON:JSON.stringify([{...tester,clientId:"billing-test"}])})),/eindeutige/);
 });
+
+
+test("quoting access is additive and limited to the configured existing operators", () => {
+  const expiresAt = Math.floor(Date.now() / 1000) + 3600;
+  const previewIdentities = ["operator-price", "operator-preview"].map(clientId => ({
+    clientId,
+    actor: clientId,
+    tokenSha256: createHash("sha256").update(clientId).digest("hex"),
+    expiresAt,
+  }));
+  const config = loadConfig(environment({
+    DHL_PREVIEW_IDENTITIES_JSON: JSON.stringify(previewIdentities),
+    QUOTING_READER_CLIENT_IDS: " operator-price, billing-test, missing-client ",
+  }));
+
+  assert.deepEqual(config.identities.map(({ clientId, scopes }) => [clientId, scopes]), [
+    ["billing-test", ["system:read", "billing:read", "billing:change:accept"]],
+    ["operator-price", ["system:read", "shipping:preview", "quoting:read"]],
+    ["operator-preview", ["system:read", "shipping:preview"]],
+  ]);
+});

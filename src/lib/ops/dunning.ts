@@ -1354,6 +1354,23 @@ export function buildDunningCases(input: {
           previousStageSentAt,
         })
       : null;
+    // Match the existing sender's Umdasch grace period; never expose an early send action.
+    const umdaschCustomer = ["2669065012", "2669064937"].includes(String(candidate?.easybill_customer_id || "").trim()) ||
+      [email, order?.email, order?.kunde_email, candidate?.shopify_email_hint].some(value => {
+        const address = String(value || "").normalize("NFKC").trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return false;
+        const domain = address.split("@").pop()!.replace(/\.$/, "");
+        return domain === "umdasch.com" || domain.endsWith(".umdasch.com");
+      }) || [company, candidate?.shopify_company_hint, candidate?.easybill_company_hint,
+        addressText(order?.bill_address || null, ["company"]), addressText(order?.ship_address || null, ["company"])]
+        .some(value => /\bumdasch\b/.test(String(value || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()));
+    if (umdaschCustomer && scheduledAt) {
+      const invoiceCreated = berlinDateTime(candidate?.easybill_document_created_at || "");
+      const graceEnd = invoiceCreated ? nextBusinessDayOrSame(
+        invoiceCreated.add({days:45}).withPlainTime("09:00").toInstant().toString({smallestUnit:"millisecond"}),
+      ) : null;
+      scheduledAt = graceEnd ? latestIso(scheduledAt, graceEnd) : null;
+    }
     const replyWaitFrom = resolvedInvoiceAt || (continuation ? continuedReplyAt : null);
     if (replyWaitFrom && scheduledAt) {
       const replyEarliest = nextDunningSchedule({ nextStage:1, orderCreatedAt:replyWaitFrom, easybillCreatedAt:replyWaitFrom, dueDate:cleanText(candidate?.easybill_due_date, 20), previousStageSentAt:null });

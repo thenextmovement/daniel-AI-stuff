@@ -1,4 +1,5 @@
 "use client";
+import { Calls } from "./calls";
 
 import { nominationBlockers, courtNominationConfirmation } from "@/lib/ops/dunning-court-nomination";
 import {
@@ -2531,6 +2532,8 @@ export function DunningOpsClient({
   opsEnabled: boolean;
   localMode: boolean;
 }) {
+  const [calling, setCalling] = useState(false);
+  useEffect(() => setCalling(new URLSearchParams(window.location.search).get("telefonaktion") === "1"), []);
   const [hasSession, setHasSession] = useState(initialHasSession);
   const [password, setPassword] = useState("");
   const dashboardRequest = useRef(0);
@@ -2978,6 +2981,7 @@ export function DunningOpsClient({
     }
   }
 
+  if (calling && opsEnabled && (hasSession || localMode)) return <Calls />;
   if (!opsEnabled)
     return (
       <main className="min-h-screen bg-stone-100 p-8 text-stone-700">
@@ -3015,6 +3019,7 @@ export function DunningOpsClient({
           title="Offene Forderungen vom ersten Hinweis bis zum Gericht"
           description="Shopify-Saldo, Easybill-Fälligkeit, E-Mail-Verlauf und Versandnachweise werden je Bestellung in einer Fallakte zusammengeführt."
         >
+          <a className="rounded-full bg-amber-200 px-4 py-2 font-semibold text-stone-950" href="/ops/mahnwesen?telefonaktion=1">Telefonaktion</a>
           <button
             onClick={() => void loadDashboard()}
             disabled={loading}

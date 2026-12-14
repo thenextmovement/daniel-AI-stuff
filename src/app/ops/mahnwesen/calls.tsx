@@ -1,0 +1,594 @@
+"use client";
+import {
+  Phone,
+  Mail,
+  BookOpenText,
+  UsersRound,
+  ArrowLeft,
+  RefreshCw,
+  MessageCircle,
+  ExternalLink,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import type { review } from "@/lib/ops/dunning-call-review";
+import { deadline } from "@/lib/ops/dunning-calls";
+
+type Evidence = Awaited<ReturnType<typeof review>>;
+type Row = {
+  key: string;
+  name: string;
+  contact: string;
+  date: string;
+  cents: number;
+  stage: string;
+  invoice: string;
+  notes: { note: string }[];
+};
+type List = { rows: Row[]; withheld: number; bank: string };
+async function request<T>(
+  action: string,
+  fields: Record<string, unknown> = {},
+): Promise<T> {
+  const response = await fetch("/api/ops/dunning/calls", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, ...fields }),
+    cache: "no-store",
+  });
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error);
+  return data;
+}
+const button =
+  "rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold transition-colors hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-50";
+export function Calls() {
+  const [list, setList] = useState<List>();
+  const [error, setError] = useState("");
+  const [result, setResult] = useState("");
+  const [generation, setGeneration] = useState(0);
+  const [checks, setChecks] = useState<Record<string, Evidence | string>>({});
+  const [busy, setBusy] = useState(false);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [preview, setPreview] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    setList(undefined);
+    setError("");
+    setChecks({});
+    setPreview("");
+    void (async () => {
+      const data = await request<List>("list");
+      if (cancelled) return;
+      setList(data);
+      for (const row of data.rows) {
+        if (cancelled) return;
+        const evidence = await request<Evidence>("review", {
+          key: row.key,
+          brief: true,
+        }).catch(() => "Abgleich unvollständig");
+        if (!cancelled) setChecks((old) => ({ ...old, [row.key]: evidence }));
+      }
+    })().catch(() => {
+      if (!cancelled)
+        setError(
+          "Abgleich fehlgeschlagen. Bitte neu laden und Datenquellen prüfen.",
+        );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [generation]);
+  async function dial(key: string, r: Evidence, t: string) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const current = await request<Evidence>("review", { key });
+      if (
+        current.hash !== r.hash ||
+        current.risks.length ||
+        Date.now() >= deadline
+      )
+        throw Error();
+      window.location.href = "tel:" + t.replace(/[^\d+]/g, "");
+    } catch {
+      setChecks((old) => ({
+        ...old,
+        [key]: "Geänderter Stand. Bitte erneut abgleichen.",
+      }));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function act(action: string, key: string, r: Evidence) {
+    if (busy) return;
+    if (
+      action === "court" &&
+      !confirm(
+        key +
+          " nur vormerken und Mahnungen pausieren? Es wird kein Antrag erstellt.",
+      )
+    )
+      return;
+    if (
+      action === "send" &&
+      !confirm("Einmalig an " + r.to + " mit Originalrechnung senden?")
+    )
+      return;
+    setBusy(true);
+    setError("");
+    setResult("");
+    try {
+      const data = await request<{ result: string }>(action, {
+        key,
+        hash: r.hash,
+        note: notes[key],
+        confirm: r.to,
+      });
+      setResult(key + " · " + data.result + " · Automatik pausiert");
+      setList(
+        (old) =>
+          old && { ...old, rows: old.rows.filter((row) => row.key !== key) },
+      );
+      setPreview("");
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Status unklar. Nicht wiederholen.",
+      );
+      setChecks((old) => ({ ...old, [key]: "Status prüfen" }));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const rows = list?.rows || [];
+  const ready = rows.filter(({ key }) => {
+    const r = checks[key];
+    return r && typeof r !== "string" && !r.risks.length;
+  });
+  const waiting = rows.filter(({ key }) => !checks[key]);
+  const held = rows.filter(
+    (row) => !ready.includes(row) && !waiting.includes(row),
+  );
+  return (
+    <main className="min-h-screen bg-[#f2f5f8] px-4 py-6 text-slate-900 sm:px-7">
+      <div className="mx-auto max-w-[1216px] space-y-5">
+        <a
+          href="/ops/mahnwesen"
+          className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:underline"
+        >
+          <ArrowLeft size={16} />
+          Mahnwesen
+        </a>
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight">
+              Telefonaktion{" "}
+              <span className="font-normal text-slate-500">/ Fabienne</span>
+            </h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Bestellungen über zwei Monate · neueste zuerst · ohne
+              Gerichtsvorgänge
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <button
+              className={
+                button +
+                " inline-flex items-center gap-2 bg-white hover:bg-slate-50"
+              }
+              disabled={busy || (!list && !error)}
+              onClick={() => setGeneration((x) => x + 1)}
+            >
+              <RefreshCw size={16} />
+              Zahlungen neu abgleichen
+            </button>
+            {list && (
+              <p className="text-center text-xs text-slate-600">
+                Bankstand{" "}
+                {new Date(list.bank).toLocaleString("de-DE", {
+                  dateStyle: "short",
+                  timeStyle: "short",
+                  timeZone: "Europe/Berlin",
+                })}{" "}
+                Uhr
+              </p>
+            )}
+          </div>
+        </header>
+        {list ? (
+          <div
+            role="status"
+            className="flex flex-wrap gap-3 text-sm font-medium"
+          >
+            <span className="rounded-full bg-teal-100 px-4 py-2 text-teal-900">
+              {ready.length} freigegeben
+            </span>
+            <span className="rounded-full bg-white px-4 py-2">
+              {waiting.length} in Prüfung
+            </span>
+            <span className="rounded-full bg-slate-200 px-4 py-2">
+              {held.length + list.withheld} zurückgestellt
+            </span>
+          </div>
+        ) : (
+          !error && (
+            <p role="status">Prüfe Zahlungseingänge und Bestellungen …</p>
+          )
+        )}
+        {error && (
+          <p role="alert" className="sticky top-2 rounded-xl bg-red-100 p-4">
+            {error}
+          </p>
+        )}
+        {result && (
+          <p
+            role="status"
+            className="sticky top-2 rounded-xl bg-emerald-100 p-4"
+          >
+            {result}
+          </p>
+        )}
+        {list && !ready.length && (
+          <p className="rounded-xl bg-white p-5">
+            {waiting.length
+              ? "Die Gesprächsvorbereitung läuft. Freigegebene Fälle erscheinen hier."
+              : "Keine weiteren Anrufe freigegeben."}
+          </p>
+        )}
+        {ready.map((row, i) => {
+          const key = row.key,
+            r = checks[key];
+          if (!r || typeof r === "string" || r.risks.length) return null;
+          const disabled = busy || Date.now() >= deadline;
+          return (
+            <article
+              key={key}
+              className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+            >
+              <header className="flex flex-wrap items-center justify-between gap-4 bg-[#172c40] p-5 text-white md:px-7">
+                <div className="min-w-0 [overflow-wrap:anywhere]">
+                  <p className="text-sm font-semibold text-teal-200">
+                    Anruf {i + 1} von {ready.length} · #{key}
+                  </p>
+                  <h2 className="my-1 text-2xl font-bold tracking-tight">
+                    {row.name}
+                  </h2>
+                  <p className="text-sm text-slate-200">
+                    Bestellt am{" "}
+                    {new Date(row.date).toLocaleDateString("de-DE", {
+                      timeZone: "Europe/Berlin",
+                    })}{" "}
+                    · {row.stage}
+                  </p>
+                </div>
+                <div className="sm:text-right">
+                  <p className="text-xs uppercase tracking-widest text-slate-200">
+                    Noch offen
+                  </p>
+                  <p className="text-3xl font-semibold tabular-nums">
+                    {(row.cents / 100).toLocaleString("de-DE", {
+                      style: "currency",
+                      currency: "EUR",
+                    })}
+                  </p>
+                  <a
+                    href={row.invoice}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-2 text-sm text-teal-200 hover:underline"
+                  >
+                    Rechnung öffnen
+                    <ExternalLink size={14} />
+                  </a>
+                </div>
+              </header>
+              <Briefing
+                row={row}
+                r={r}
+                disabled={disabled}
+                call={(t) => void dial(key, r, t)}
+              />
+              <div className="space-y-3 border-t p-5 md:px-7">
+                <label className="block font-bold" htmlFor={key}>
+                  Gesprächsnotiz
+                </label>
+                <textarea
+                  id={key}
+                  maxLength={360}
+                  className="w-full rounded-xl border p-3"
+                  aria-label={"Notiz " + key}
+                  placeholder="Gesprächsnotiz, z. B. Zahlung innerhalb von 24 Stunden zugesagt"
+                  value={notes[key] || ""}
+                  onChange={(e) =>
+                    setNotes({ ...notes, [key]: e.target.value })
+                  }
+                />
+                <p className="text-xs">
+                  Jeder Abschluss pausiert weitere automatische Mahnungen bis
+                  zur manuellen Prüfung.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    disabled={disabled || !(notes[key]?.trim().length >= 3)}
+                    className={button}
+                    onClick={() => void act("note", key, r)}
+                  >
+                    Notiz speichern & weiter
+                  </button>
+                  <button
+                    disabled={disabled || !(notes[key]?.trim().length >= 3)}
+                    className={button}
+                    onClick={() => void act("hold", key, r)}
+                  >
+                    Zahlung / Einwand klären
+                  </button>
+                  <button
+                    disabled={disabled}
+                    className={button + " bg-amber-200 hover:bg-amber-300"}
+                    onClick={() => void act("court", key, r)}
+                  >
+                    Gelber Brief · nur vormerken
+                  </button>
+                  <button
+                    disabled={disabled}
+                    className={
+                      button + " bg-slate-900 hover:bg-slate-800 text-white"
+                    }
+                    onClick={() => setPreview(preview === key ? "" : key)}
+                  >
+                    E-Mail prüfen
+                  </button>
+                </div>
+                {preview === key && (
+                  <div className="space-y-4 rounded-xl border p-4">
+                    <p>
+                      An {r.to} · Originalrechnung {key}.pdf
+                    </p>
+                    <strong>{r.subject}</strong>
+                    <p className="whitespace-pre-wrap">{r.body}</p>
+                    <button
+                      disabled={disabled}
+                      className={
+                        button + " bg-slate-900 hover:bg-slate-800 text-white"
+                      }
+                      onClick={() => void act("send", key, r)}
+                    >
+                      E-Mail jetzt senden
+                    </button>
+                  </div>
+                )}
+              </div>
+            </article>
+          );
+        })}
+        {!!(held.length + waiting.length) && (
+          <details className="rounded-xl border bg-white p-5">
+            <summary className="cursor-pointer font-semibold">
+              Keine Kontaktfreigabe · {held.length + waiting.length}{" "}
+              Einzelprüfungen
+            </summary>
+            <p className="my-3 text-sm text-slate-600">
+              {list?.withheld} weitere Fälle wurden bereits bei der Vorauswahl
+              zurückgestellt.
+            </p>
+            {[...held, ...waiting].map((row) => {
+              const r = checks[row.key];
+              const title = (
+                <span className="text-sm">
+                  <b>
+                    #{row.key} · {row.name}
+                  </b>{" "}
+                  —{" "}
+                  {!r
+                    ? "Prüfung läuft"
+                    : typeof r === "string"
+                      ? r
+                      : r.risks.join(" · ")}
+                </span>
+              );
+              return r && typeof r !== "string" ? (
+                <details key={row.key} className="border-t py-3">
+                  <summary className="cursor-pointer">{title}</summary>
+                  <Briefing r={r} row={row} disabled />
+                </details>
+              ) : (
+                <p key={row.key} className="border-t py-3">
+                  {title}
+                </p>
+              );
+            })}
+          </details>
+        )}
+      </div>
+    </main>
+  );
+}
+function Briefing({
+  r,
+  row,
+  call,
+  disabled,
+}: {
+  r: Evidence;
+  row: Row;
+  call?: (t: string) => void;
+  disabled: boolean;
+}) {
+  const last = [...(r.timeline || [])].reverse().find((m) => !m.out);
+  const b = r.brief;
+  return (
+    <div className="grid gap-6 p-5 md:p-7 lg:grid-cols-[1.42fr_1fr] [overflow-wrap:anywhere]">
+      <section className="min-w-0 space-y-4">
+        <h3 className="flex items-center gap-2 text-lg font-bold">
+          <BookOpenText size={20} className="text-teal-700" />
+          Vor dem Gespräch
+        </h3>
+        <div className="space-y-2">
+          <p className="text-xs font-bold uppercase tracking-wider text-teal-800">
+            {b
+              ? "KI-Zusammenfassung"
+              : r.overview?.story
+                ? "Kurzüberblick aus dem Postfach"
+                : last
+                  ? "Letzte Rückmeldung · " + last.day
+                  : "E-Mail-Stand"}
+          </p>
+          <p className="leading-7">
+            {b?.story ||
+              r.overview?.story ||
+              last?.text.slice(0, 350) ||
+              (r.events.length
+                ? "Keine zugeordnete Kundenantwort gefunden."
+                : r.summary)}
+          </p>
+          {!b && !!r.events.length && (
+            <p className="text-sm text-amber-800">
+              Automatischer Überblick ohne KI. Details im Verlauf prüfen.
+            </p>
+          )}
+        </div>
+        <div>
+          <h4 className="font-bold">Warum ist die Rechnung offen?</h4>
+          <p className="mt-1 text-slate-700">
+            {b?.reason ||
+              (b
+                ? "Aus den E-Mails geht kein eindeutiger Grund hervor."
+                : "Grund nicht verifiziert.")}
+          </p>
+          {b?.quote && (
+            <blockquote className="mt-2 border-l-2 border-teal-400 pl-3 text-sm">
+              „{b.quote}“ · {b.source}
+            </blockquote>
+          )}
+        </div>
+        <p className="text-sm text-slate-600">
+          <b>Zahlungsaufforderungen im Postfach</b>
+          <br />
+          {r.dates?.join(" · ") || "Keine nachgewiesen"}
+        </p>
+        {call && (
+          <div className="rounded-xl bg-teal-50 p-4 text-teal-950">
+            <h4 className="mb-1 flex items-center gap-2 font-bold">
+              <MessageCircle size={17} />
+              Einstieg ins Gespräch
+            </h4>
+            „
+            {b?.question ||
+              r.overview?.question ||
+              "Ist die Rechnung bei Ihnen angekommen und gibt es dazu noch offene Fragen?"}
+            “
+          </div>
+        )}
+        {r.prior && (
+          <details>
+            <summary className="cursor-pointer text-sm font-semibold">
+              Frühere Prüfung in OPS
+            </summary>
+            <p className="whitespace-pre-line text-sm">{r.prior}</p>
+          </details>
+        )}
+        {row.notes?.map((n, j) => (
+          <p key={j} className="rounded-lg bg-amber-50 p-3 text-sm">
+            <b>Gesprächsnotiz</b>
+            <br />
+            {n.note}
+          </p>
+        ))}
+        {!!r.timeline?.length && (
+          <details>
+            <summary className="cursor-pointer font-semibold text-sm text-teal-800 hover:underline">
+              {r.timeline.length} E-Mails nachlesen
+            </summary>
+            <div className="mt-3 max-h-96 divide-y overflow-auto pr-2">
+              {[...r.timeline].reverse().map((m, j) => (
+                <div key={j} className="py-3 text-sm">
+                  <p className="font-semibold">
+                    {m.day} · {m.out ? "An " : "Von "}
+                    {m.party}
+                  </p>
+                  <p className="mb-1 text-xs text-slate-500">{m.subject}</p>
+                  <p>{m.text}</p>
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
+      </section>
+      <section className="min-w-0 rounded-xl bg-slate-50 p-5 self-start">
+        <h3 className="mb-3 flex items-center gap-2 text-lg font-bold">
+          <UsersRound size={20} className="text-teal-700" />
+          Ansprechpartner
+        </h3>
+        <p className="mb-2 text-sm text-slate-600">
+          Rufnummern aus den Stammdaten
+        </p>
+        <div className="mb-3 flex flex-wrap gap-2">
+          {r.phones.length
+            ? r.phones.map((t) =>
+                call ? (
+                  <button
+                    key={t}
+                    className={
+                      button +
+                      " inline-flex items-center gap-2 bg-teal-700 text-white hover:bg-teal-800"
+                    }
+                    disabled={disabled}
+                    onClick={() => call(t)}
+                  >
+                    <Phone size={16} />
+                    {t}
+                  </button>
+                ) : (
+                  <span key={t}>{t}</span>
+                ),
+              )
+            : "Keine hinterlegt"}
+        </div>
+        {[false, true].map((h) => {
+          const people = r.contacts.filter((p) => p.hint === h);
+          if (!people.length) return null;
+          return (
+            <div key={String(h)}>
+              {h && (
+                <p className="mt-4 border-t pt-4 text-sm text-amber-900">
+                  <b>Weitere Kontakte aus E-Mails</b>
+                  <br />
+                  Zuordnung prüfen. Kein automatischer Versand.
+                </p>
+              )}
+              {people.map((p) => (
+                <div
+                  key={p.email}
+                  className="mt-2 border-t border-slate-200 pt-2.5 text-sm"
+                >
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                    <strong className="text-base">
+                      {p.name ||
+                        (p.kind === "Rechnung" ? "Rechnungseingang" : "")}
+                    </strong>
+                    <span className="text-xs font-medium text-slate-600">
+                      {p.email === r.to ? "Empfänger der E-Mail" : p.kind}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-2 select-all text-slate-700">
+                    <Mail size={15} className="shrink-0" />
+                    {p.email}
+                  </div>
+                  {p.phones.map((t) => (
+                    <p
+                      className="mt-1 flex items-center gap-2 font-medium"
+                      key={t}
+                    >
+                      <Phone size={14} />
+                      <span className="select-all">{t}</span>
+                      <small>Aus Mail · prüfen</small>
+                    </p>
+                  ))}
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </section>
+    </div>
+  );
+}

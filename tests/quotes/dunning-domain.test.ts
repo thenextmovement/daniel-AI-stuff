@@ -1218,3 +1218,29 @@ test('incremental bank mirror retains baseline payments and accepts a verified e
  assert.equal(mirrorSourceHealth(audit,'bank',rows,new Date('2026-11-24T10:15:00Z')).complete,true);
  assert.equal(mirrorSourceHealth(audit,'bank',[{ingested_at:baseline},{ingested_at:baseline}]).complete,false);
  });
+
+
+test("Umdasch grace matches sender: no early eligibility, including weekend boundary", () => {
+  const c = candidate({easybill_document_created_at:"2026-11-27T09:32:59.000Z", shopify_email_hint:"inv600@umdasch.com"});
+  const [before] = buildDunningCases(input({candidates:[c], now:new Date("2026-12-11T12:05:00Z")}));
+  assert.equal(before?.scheduledAt,"2027-01-11T08:00:00.000Z");
+  assert.equal(before?.sendEligible,false);
+  const [after] = buildDunningCases(input({candidates:[c], now:new Date("2027-01-11T08:00:00Z")}));
+  assert.equal(after?.sendEligible,true);
+});
+
+test("Umdasch identities match sender without matching lookalike domains", () => {
+  for (const identity of [
+    {shopify_email_hint:"billing@store.umdasch.com"},
+    {easybill_company_hint:"Umdasch Store Makers GmbH"},
+    {easybill_customer_id:"2669065012"},
+    {easybill_customer_id:2669064937},
+  ]) {
+    const [entry] = buildDunningCases(input({candidates:[candidate({...identity,easybill_document_created_at:"2026-11-27T09:32:59Z"})],now:new Date("2026-12-11T12:05:00Z")}));
+    assert.equal(entry?.scheduledAt,"2027-01-11T08:00:00.000Z");
+    assert.equal(entry?.sendEligible,false);
+  }
+  const [other] = buildDunningCases(input({candidates:[candidate({shopify_email_hint:"billing@notumdasch.com",easybill_document_created_at:"2026-11-27T09:32:59Z"})],now:new Date("2026-12-11T12:05:00Z")}));
+  assert.equal(other?.scheduledAt,"2026-12-02T09:32:59.000Z");
+  assert.equal(other?.sendEligible,true);
+});

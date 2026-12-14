@@ -15,6 +15,7 @@ type OpsLoginCardProps = {
   buttonLabel?: string;
   onOperatorNameChange?: (value: string) => void;
   showOperatorName?: boolean;
+  compact?: boolean;
   onPasswordChange: (value: string) => void;
   onSubmit: () => void | Promise<void>;
 };
@@ -30,6 +31,7 @@ export function OpsLoginCard({
   buttonLabel = "Anmelden",
   onOperatorNameChange = () => {},
   showOperatorName = true,
+  compact = false,
   onPasswordChange,
   onSubmit,
 }: OpsLoginCardProps) {
@@ -37,9 +39,9 @@ export function OpsLoginCard({
 
   return (
     <div className="min-h-screen bg-[#f7f4ef] px-6 py-10 text-stone-950">
-      <div className="mx-auto flex min-h-[calc(100vh-5rem)] max-w-6xl items-center justify-center">
-        <div className="grid min-w-0 w-full overflow-hidden rounded-[2rem] border border-black/10 bg-white shadow-2xl shadow-stone-900/10 lg:grid-cols-[0.9fr_1.1fr]">
-          <div className="hidden bg-stone-950 p-10 text-white lg:flex lg:flex-col lg:justify-between">
+      <div className={`mx-auto flex w-full items-center justify-center ${compact ? "min-h-[calc(100vh-5rem)] max-w-xl" : "min-h-[calc(100vh-5rem)] max-w-6xl"}`}>
+        <div className={`grid min-w-0 w-full overflow-hidden rounded-[2rem] border border-black/10 bg-white shadow-2xl shadow-stone-900/10 ${compact ? "" : "lg:grid-cols-[0.9fr_1.1fr]"}`}>
+          {!compact && <div className="hidden bg-stone-950 p-10 text-white lg:flex lg:flex-col lg:justify-between">
             <div>
               <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-medium text-stone-200">
                 <ShieldCheck className="h-4 w-4" />
@@ -53,21 +55,21 @@ export function OpsLoginCard({
             <div className="rounded-2xl border border-white/10 bg-white/5 p-4 text-sm leading-6 text-stone-300">
               Zugriff nur für interne Nutzung. Teile Zugangsdaten nicht außerhalb des Teams.
             </div>
-          </div>
+          </div>}
 
           <form
-            className="min-w-0 p-7 sm:p-10"
+            className={compact ? "min-w-0 p-8 sm:p-12" : "min-w-0 p-7 sm:p-10"}
             onSubmit={(event) => {
               event.preventDefault();
               void onSubmit();
             }}
           >
-            <p className="text-xs font-semibold uppercase tracking-[0.24em] text-stone-400">{eyebrow}</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.24em] text-stone-400">{compact ? "NEONTRIP Telefonie" : eyebrow}</p>
             <h2 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h2>
             <p className="mt-4 max-w-xl text-sm leading-7 text-stone-600">{description}</p>
-            <div className="mt-5 min-w-0">
+            {!compact && <div className="mt-5 min-w-0">
               <OpsAppSwitcher active={activeApp} tone="light" />
-            </div>
+            </div>}
 
             <div className="mt-8 grid gap-4">
               {showOperatorName ? <label className="grid gap-2">

@@ -43,3 +43,22 @@ test("malformed, oversized and unreachable upstream fail closed; dates outside t
  await assert.rejects(()=>fetchDhlRates(draft,config,async()=>{calls++;return Response.json(data)},()=>Date.parse("2026-12-01")));
  assert.equal(calls,0);
 });
+
+test('DHL 404/996 explains unavailable pickup products without exposing upstream details',async()=>{
+ for(const [status,detail,unavailable] of [[404,'996: unavailable secret',true],[404,'999: secret',false],[401,'996: secret',false]] as const){
+  const r=await fetchDhlRates(draft,config,async()=>Response.json({detail},{status}),()=>Date.parse('2026-11-26'));
+  assert.equal(r.offers.length,0);assert.equal(r.warnings[0]!.includes('keine Versandprodukte'),unavailable);
+  assert.ok(!JSON.stringify(r).includes('secret'));
+  if(unavailable){assert.match(r.warnings[0]!,/27\.11\.26.*10:00/);assert.match(r.warnings[0]!,/andere Abholzeit/);}
+ }
+});
+
+test('pickup capabilities retain DHL bounds and cutoff; missing or invalid windows are not invented',async()=>{
+ for(const cap of [undefined,{pickupEarliest:'bad',pickupLatest:'23:30'}, {pickupEarliest:'10:00:00',pickupLatest:'18:30:00',localCutoffDateAndTime:'2026-11-27T16:00:00',nextBusinessDay:false,pickupAdditionalDays:0}]){
+  const r=await fetchDhlRates(draft,config,async()=>Response.json({products:[{...data.products[0],pickupCapabilities:cap}]}),()=>Date.parse('2026-11-26'));
+  if(cap?.pickupEarliest==='10:00:00')assert.deepEqual(r.offers[0]!.pickupWindow,{earliest:'10:00',latest:'18:30',cutoff:'2026-11-27T16:00:00',available:true});
+  else assert.equal(r.offers[0]!.pickupWindow,undefined);
+ }
+ const r=await fetchDhlRates(draft,config,async()=>Response.json({products:[{...data.products[0],pickupCapabilities:{pickupEarliest:'10:00',pickupLatest:'18:30',nextBusinessDay:true}}]}),()=>Date.parse('2026-11-26'));
+ assert.equal(r.offers[0]!.pickupWindow?.available,false);
+});

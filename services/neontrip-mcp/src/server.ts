@@ -7,11 +7,11 @@ import type {DhlPreviewContext} from "./dhl-preview-mcp.js";
 import { createServer, type Server as HttpServer } from "node:http";
 import { pathToFileURL } from "node:url";
 import type { NextFunction, Request, Response } from "express";
-import { createMcpExpressApp, requireBearerAuth } from "@modelcontextprotocol/express";
+import { createMcpExpressApp, getOAuthProtectedResourceMetadataUrl, requireBearerAuth } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { jsonAuditSink, type AuditSink } from "./audit.js";
-import { HashedTokenVerifier } from "./auth.js";
+import { HashedTokenVerifier, QuotingOAuthVerifier } from "./auth.js";
 import { loadConfig, missingRequiredServices, type GatewayConfig } from "./config.js";
 import { createNeontripMcpServer } from "./mcp.js";
 import { NeontripApi } from "./upstream.js";
@@ -76,7 +76,18 @@ export function createGatewayApp(options: {
     response.status(missing.length ? 503 : 200).json({ ok: missing.length === 0 });
   });
 
-  const verifier = new HashedTokenVerifier(config.identities, config.publicUrl);
+  const oauthVerifier = config.quotingOAuth && new QuotingOAuthVerifier(config.quotingOAuth, config.publicUrl);
+  const verifier = new HashedTokenVerifier(config.identities, config.publicUrl, oauthVerifier);
+  const resourceMetadataUrl = config.quotingOAuth && getOAuthProtectedResourceMetadataUrl(config.publicUrl);
+  if (config.quotingOAuth && resourceMetadataUrl) {
+    const issuer = config.quotingOAuth.issuer.href.replace(/\/$/, "");
+    app.get(new URL(resourceMetadataUrl).pathname, (_request, response) => response.json({
+      resource: config.publicUrl.href,
+      authorization_servers: [issuer],
+      scopes_supported: ["quoting:read"],
+      bearer_methods_supported: ["header"],
+    }));
+  }
   const api = new NeontripApi(config, options.fetchImpl);
   if(config.dhlBookingDirectory){
     if(config.env==="production"&&!readFileSync("/proc/self/mountinfo","utf8").split("\n").some(line=>line.split(" ")[4]===config.dhlBookingDirectory))throw Error("Dauerhafter DHL-Speicher ist nicht gemountet; Buchung gesperrt.");
@@ -122,7 +133,7 @@ export function createGatewayApp(options: {
   app.all(
     "/mcp",
     rateLimiter(config.requestsPerMinute * 4),
-    requireBearerAuth({ verifier }),
+    requireBearerAuth({ verifier, resourceMetadataUrl }),
     rateLimiter(config.requestsPerMinute),
     (request, response, next) => {
       void nodeHandler(request, response, request.body).catch(next);

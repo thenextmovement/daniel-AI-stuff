@@ -3,6 +3,7 @@ import hashlib,json,re
 from pathlib import Path
 root=Path(__file__).resolve().parents[3]
 excluded={
+ 'dunning/calls':'The December call queue requires an authenticated Ops browser session and manual review before any reminder or court nomination. No MCP operation is exposed.',
  'voice-copilot/recording': 'Authenticated browser audio playback for consent-bound stored calls; binary audio is not exposed as an MCP operation.',
  'voice-copilot/daily-review': 'Shared daily review and queue application require the authenticated Telefonzentrale UI. Background progress is persisted centrally; no additional MCP operation is exposed.',
  "voice-copilot/decline": 'Phone decline requires the authenticated Telefonzentrale UI and current staff device. No MCP operation is exposed; canonical Offers status remains available through offers_status.',

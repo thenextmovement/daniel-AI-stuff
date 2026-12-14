@@ -652,11 +652,35 @@
     padding: 22px 20px;
   }
 }
+.desktopPage {
+  padding: 0;
+}
+.desktopPage .shell {
+  max-width: none;
+  min-height: 100vh;
+  border: 0;
+  border-radius: 0;
+}
+.desktopPage .top {
+  padding: 18px 24px 14px;
+}
+.desktopBrand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 750;
+  letter-spacing: -.3px;
+}
+.desktopBrand svg {
+  color: var(--green);
+}
 
 .phoneAccount{position:relative;max-width:100%;min-width:220px}
 .phoneAccountSummary{display:flex;align-items:center;gap:8px;min-height:44px;padding:10px 14px;border:1px solid #dce2e8;border-radius:12px;background:white;cursor:pointer;font-size:15px}
 .phoneAccountSummary span{color:#697586}
-.phoneAccountBody{position:absolute;right:0;top:52px;z-index:25;width:min(350px,calc(100vw - 48px));padding:20px;background:white;border:1px solid #dce2e8;border-radius:14px;box-shadow:0 12px 35px #152b3b18}
+.phoneAccountBody{position:absolute;left:0;top:calc(100% + 8px);z-index:25;width:min(350px,calc(100vw - 48px));padding:20px;background:white;border:1px solid #dce2e8;border-radius:14px;box-shadow:0 12px 35px #152b3b18}
 .phoneAccountBody p{margin:0 0 12px}
 .phoneAccountField{display:grid!important;gap:6px;margin:14px 0;font-size:14px}
 .phoneAccountField input{width:100%;min-width:0;border:1px solid #dce2e8;border-radius:8px;padding:10px;font-size:16px}
@@ -1321,3 +1345,35 @@
 .dailyReview p{margin:8px 0;font-size:13px;line-height:1.5}
 .dailyReview progress{width:100%;height:8px;accent-color:#287052}
 .dailyReview strong{font-size:14px}
+
+.phoneSettingsControl { display:flex; align-items:center; gap:8px; }
+.phoneSettingsButton { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:38px; height:38px; border:1px solid #dce3df; border-radius:10px; background:#fff; color:#34483e; cursor:pointer; }
+.phoneSettingsButton:hover { background:#f0f5f2; }
+.phoneSettingsButton:focus-visible { outline:2px solid #21714d; outline-offset:3px; }
+.phoneSettingsDialog { position:fixed; inset:0; margin:auto; padding:0; width:min(440px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; border:1px solid #dce3df; border-radius:20px; background:#fff; color:#22372d; box-shadow:0 24px 80px #13291e33; font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+.phoneSettingsDialog::backdrop { background:#172a2266; }
+.phoneSettingsPanel { padding:24px; }
+.phoneSettingsPanel header { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
+.phoneSettingsPanel h2 { margin:0; font-size:21px; font-weight:650; }
+.phoneSettingsPanel header p { margin:4px 0 0; color:#68766e; }
+.phoneSettingsFields { display:grid; gap:18px; margin-top:24px; }
+.phoneSettingsFields h3 { margin:0; border-top:1px solid #e4eae6; padding-top:18px; font-size:15px; }
+.phoneSettingsFields select { margin-top:6px; border:1px solid #d5ded8; border-radius:8px; background:#fff; color:inherit; font:inherit; }
+.phoneSettingsFields input[type="range"] { accent-color:#21714d; margin-top:10px; }
+.phoneSettingsFields input[type="checkbox"] { accent-color:#21714d; }
+.phoneSettingsFields small { color:#68766e; }
+.phoneReceivingRow { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.phoneReceivingRow small { display:block; margin-top:3px; }
+.phoneReceivingRow button { min-width:64px; }
+.phoneSettingsError { font-size:12px; max-width:180px; }
+@media(max-width:600px) { .centralHeading { flex-wrap:wrap; } .centralHeading h1 { flex:1 1 auto; } .centralRefresh > span { display:none; } .phoneSettingsPanel { padding:20px; } }
+
+.phoneSettingsFields button { border:1px solid #d5ded8; border-radius:10px; padding:10px 14px; background:#f3f7f4; color:#24563d; font:inherit; cursor:pointer; }
+.phoneSettingsFields button:disabled { opacity:.5; cursor:default; }
+.incomingOverview { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin:0 0 16px; padding:16px 18px; border:1px solid #d6b77a; border-radius:16px; background:linear-gradient(135deg,#fffaf0,#f8f2e7); color:#3e3426; box-shadow:0 8px 24px rgba(89,67,34,.08); }
+.incomingOverview strong { display:block; font-size:15px; letter-spacing:.01em; }
+.incomingOverview p { margin:5px 0 3px; font-size:18px; font-weight:650; }
+.incomingOverview small { display:block; color:#75664d; line-height:1.45; }
+.incomingOverview details { min-width:260px; }
+.incomingOverview details summary { cursor:pointer; font-weight:650; color:#5f4b2d; }
+@media(max-width:760px) { .incomingOverview { flex-direction:column; } .incomingOverview details { min-width:0; width:100%; } }
