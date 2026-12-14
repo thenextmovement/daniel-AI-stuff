@@ -100,6 +100,9 @@ async function extractArtwork(bytes: Buffer, requested: string) {
     : Math.min(255, Math.max(0, distance(i) - 13) * 1.65) * pixels[i + 3] / 255;
 
   const hues = Array.from({ length: 12 }, () => ({ count: 0, red: 0, green: 0, blue: 0 }));
+  const luminance = (i: number) => Math.round(.2126 * pixels[i] + .7152 * pixels[i + 1] + .0722 * pixels[i + 2]);
+  const tones = new Uint32Array(256);
+  let solidPixels = 0;
   let foregroundCount = 0;
   let left = width, top = height, right = -1, bottom = -1;
   for (let y = 0; y < height; y++) {
@@ -111,6 +114,10 @@ async function extractArtwork(bytes: Buffer, requested: string) {
       right = Math.max(right, x);
       top = Math.min(top, y);
       bottom = Math.max(bottom, y);
+      if (transparent && opacity >= 240) {
+        tones[luminance(offset)]++;
+        solidPixels++;
+      }
       if (opacity < 80 || pixels[offset + 3] < 160) continue;
       foregroundCount++;
       const red = pixels[offset], green = pixels[offset + 1], blue = pixels[offset + 2];
@@ -136,20 +143,41 @@ async function extractArtwork(bytes: Buffer, requested: string) {
   // Frosted engraving scatters a brighter, softer version of the rim light.
   const engravingLight = brandLight?.map(channel => channel + (255 - channel) * .19) ?? warmWhite;
 
+  // Ignore antialiased edges and isolated specks when measuring contrast inside transparent artwork.
+  const percentile = (fraction: number) => {
+    let count = 0;
+    for (let i = 0; i < tones.length; i++) {
+      count += tones[i];
+      if (count > solidPixels * fraction) return i;
+    }
+    return 0;
+  };
+  const low = percentile(.01);
+  const range = percentile(.99) - low;
   const logoWidth = right - left + 1;
   const logoHeight = bottom - top + 1;
   if (logoWidth < 2 || logoHeight < 2) throw new TabletopArtworkError("In der Originalgrafik wurde kein Motiv gefunden.");
+  // Filled badges need tonal detail. Keep the original mask for flat ink and sparse lettering.
+  const detailed = range >= 64 && solidPixels >= logoWidth * logoHeight * .5;
+  const detail = (i: number) => {
+    if (!detailed) return 1;
+    const level = Math.min(1, Math.max(0, (luminance(i) - low) / range));
+    // Keep a faint etch even at the darkest end of the artwork.
+    return .08 + .92 * level ** 1.3;
+  };
   const extraction = createCanvas(logoWidth, logoHeight);
   const extractionContext = extraction.getContext("2d");
   const engraving = extractionContext.createImageData(logoWidth, logoHeight);
   for (let y = 0; y < logoHeight; y++) {
     for (let x = 0; x < logoWidth; x++) {
       const offset = (y * logoWidth + x) * 4;
-      const opacity = matte(((top + y) * width + left + x) * 4);
-      // Vary the scattering within the etched area without altering the source alpha mask.
+      const sourceIndex = ((top + y) * width + left + x) * 4;
+      const tone = detail(sourceIndex);
+      const opacity = matte(sourceIndex) * tone;
+      // Vary light scattering while keeping the original exterior and cutouts clear.
       const grain = ((Math.imul(x + 1, 374761393) ^ Math.imul(y + 1, 668265263)) >>> 18) % 12;
       const lightFalloff = Math.round(42 * (1 - y / logoHeight));
-      const light = 1 - (grain + lightFalloff) / 255;
+      const light = (1 - (grain + lightFalloff) / 255) * (.48 + .52 * tone);
       engraving.data[offset] = engravingLight[0] * light;
       engraving.data[offset + 1] = engravingLight[1] * light;
       engraving.data[offset + 2] = engravingLight[2] * light;
@@ -159,6 +187,7 @@ async function extractArtwork(bytes: Buffer, requested: string) {
   extractionContext.putImageData(engraving, 0, 0);
 
   const ratio = logoWidth / logoHeight;
+  // Classify the original silhouette independently of the brightness of its outer ring.
   const hasCircularOutline = () => {
     if (ratio < .94 || ratio > 1.06) return false;
     for (let sample = 0; sample < 16; sample++) {
@@ -167,16 +196,15 @@ async function extractArtwork(bytes: Buffer, requested: string) {
       for (let radius = .43; radius <= .49; radius += .01) {
         const x = Math.round((.5 + Math.cos(angle) * radius) * (logoWidth - 1));
         const y = Math.round((.5 + Math.sin(angle) * radius) * (logoHeight - 1));
-        if (engraving.data[(y * logoWidth + x) * 4 + 3] > 127) edgeFound = true;
+        if (matte(((top + y) * width + left + x) * 4) > 127) edgeFound = true;
       }
       if (!edgeFound) return false;
     }
-    const corners = [0, (logoWidth - 1) * 4, (logoHeight - 1) * logoWidth * 4, (logoHeight * logoWidth - 1) * 4];
-    return corners.every((offset) => engraving.data[offset + 3] < 16);
+    return [top, bottom].every(y => [left, right].every(x => matte((y * width + x) * 4) < 16));
   };
 
   const shape: Shape = ratio >= 1.35 ? "landscape" : hasCircularOutline() ? "round" : "square";
-  return { extraction, shape, brandLight };
+  return { extraction, shape, brandLight, detailed };
 }
 
 function lightAcrylic(ctx: SKRSContext2D, shape: Shape, light: Rgb) {
@@ -253,7 +281,7 @@ export async function renderTabletopArtwork(bytes: Buffer, requested = "") {
   if (!bytes.length || bytes.length > MAX_TABLETOP_ARTWORK_BYTES) {
     throw new TabletopArtworkError("Die Originalgrafik fehlt oder ist größer als 8 MB.");
   }
-  const { extraction, shape, brandLight } = await extractArtwork(bytes, requested);
+  const { extraction, shape, brandLight, detailed } = await extractArtwork(bytes, requested);
   const template = await loadImage(await readFile(join(process.cwd(), "public", "ops", "tabletop", shape + ".webp")));
   // Centre-crop without stretching the device. Preserve the existing square PNG contract.
   const output = createCanvas(1024, 1024);
@@ -269,7 +297,7 @@ export async function renderTabletopArtwork(bytes: Buffer, requested = "") {
   const scale = Math.min(plate.width / extraction.width, plate.height / extraction.height);
   const width = extraction.width * scale;
   const height = extraction.height * scale;
-  ctx.shadowColor = `rgb(${light.join(",")})`;
+  ctx.shadowColor = `rgba(${light.join(",")},${detailed ? .72 : 1})`;
   for (const [blur, alpha] of [[18, .34], [6, .98]]) {
     ctx.shadowBlur = blur;
     ctx.globalAlpha = alpha;

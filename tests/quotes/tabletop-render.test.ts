@@ -143,3 +143,43 @@ test("tolerates JPEG noise, a coloured background and tightly cropped transparen
   c.clearRect(10, 50, 180, 80);
   assert.equal((await renderTabletopArtwork(logo.toBuffer("image/png"))).shape, "landscape");
 });
+
+test("keeps tonal detail inside an opaque badge with transparent surroundings and a dark rim", async () => {
+  const logo = createCanvas(240, 240);
+  const c = logo.getContext("2d");
+  c.fillStyle = "#191919";
+  c.beginPath();
+  c.arc(120, 120, 100, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = "#f8eddc";
+  c.beginPath();
+  c.arc(120, 120, 73, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = "#927a57";
+  c.fillRect(100, 65, 40, 110);
+  c.fillStyle = "#191919";
+  c.fillRect(60, 90, 35, 60);
+
+  const result = await renderTabletopArtwork(logo.toBuffer("image/png"), "kalt-weiß");
+  assert.equal(result.shape, "round");
+  assert.deepEqual(result.light, [211, 235, 255]);
+  const ctx = createCanvas(1024, 1024).getContext("2d");
+  ctx.drawImage(await loadImage(result.png), 0, 0);
+  // Three equally opaque patches must produce distinct intensities in one LED colour.
+  const blue = (x: number) => ctx.getImageData(x, 419, 1, 1).data[2];
+  assert.ok(blue(428) + 25 < blue(508));
+  assert.ok(blue(508) + 40 < blue(590));
+});
+
+test("keeps detached light and dark lettering illuminated on a transparent background", async () => {
+  const logo = createCanvas(200, 200);
+  const c = logo.getContext("2d");
+  c.fillStyle = "black";
+  c.fillRect(20, 20, 30, 160);
+  c.fillStyle = "white";
+  c.fillRect(150, 20, 30, 160);
+  const { png } = await renderTabletopArtwork(logo.toBuffer("image/png"), "kalt-weiß");
+  const ctx = createCanvas(1024, 1024).getContext("2d");
+  ctx.drawImage(await loadImage(png), 0, 0);
+  for (const x of [355, 669]) assert.ok(ctx.getImageData(x, 445, 1, 1).data[2] > 170);
+});
