@@ -11,6 +11,7 @@ import { microsoftGraphToken, requiredEnv } from "./arrival-labels/clients";
 import type { DunningCaseSummary as Entry } from "./dunning";
 import {
   reviewedInquiry,
+  reviewedTerms,
   canClarifyByPhone,
   deliveryCheck,
   reminder,
@@ -231,7 +232,24 @@ export async function review(c: Entry, brief = false) {
       path = page["@odata.nextLink"] || "";
     }
   }
-  // Preserve the last reviewed correspondence separately from newly found messages.
+  let inquiryPhone = false;
+  if (inquiry && c.key === "NEONT4581" && !phones.size) {
+    for (const m of messages.values()) {
+      if (
+        !own(addr(m.from)) ||
+        m.subject !== "Neue Anfrage (mit Design) - Google Ads" ||
+        Date.parse(m.sentDateTime) !== Date.parse("2026-08-06T13:25:27Z")
+      )
+        continue;
+      const lead = m.body.content
+        .replace(/\s+/g, " ")
+        .match(
+          /E-Mail:\s*\|?\s*([^\s|]+)\s*\|?\s*Telefon:\s*\|?\s*([+\d ()\/.-]+)\s*\|?\s*Produkt:/i,
+        );
+      if (lead && lead[1].toLowerCase() === email) phone(lead[2]);
+    }
+    inquiryPhone = phones.size > 0;
+  }
   const prior = c.pauseNote
     ?.match(/\[E-MAIL-PRUEFUNG [^\]]+\]([\s\S]*?)\[\/E-MAIL-PRUEFUNG\]/)?.[1]
     ?.trim();
@@ -425,6 +443,13 @@ export async function review(c: Entry, brief = false) {
       )
         risks.add("Zahlungshinweis");
       if (
+        // The June damage report concerns the stands before the separate August reshipment.
+        !(
+          inquiry &&
+          c.key === "NEONT4586" &&
+          Date.parse(m.sentDateTime) === Date.parse("2026-06-23T09:57:34Z") &&
+          content.includes("Ständer komplett beschädigt")
+        ) &&
         /reklam|widerruf|storn|widerspr|mangel|mängel|defekt|nicht erhalten|anwalt|insolven|nicht mehr kontaktieren/i.test(
           topic,
         )
@@ -507,13 +532,18 @@ export async function review(c: Entry, brief = false) {
     [
       String(doc.text || ""),
       String(doc.text_prefix || ""),
-      ...mails.map((m) => m.text),
+      ...mails.map((m) =>
+        inquiry && c.key === "NEONT4733" && m.out
+          ? reviewedTerms(m.text)
+          : m.text,
+      ),
     ],
     Date.now(),
   );
   if (delivery === "check")
     risks.add("Zahlungsbedingungen und Lieferung prüfen");
   const data = {
+    inquiryPhone,
     inquiry,
     phoneOnly,
     prepayment: delivery === "prepayment",

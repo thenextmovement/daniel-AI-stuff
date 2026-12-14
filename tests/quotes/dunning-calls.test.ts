@@ -8,6 +8,7 @@ import {
   callQueue,
   canClarifyByPhone,
   deliveryCheck,
+  reviewedTerms,
   olderThanTwoMonths,
   reminder,
 } from "../../src/lib/ops/dunning-calls";
@@ -346,4 +347,21 @@ test("reviewed callbacks expire and never bypass holds, payment or a changed doc
   ])
     assert.equal(check(patch), 0);
   assert.equal(check({}, Date.parse("2026-12-18")), 0);
+});
+
+test("immediate payment boilerplate preserves any separate deferred agreement", () => {
+  const terms =
+    "Zahlbar sofort. Falls wir Ihnen schriftlich eine Zahlung nach Zustellung bestätigt haben, gilt stattdessen diese Vereinbarung.";
+  assert.equal(
+    deliveryCheck(base, [reviewedTerms(terms)], today),
+    "prepayment",
+  );
+  assert.equal(
+    deliveryCheck(
+      base,
+      [reviewedTerms(terms + " Zahlung nach Lieferung vereinbart.")],
+      today,
+    ),
+    "check",
+  );
 });

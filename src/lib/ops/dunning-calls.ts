@@ -127,11 +127,20 @@ export function deliveryCheck(
   return "prepayment";
 }
 
+// The conditional in our acknowledgement does not itself grant deferred payment.
+export function reviewedTerms(text: string) {
+  return text
+    .replace(/\s+/g, " ")
+    .replace(
+      "Zahlbar sofort. Falls wir Ihnen schriftlich eine Zahlung nach Zustellung bestätigt haben, gilt stattdessen diese Vereinbarung.",
+      "Zahlbar sofort.",
+    );
+}
+
 // Individually reviewed on 14 Dec. Only for phone clarification in this campaign.
 const callbacks: Record<string, [string, string, string, number, number]> = {
   NEONT4581: ["8439288856843", "3645119203", "#NEONT4581", 134232, 2],
   NEONT4586: ["8442136297739", "3647234356", "#NEONT4586", 4760, 0],
-  NEONT4629: ["8469802811659", "3657893134", "PF-NEONT4629", 124117, 0],
   NEONT4705: ["8527572336907", "3682069637", "PF-NEONT4705-1", 161483, 0],
   NEONT4733: ["8557073563915", "3691838145", "PF-NEONT4733", 117572, 0],
 };

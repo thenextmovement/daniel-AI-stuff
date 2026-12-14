@@ -672,7 +672,9 @@ function Briefing({
           Ansprechpartner
         </h3>
         <p className="mb-2 text-sm text-slate-600">
-          Rufnummern aus den Stammdaten
+          {r.inquiryPhone
+            ? "Rufnummer aus der Anfrage vom 06.08.2026"
+            : "Rufnummern aus den Stammdaten"}
         </p>
         <div className="mb-3 flex flex-wrap gap-2">
           {r.phones.length
