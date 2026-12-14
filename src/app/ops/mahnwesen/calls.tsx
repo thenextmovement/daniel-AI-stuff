@@ -426,12 +426,15 @@ function Briefing({
           <p className="text-xs font-bold uppercase tracking-wider text-teal-800">
             {b
               ? "KI-Zusammenfassung"
-              : last
-                ? "Letzte Rückmeldung · " + last.day
-                : "E-Mail-Stand"}
+              : r.overview?.story
+                ? "Kurzüberblick aus dem Postfach"
+                : last
+                  ? "Letzte Rückmeldung · " + last.day
+                  : "E-Mail-Stand"}
           </p>
           <p className="leading-7">
             {b?.story ||
+              r.overview?.story ||
               last?.text.slice(0, 350) ||
               (r.events.length
                 ? "Keine zugeordnete Kundenantwort gefunden."
@@ -439,7 +442,7 @@ function Briefing({
           </p>
           {!b && !!r.events.length && (
             <p className="text-sm text-amber-800">
-              KI-Auswertung nicht verfügbar. Nachrichten einzeln prüfen.
+              Automatischer Überblick ohne KI. Details im Verlauf prüfen.
             </p>
           )}
         </div>
@@ -470,6 +473,7 @@ function Briefing({
             </h4>
             „
             {b?.question ||
+              r.overview?.question ||
               "Ist die Rechnung bei Ihnen angekommen und gibt es dazu noch offene Fragen?"}
             “
           </div>

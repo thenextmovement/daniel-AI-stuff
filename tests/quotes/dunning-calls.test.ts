@@ -175,3 +175,28 @@ test("KI erhält alle Nachrichten und keine Werkzeuge, Ausfall bleibt erkennbar"
     else process.env.COMPANY_BRAIN_OPENAI_API_KEY = old;
   }
 });
+
+import { mailOverview } from "../../src/lib/ops/dunning-call-brief";
+test("Überblick bei KI-Ausfall verbindet Rechnungsversand und Kundenwunsch ohne Signatur", () => {
+  const m = {
+    day: "08.09.",
+    out: false,
+    subject: "AW",
+    party: "a@example.com",
+    text: "Bitte Rechnung an b@example.com Danke Maria Muster GmbH H: +49 123456789",
+  };
+  const x = mailOverview([
+    m,
+    {
+      ...m,
+      out: true,
+      subject: "Rechnung #NEONT1",
+      party: "b@example.com",
+      text: "anbei",
+    },
+  ]);
+  assert.match(x.story, /ging die Rechnungs-Mail an b@example.com/);
+  assert.match(x.story, /Bitte Rechnung/);
+  assert.doesNotMatch(x.story, /Maria/);
+  assert.match(x.question, /08.09./);
+});

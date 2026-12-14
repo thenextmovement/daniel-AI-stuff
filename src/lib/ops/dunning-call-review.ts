@@ -1,6 +1,7 @@
 import {
   messageText,
   readable,
+  mailOverview,
   signaturePhones,
   summarize,
 } from "./dunning-call-brief";
@@ -397,7 +398,7 @@ export async function review(c: Entry, brief = false) {
           .filter((a) => !own(a))
           .join(", ")
       : addr(m.from);
-    const text = messageText(m.body.content).replace(/\s+/g, " ").trim();
+    const text = messageText(m.body.content);
     const day = date(m.sentDateTime);
     mails.push({ day, out, party, subject: m.subject, text });
     events.push(
@@ -475,6 +476,7 @@ export async function review(c: Entry, brief = false) {
   };
   return {
     ...data,
+    overview: brief ? mailOverview(mails) : null,
     brief: brief ? await summarize(c.key, digest([c.key, mails]), mails) : null,
     hash: digest([
       data,

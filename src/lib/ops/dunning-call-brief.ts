@@ -41,9 +41,61 @@ export function readable(text: string) {
     .split(
       /(?:^|\n)\s*(?:mit freundlichen|freundliche grüße|viele grüße|beste grüße|liebe grüße|best regards|kind regards|danke\b|_{4}|--\s*$)/im,
     )[0]
+    .replace(
+      /\s+(?:[Dd]anke|[Vv]ielen Dank|[Mm]it freundlichen Grüßen|[Bb]este Grüße|[Vv]iele Grüße)\s+(?=[A-ZÄÖÜ][a-zäöüß]+\b.{0,150}(?:@|\+\d|www\.|GmbH)).*$/u,
+      "",
+    )
     .replace(/\s+/g, " ")
     .replace(/^(?:guten (?:tag|morgen|abend)|hallo)[^,]{0,40},\s*/i, "")
     .trim();
+}
+export function mailOverview(mails: Entry[]) {
+  const incoming = mails.filter((m) => !m.out);
+  const invoice = mails
+    .filter((m) => m.out && /^Rechnung\b/i.test(m.subject.trim()) && m.party)
+    .at(-1);
+  const request = incoming
+    .filter((m) => /rechnung.{0,80}@/i.test(m.text))
+    .at(-1);
+  const issue = incoming
+    .filter((m) =>
+      /zahl|überweis|begleich|reklam|defekt|storn|widerspr|nicht erhalten/i.test(
+        m.text,
+      ),
+    )
+    .at(-1);
+  const parts: string[] = [];
+  if (invoice)
+    parts.push(
+      "Am " +
+        invoice.day +
+        " ging die Rechnungs-Mail an " +
+        invoice.party +
+        ".",
+    );
+  if (!incoming.length)
+    parts.push("Zu den gesendeten E-Mails ist keine Kundenantwort zugeordnet.");
+  for (const m of new Set([request, issue, incoming.at(-1)].filter(Boolean))) {
+    if (!m) continue;
+    const body = readable(m.text);
+    if (body)
+      parts.push(
+        "Kundenmail vom " +
+          m.day +
+          " „" +
+          body.slice(0, 180) +
+          (body.length > 180 ? "…" : "") +
+          "“",
+      );
+  }
+  return {
+    story: parts.join(" "),
+    question: invoice
+      ? "Ist die Rechnung vom " +
+        invoice.day +
+        " bei Ihrer Buchhaltung angekommen und zur Zahlung freigegeben?"
+      : "",
+  };
 }
 const fields = {
   verlauf: { type: "string" },
@@ -88,12 +140,19 @@ export async function summarize(key: string, hash: string, mails: Entry[]) {
     process.env.COMPANY_BRAIN_OPENAI_API_KEY ||
     process.env.OPS_OPENAI_API_KEY ||
     process.env.OPENAI_API_KEY;
-  if (!apiKey || !mails.length) return null;
+  if (!mails.length) return null;
+  if (!apiKey?.trim()) {
+    console.warn("dunning-brief: configuration");
+    return null;
+  }
   const input = JSON.stringify({
     auftrag: key,
-    mails: mails.map(({ party, ...m }, i) => ({ ...m, nr: i + 1 })),
+    mails: mails.map((m, i) => ({ ...m, nr: i + 1 })),
   });
-  if (input.length > 260000) return null;
+  if (input.length > 260000) {
+    console.warn("dunning-brief: size");
+    return null;
+  }
   if (briefs.has(hash)) return briefs.get(hash)!;
   const work = (async () => {
     try {
@@ -103,15 +162,12 @@ export async function summarize(key: string, hash: string, mails: Entry[]) {
         redirect: "error",
         signal: AbortSignal.timeout(30000),
         headers: {
-          Authorization: "Bearer " + apiKey,
+          Authorization: "Bearer " + apiKey.trim(),
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model:
-            process.env.COMPANY_BRAIN_OPENAI_MODEL ||
-            process.env.OPS_COPILOT_OPENAI_MODEL ||
-            process.env.OPENAI_MODEL ||
-            "gpt-5-mini",
+          model: "gpt-5-mini",
+          reasoning: { effort: "low" },
           store: false,
           input,
           instructions:
@@ -131,7 +187,10 @@ export async function summarize(key: string, hash: string, mails: Entry[]) {
           },
         }),
       });
-      if (!response.ok) return null;
+      if (!response.ok) {
+        console.warn("dunning-brief: HTTP", response.status);
+        return null;
+      }
       const data = await response.json();
       const output = data.output
         ?.find((x: { type: string }) => x.type === "message")
@@ -139,7 +198,11 @@ export async function summarize(key: string, hash: string, mails: Entry[]) {
           (x: { type: string }) => x.type === "output_text",
         )?.text;
       return verifiedBrief(JSON.parse(output || data.output_text), mails);
-    } catch {
+    } catch (error) {
+      console.warn(
+        "dunning-brief:",
+        error instanceof Error ? error.name : "unknown",
+      );
       return null;
     }
   })();
