@@ -1,0 +1,229 @@
+import { randomUUID } from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+import {
+  hasOpsSession,
+  isOpsPortalBypassed,
+  isOpsPortalConfigured,
+  resolveOpsRequestActor,
+} from "@/lib/ops/auth";
+import {
+  listDunningDashboard,
+  recordDunningPhoneCall,
+  recordDunningCourtNomination,
+} from "@/lib/ops/dunning";
+import { applyDunningPauseAction } from "@/lib/ops/dunning-pause";
+import { callQueue, deadline } from "@/lib/ops/dunning-calls";
+import {
+  review,
+  graph,
+  invoicePDF,
+  digest,
+} from "@/lib/ops/dunning-call-review";
+import { supabaseRequest } from "@/lib/quotes/supabase-rest";
+
+export const dynamic = "force-dynamic";
+const fail = (error: string, status = 409) =>
+  NextResponse.json({ error }, { status });
+export async function POST(req: NextRequest) {
+  const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
+  if (
+    !host ||
+    !isOpsPortalConfigured(host) ||
+    (!isOpsPortalBypassed(host) &&
+      (req.headers.get("origin") !== "https://" + host ||
+        !(await hasOpsSession(host, req.headers))))
+  )
+    return fail("Bitte bei OPS anmelden", 401);
+  const actor = await resolveOpsRequestActor(host, req.headers);
+  if (!actor) return fail("Anmeldung fehlt", 401);
+  const p = await req.json().catch(() => null);
+  if (
+    !p ||
+    !["list", "review", "note", "hold", "court", "send"].includes(p.action)
+  )
+    return fail("Aktion ungültig", 400);
+  let writing = false;
+  try {
+    const d = await listDunningDashboard();
+    const queue = callQueue(d);
+    if (p.action === "list")
+      return NextResponse.json({
+        ...queue,
+        rows: queue.rows.map((c) => ({
+          key: c.key,
+          name: c.company || c.customerName,
+          contact: c.customerName,
+          date: c.orderCreatedAt,
+          cents: c.amountCents,
+          invoice: c.easybillUrl,
+          notes: c.phoneCalls,
+          stage: c.currentStageLabel,
+        })),
+      });
+    const c = queue.rows.find((x) => x.key === p.key);
+    if (!c) return fail("Fall nicht mehr verfügbar. Bitte neu abgleichen.");
+    const r = await review(c);
+    if (p.action === "review") return NextResponse.json(r);
+    if (r.hash !== p.hash || r.risks.length || Date.now() >= deadline)
+      return fail("Stand geändert oder gesperrt. Neu prüfen.");
+    const note = String(p.note || "").trim();
+    if (
+      note.length > 360 ||
+      (["note", "hold"].includes(p.action) && note.length < 3)
+    )
+      return fail("Bitte Gesprächsnotiz prüfen.");
+    const sending = p.action === "send";
+    if (sending && p.confirm !== r.to) return fail("Empfänger prüfen.");
+    const pdf = sending ? await invoicePDF(c) : null;
+    const id = randomUUID();
+    const reason =
+      (
+        {
+          court: "Gelber Brief vorgemerkt",
+          hold: "Klärung erforderlich",
+          note: "Gespräch dokumentiert",
+          send: "Letzte Mail – Versand prüfen",
+        } as Record<string, string>
+      )[p.action] +
+      " · " +
+      note;
+    const orderNumber = c.orderNumber;
+    // The existing pause RPC serializes competing operators and stops scheduled stages.
+    writing = true;
+    const paused = await applyDunningPauseAction({
+      orderNumber,
+      actor,
+      reason,
+      action: "pause",
+      pauseMode: "manual",
+      pauseUntil: null,
+      expectedPauseVersion: c.pauseVersion,
+      expectedUpdatedAt: c.pauseUpdatedAt,
+      shopifyOrderId: c.shopifyOrderId,
+      currentStage: c.currentStage,
+      lastSentAt: c.lastSentAt,
+      idempotencyKey: "ops-dunning-pause:" + id,
+    });
+    if (!paused.applied || !paused.paused)
+      return fail("Bereits bearbeitet oder gesperrt. Neu laden.");
+    let result = reason;
+    if (p.action === "court")
+      await recordDunningCourtNomination({ id, actor, orderNumber });
+    if (sending && pdf) {
+      const api = await graph();
+      const key = digest(["Telefonaktion 12/26", c.shopifyOrderId])
+        .slice(0, 32)
+        .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+      const reserved = await supabaseRequest<{ id: string }[]>(
+        "workflow_audit_log",
+        {
+          method: "POST",
+          headers: {
+            Prefer: "resolution=ignore-duplicates,return=representation",
+          },
+          body: JSON.stringify({
+            id: key,
+            workflow_name: "OPS Mahnwesen",
+            action: "ops_dunning_december_reservation",
+            status: "success",
+            metadata: { order_number: orderNumber, actor, subject: r.subject },
+          }),
+        },
+        { on_conflict: "id", select: "id" },
+      );
+      if (
+        reserved.length !== 1 ||
+        reserved[0].id !== key ||
+        Date.now() >= deadline
+      )
+        throw Error("Reservierung");
+      const response = await api("sendMail", {
+        message: {
+          subject: r.subject,
+          body: { contentType: "Text", content: r.body },
+          toRecipients: [{ emailAddress: { address: r.to } }],
+          attachments: [
+            {
+              "@odata.type": "#microsoft.graph.fileAttachment",
+              contentType: "application/pdf",
+              name: c.key + ".pdf",
+              contentBytes: pdf,
+            },
+          ],
+        },
+        saveToSentItems: true,
+      });
+      if (response.status !== 202) throw Error("Versand");
+      let confirmed = false;
+      for (const ms of [1000, 2500, 5000]) {
+        await new Promise((resolve) => setTimeout(resolve, ms));
+        const sent = await (
+          await api(
+            "mailFolders/sentitems/messages?" +
+              new URLSearchParams({
+                $filter: "subject eq '" + r.subject.replaceAll("'", "''") + "'",
+                $select: "toRecipients,isDraft,hasAttachments,sentDateTime",
+              }),
+          )
+        ).json();
+        if (
+          sent.value.some(
+            (m: {
+              isDraft: boolean;
+              hasAttachments: boolean;
+              sentDateTime: string;
+              toRecipients: { emailAddress: { address: string } }[];
+            }) =>
+              !m.isDraft &&
+              m.hasAttachments &&
+              Date.parse(m.sentDateTime) > Date.now() - 120000 &&
+              m.toRecipients[0]?.emailAddress.address.toLowerCase() === r.to,
+          )
+        ) {
+          confirmed = true;
+          break;
+        }
+      }
+      if (!confirmed) throw Error("Gesendet nicht bestätigt");
+      result =
+        "Im Postausgang bestätigt · " + r.subject + " · " + r.to + " · " + note;
+    }
+    await recordDunningPhoneCall({
+      id: randomUUID(),
+      orderNumber,
+      actor,
+      note: ("[Telefonaktion 12/26] " + result).slice(0, 500),
+    });
+    return NextResponse.json({ ok: true, result });
+  } catch {
+    if (writing) {
+      try {
+        const api = await graph();
+        await api("sendMail", {
+          message: {
+            subject: "OPS Telefonaktion – Vorgang prüfen",
+            body: {
+              contentType: "Text",
+              content:
+                "Status zu " +
+                String(p.key).slice(0, 18) +
+                " unbestätigt. Bitte OPS, Pause und gesendete Nachrichten vor weiterer Bearbeitung prüfen.",
+            },
+            toRecipients: [
+              { emailAddress: { address: "support@neontrip.de" } },
+            ],
+          },
+          saveToSentItems: true,
+        });
+      } catch {
+        console.error("DUNNING_CALL_ALERT_UNCONFIRMED");
+      }
+    }
+    return fail(
+      writing
+        ? "Aktion unbestätigt. Nicht wiederholen. Pause und Gesendet prüfen."
+        : "Abgleich unvollständig. Keine Kontaktfreigabe.",
+      503,
+    );
+  }
+}
