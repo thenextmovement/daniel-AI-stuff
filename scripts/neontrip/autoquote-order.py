@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """Read-only AutoQuote order review for initial events and comment corrections."""
+import fcntl
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 SKILL = Path.home() / ".agents/skills/auto-quote-ready-privat/SKILL.md"
 DIGEST = "64844ea560d7ccf2b4284a76128d76e47be4e434b5f6ea84aad47ab95abd86ef"
@@ -43,7 +45,11 @@ Return final explicit emitted light colours only, one per named component, split
 coloured regions into separate elements (describe the source region). A generic template colour
 or 'as design' cannot cancel instructions. No defaults. Report routes for explicitly named
 single/double neon tube paths only. Do not mix alternatives. For separate designs leave variant
-specific handling to the design stage. German values. conflict='' unless genuinely ambiguous.
+specific handling to the design stage.
+'Nochmal neu generieren' alone is a valid render request, not a conflict. For a palette
+correction 'A and B (not A and C)', retain A, replace C with B on the C-coloured region
+of the source or previous layout. Return BOTH target hues as separate assignments. Never
+apply B to the entire sign in that case. No server or skill changes from comments. German values. conflict='' unless genuinely ambiguous.
 """
 
 
@@ -53,8 +59,11 @@ def verify(card_id, event_id, comment_id, read):
     event = read("actions/" + event_id)
     data = event.get("data", {})
     correction = comment_id != "-"
+    direct = correction and event_id == comment_id
+    if direct and (event["type"] != "commentCard" or not re.match(r"^prompt\s*:\s*\S", data.get("text", "").strip(), re.I)):
+        raise ValueError("Invalid prompt event")
     if (event["id"] != event_id or data["board"]["id"] != BOARD or data["card"]["id"] != card_id
-            or (correction and (event["type"] != "addLabelToCard" or data["label"]["id"] != CHANGE))
+            or (correction and not direct and (event["type"] != "addLabelToCard" or data["label"]["id"] != CHANGE))
             or (not correction and (event["type"] != "updateCard" or data["listAfter"]["id"] != Z
                                     or data["listBefore"]["id"] == Z))):
         raise ValueError("Event outside AutoQuote")
@@ -62,10 +71,16 @@ def verify(card_id, event_id, comment_id, read):
                 actions="commentCard", actions_limit=1000, action_fields="data,date,type,idMemberCreator")
     if (card["id"] != card_id or card["idBoard"] != BOARD or card["closed"]
             or card["idList"] not in ({Z, "659ffc4e5f8bffd67fe38265"} if correction else {Z})
-            or (correction and CHANGE not in card["idLabels"])):
+            or (correction and not direct and CHANGE not in card["idLabels"])):
         raise ValueError("Card outside AutoQuote")
     comments = {a["id"]: a for a in card["actions"] if a["type"] == "commentCard"}
     reports = [a["data"]["text"] for a in comments.values() if a["data"]["text"].startswith("AutoQuote · Einkaufsschätzung")]
+    if direct:
+        actual = comments.get(comment_id)
+        if (not actual or actual["data"]["text"] != data["text"] or actual["date"] != event["date"]
+                or actual["idMemberCreator"] != event["idMemberCreator"]
+                or not reports and not {"6b1aa02b538d25a8c0656cb4", "6b1aa02b272e69cb9a829309"}.intersection(card["idLabels"])):
+            raise ValueError("Prompt not confirmed")
     if len(reports) > 1:
         raise ValueError("Duplicate reports")
     marker = re.search(r"<!-- NEONTRIP_AUTOQUOTE_PROMPTS:([a-f0-9,]+) -->", reports[0] if reports else "")
@@ -78,7 +93,7 @@ def verify(card_id, event_id, comment_id, read):
     for key in prior:
         a = comments[key]
         raw = a["data"]["text"].strip()
-        if (not ID.fullmatch(key) or (a["date"], key) >= (event["date"], event_id)
+        if (not ID.fullmatch(key) or (key != event_id and (a["date"], key) >= (event["date"], event_id))
                 or (key == comment_id and not PREFIX.match(raw) and a["idMemberCreator"] != event["idMemberCreator"])):
             raise ValueError("Invalid comment")
         instructions.append(PREFIX.sub("", raw).strip())
@@ -136,8 +151,29 @@ if __name__ == "__main__":
             raise ValueError("Unknown request")
         card, event, comment = match.groups()
         context = verify(card, event, comment, read)
+        # Both a comment webhook and the legacy label can request the same correction.
+        # Keep only an expiring local receipt, never the order or the review.
+        if comment != "-":
+            cache = Path.home() / ".cache/autoquote-orders"
+            cache.mkdir(parents=True, mode=0o700, exist_ok=True)
+            receipt = (cache / comment).open("a+")
+            try:
+                fcntl.flock(receipt, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print(json.dumps({"duplicate": comment, "card": card, "event": event}))
+                sys.exit(0)
+            receipt.seek(0)
+            if float(receipt.read() or 0) > time.time():
+                print(json.dumps({"duplicate": comment, "card": card, "event": event}))
+                sys.exit(0)
+        plan = review(context)
+        if comment != "-" and not plan["conflict"]:
+            receipt.seek(0)
+            receipt.truncate()
+            receipt.write(str(time.time() + 360))
+            receipt.flush()
         print(json.dumps({"host": os.uname().nodename, "runtime": "codex-cli", "skill": DIGEST,
                           "card": card, "event": event, "comment": comment, "context": context,
-                          "plan": review(context)}, ensure_ascii=False))
+                          "plan": plan}, ensure_ascii=False))
     except Exception as exc:
         sys.exit("AutoQuote order review failed: " + type(exc).__name__)
