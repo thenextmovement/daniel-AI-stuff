@@ -191,17 +191,23 @@ export function estimateQuotePrices<T extends QuoteReference>(references: T[], m
   const basis = request?.execution === "frontlit" ? { rate: 1.384283383335965, n: 21, min: 81.34, max: 1091.39, minW: 60, maxW: 1100, minH: 7.7, maxH: 78.71 }
     : request?.execution === "backlit" ? { rate: 1.422664517485458, n: 23, min: 68.2, max: 575.93, minW: 50, maxW: 601.34, minH: 7.39, maxH: 94.5 } : null;
   const cm = request?.letter_longest_side_sum_cm;
-  const production = basis && cm && request?.supplier === "Quentin" && request.family === "3d"
+  const productionCheck = basis && cm && request?.supplier === "Quentin" && request.family === "3d"
     && request.mounting === "loose_letters" && request.layout === "text_only" && !request.uv_print
     && cm >= basis.min && cm <= basis.max && request.width_cm >= basis.minW && request.width_cm <= basis.maxW
     && request.height_cm >= basis.minH && request.height_cm <= basis.maxH
     ? { amount: Math.round(cm * basis.rate * 100) / 100, references: basis.n, method: "letter_median", usd_per_cm: basis.rate }
-    : averagePrice(comparable.map((reference) => reference.production_price));
+    : null;
+  const production = averagePrice(comparable.map((reference) => reference.production_price));
   const shipping = averagePrice(comparable.map((reference) => reference.shipping_price));
   return {
     production,
+    ...(productionCheck ? { production_check: {
+      ...productionCheck,
+      difference_from_reference: production.amount === null ? null
+        : Math.round((productionCheck.amount - production.amount) * 100) / 100,
+    } } : {}),
     shipping,
-    total: production.amount === null || shipping.amount === null ? null : Math.round((production.amount + shipping.amount) * 100) / 100,
+    total: production.amount === null || shipping.amount === null ? null : production.amount + shipping.amount,
     references,
     assessment: comparable.length >= 3 ? "comparables" : comparable.length ? "limited_comparables" : "no_confirmed_comparables",
   };
