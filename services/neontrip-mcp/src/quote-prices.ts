@@ -4,7 +4,7 @@ import { GatewayError } from "./errors.js";
 
 const key = z.string().regex(/^[a-z0-9_]{1,60}$/);
 const positiveMeasure = z.number().finite().min(0.1).max(10_000);
-const mounts = ["loose_letters", "backboard", "transparent_backboard", "raceway", "cut_to_letter", "separate_lines"] as const;
+const mounts = ["loose_letters", "backboard", "transparent_backboard", "raceway", "freestanding", "cut_to_letter", "separate_lines"] as const;
 
 export const quotePriceSchema = z.object({
   supplier: z.string().trim().min(1).max(80).default("Quentin").describe("Name des Lieferanten"),
@@ -13,6 +13,8 @@ export const quotePriceSchema = z.object({
   width_cm: positiveMeasure,
   height_cm: positiveMeasure,
   mounting: z.enum(mounts).optional(),
+  letter_longest_side_sum_cm: z.number().finite().positive().max(10000).optional()
+    .describe("Nur für ein reines, vollständig vermessenes, einheitlich beleuchtetes Einzelbuchstabenmotiv ohne Extras. Summe max(Breite, Höhe) je Zeichen in cm."),
   lightbox_shape: z.enum(["square", "rectangular", "round", "custom"]).optional()
     .describe("Form der Leuchtbox. Rund nur bei belegtem Durchmesser, diesen als Breite und Höhe angeben."),
   lightbox_variant: z.enum(["standard", "thin_acrylic", "budget_polycarbonate"]).optional()
@@ -38,7 +40,13 @@ candidates as (
          p.original_product_type, p.execution, p.width_cm, p.height_cm, p.depth_cm,
          p.shape, p.material, p.backboard, p.mounting, p.part_count, p.use_environment, p.uv_print,
          p.character_count, p.design_profile->>'summary' as design_summary, p.packaging_dimensions_cm,
-         p.production_price, p.shipping_price, p.total_price,
+         p.production_price,
+         case when i.supplier='Quentin' and (
+           (nullif(trim(o.joint_order_note),'') is not null and
+             coalesce(p.design_profile#>>'{v2,logistics,shipping_scope}', '') <> 'individual') or
+           lower(coalesce(p.design_profile#>>'{v2,logistics,shipping_scope}',p.design_profile#>>'{v2_draft,logistics,shipping_scope}','')) in ('shared','joint','combined')
+           or coalesce(p.other_details,'') ~* 'sammelversand|combined shipping|shared shipping|joint shipping'
+         ) then null else p.shipping_price end as shipping_price, p.total_price,
          p.review_status,
          1.4 * abs(ln(greatest(p.width_cm,p.height_cm)/greatest(i.width,i.height)))
            + abs(ln(least(p.width_cm,p.height_cm)/least(i.width,i.height)))
@@ -62,7 +70,9 @@ candidates as (
                      and p.uv_print <> i.uv_print then 0.08 else 0 end
            + case
              when i.wanted_mount is null then 0
+             when i.wanted_mount = 'freestanding' and m.standing then 0
              when i.wanted_mount = 'loose_letters' and m.text ~ 'loose[ _-]*letters' then 0
+             when i.wanted_mount = 'loose_letters' and i.family='3d' and i.supplier='Quentin' and m.text ~ '(individual|loose)[ _-]*letter' then 0
              when i.wanted_mount = 'loose_letters'
                and lower(trim(coalesce(p.backboard,''))) in ('no','none','ohne','no backboard') then 0.08
              when i.wanted_mount = 'transparent_backboard'
@@ -76,7 +86,11 @@ candidates as (
   from input i
   join quoting.offers o on o.supplier=i.supplier and o.is_current
   join quoting.offer_positions p on p.offer_id=o.id and (p.product_family=i.family or (i.family='3d' and i.execution='full_glow' and p.product_family='full_glow'))
-  cross join lateral (select lower(concat_ws(' ',nullif(trim(p.mounting),''),nullif(trim(p.backboard),''))) as text) m
+  cross join lateral (select lower(concat_ws(' ',nullif(trim(p.mounting),''),nullif(trim(p.backboard),''),
+    case when i.family='3d' and i.supplier='Quentin' then p.design_profile#>>'{v2,construction,mounting_detail}' end,
+    case when i.family='3d' and i.supplier='Quentin' and p.original_product_type ~* 'raceway|on rails?|schiene' then 'raceway' end)) as text) carrier
+  cross join lateral (select carrier.text,
+    concat_ws(' ', carrier.text, p.original_product_type) ~* '(^|[^a-z])(stand|free[ _-]*standing|standfuß|standfuss|freistehend)([^a-z]|$)' as standing) m
   where (i.execution is null or p.execution=i.execution
           or (i.family='lightbox' and i.execution='double_sided' and p.execution='double_sided_lightbox')
           or (i.family='lightbox' and i.execution='double_sided' and p.execution in ('metal','acrylic')
@@ -84,13 +98,28 @@ candidates as (
           or (i.family='lightbox' and i.execution='single_sided' and p.execution='single_sided_lightbox')
           or (i.execution='full_glow' and p.execution is null
               and p.original_product_type ~* 'full[ _-]*glow' and p.original_product_type !~* 'mini'))
-    and (i.wanted_mount is distinct from 'loose_letters'
-         or m.text ~ 'loose[ _-]*letters' or m.text = ''
-         or lower(trim(coalesce(p.backboard,''))) in ('no','none','ohne','no backboard'))
+    and (i.supplier <> 'Quentin' or (
+      lower(coalesce(p.design_profile#>>'{v2,logistics,shipping_method}',p.design_profile#>>'{v2_draft,logistics,shipping_method}','')) not in ('sea','ocean','mixed','ocean freight','sea freight')
+      and (p.design_profile#>>'{v2,logistics,shipping_method}' in ('air','road','rail','express')
+           or coalesce(p.other_details,'') !~* '(^|[^a-z])(ocean|sea)([^a-z]|$)|seefracht')
+    ))
+    and (i.wanted_mount is distinct from 'freestanding' or m.standing)
+    and (i.supplier <> 'Quentin' or i.family <> '3d' or i.wanted_mount is null or (
+      m.text !~ '(^|[^a-z])mixed([^a-z]|$)'
+      and (i.wanted_mount not in ('backboard','transparent_backboard') or m.text !~ 'raceway|rails?|schiene')
+      and (i.wanted_mount <> 'raceway' or m.text !~ 'back[ _-]*(panel|board)|acrylic plate')
+    ))
+    and (i.family <> '3d' or i.supplier <> 'Quentin' or i.wanted_mount is null or i.wanted_mount='freestanding' or not m.standing)
+    and (i.wanted_mount is distinct from 'loose_letters' or
+      case when i.family='3d' and i.supplier='Quentin' then
+        m.text ~ '(loose|individual)[ _-]*letter'
+        and concat_ws(' ',m.text,p.original_product_type) !~* 'raceway|rails?|schiene|back[ _-]*(panel|board)|cut[ _-]*to[ _-]*board|acrylic plate|mixed|backing pipes'
+      else m.text ~ 'loose[ _-]*letters' or m.text = ''
+        or lower(trim(coalesce(p.backboard,''))) in ('no','none','ohne','no backboard') end)
     and (i.wanted_mount is distinct from 'transparent_backboard'
          or m.text ~ 'transparen|clear acrylic|durchsichtig')
     and (i.wanted_mount is distinct from 'backboard'
-         or (m.text ~ 'backboard|back panel|cut[ _-]*to[ _-]*(shape|board)|rückplatte|acrylic plate'
+         or (m.text ~ 'backboard|back[ _-]*panel|cut[ _-]*to[ _-]*(shape|board)|rückplatte|acrylic plate'
              and m.text !~ 'loose[ _-]*letters|no backboard|ohne rückplatte'))
     and (i.wanted_mount is distinct from 'raceway' or m.text ~ 'raceway|rails?|schiene')
     and (i.wanted_mount is distinct from 'cut_to_letter' or m.text ~ 'cut[ _-]*to[ _-]*letters?')
@@ -155,15 +184,24 @@ function averagePrice(prices: (string | null)[]) {
   return { amount: Math.round(average / increment) * increment, references: available.length };
 }
 
-export function estimateQuotePrices<T extends QuoteReference>(references: T[], mounting: string | null) {
+export function estimateQuotePrices<T extends QuoteReference>(references: T[], mounting: string | null, request?: QuoteRequest) {
   // For a no-board request, an empty mounting field is only a supplementary reference.
   const comparable = mounting === "loose_letters" ? references.filter((row) => row.mount_evidence !== "") : references;
-  const production = averagePrice(comparable.map((reference) => reference.production_price));
+  // 2026-12-15: medians of price / sum(max(width,height)) on 21 frontlit and 23 backlit signs.
+  const basis = request?.execution === "frontlit" ? { rate: 1.384283383335965, n: 21, min: 81.34, max: 1091.39, minW: 60, maxW: 1100, minH: 7.7, maxH: 78.71 }
+    : request?.execution === "backlit" ? { rate: 1.422664517485458, n: 23, min: 68.2, max: 575.93, minW: 50, maxW: 601.34, minH: 7.39, maxH: 94.5 } : null;
+  const cm = request?.letter_longest_side_sum_cm;
+  const production = basis && cm && request?.supplier === "Quentin" && request.family === "3d"
+    && request.mounting === "loose_letters" && request.layout === "text_only" && !request.uv_print
+    && cm >= basis.min && cm <= basis.max && request.width_cm >= basis.minW && request.width_cm <= basis.maxW
+    && request.height_cm >= basis.minH && request.height_cm <= basis.maxH
+    ? { amount: Math.round(cm * basis.rate * 100) / 100, references: basis.n, method: "letter_median", usd_per_cm: basis.rate }
+    : averagePrice(comparable.map((reference) => reference.production_price));
   const shipping = averagePrice(comparable.map((reference) => reference.shipping_price));
   return {
     production,
     shipping,
-    total: production.amount === null || shipping.amount === null ? null : production.amount + shipping.amount,
+    total: production.amount === null || shipping.amount === null ? null : Math.round((production.amount + shipping.amount) * 100) / 100,
     references,
     assessment: comparable.length >= 3 ? "comparables" : comparable.length ? "limited_comparables" : "no_confirmed_comparables",
   };
@@ -202,7 +240,7 @@ export async function estimateNeontripQuote(request: QuoteRequest, connectionStr
         ])
       : null;
     const [{ rows }, poland] = await Promise.all([quentinLookup, polandLookup]);
-    const estimate = estimateQuotePrices(rows, mounting);
+    const estimate = estimateQuotePrices(rows, mounting, request);
     const breakdown = comparePoland ? {
       preferred_source: "TanieKasetony",
       poland_price_list: {
