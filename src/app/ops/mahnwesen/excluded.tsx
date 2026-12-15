@@ -1,4 +1,5 @@
 "use client";
+import { ReviewActions, type ReviewControls } from "./review-actions";
 import { useState } from "react";
 import type { ExcludedCase } from "@/lib/ops/dunning-excluded";
 
@@ -40,10 +41,12 @@ function link(label: string, url?: string | null) {
 type Mark = { note?: string; done?: boolean };
 const storage = "ops:neontrip:excluded:v1";
 export function Excluded({
+  controls,
   items,
   unavailable,
 }: {
-  items: ExcludedCase[];
+  controls: ReviewControls;
+  items: (ExcludedCase & { preview?: string })[];
   unavailable: boolean;
 }) {
   const [query, search] = useState("");
@@ -82,8 +85,9 @@ export function Excluded({
           Ausgeblendete Fälle · {rows.length} von {items.length}
         </h2>
         <p className="my-2 text-sm text-slate-200">
-          Nur zur Prüfung. Anrufe und Versand bleiben gesperrt. Häkchen und
-          Notizen gelten nur in diesem Browser.
+          Nur zur Prüfung. Anrufe und Versand bleiben gesperrt. Vormerkungen und
+          gespeicherte Notizen sind im Team sichtbar. Häkchen und Entwürfe
+          bleiben lokal.
         </p>
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <input
@@ -150,6 +154,14 @@ export function Excluded({
                 <p className="text-sm text-slate-600">OPS-Rest · {c.stage}</p>
               </div>
             </header>
+            <ReviewActions
+              controls={controls}
+              caseKey={c.key}
+              preview={c.preview}
+              cents={c.cents}
+              note={marks[c.key]?.note || ""}
+              setNote={(note) => mark(c.key, { note })}
+            />
             <div className="rounded-xl bg-amber-50 p-4 text-amber-950">
               <p className="text-sm">
                 Ausgeblendet wegen · <strong>{c.reason}</strong>
@@ -247,14 +259,6 @@ export function Excluded({
               </details>
             )}
             <div className="flex flex-wrap items-center gap-3 border-t pt-4">
-              <textarea
-                rows={1}
-                className="min-w-0 flex-1 basis-64 rounded-lg border p-3"
-                aria-label={"Notiz " + c.key}
-                placeholder="Interne Notiz oder Entscheidung …"
-                value={marks[c.key]?.note || ""}
-                onChange={(e) => mark(c.key, { note: e.target.value })}
-              />
               <label>
                 <input
                   type="checkbox"

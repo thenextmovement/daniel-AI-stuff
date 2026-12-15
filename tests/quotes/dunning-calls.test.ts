@@ -388,3 +388,19 @@ test("review data only appears for currently excluded cases matching both identi
   );
   assert.equal(excludedCases([entry], reasons, [])[0].reason, "Pause");
 });
+
+import { callFlag } from "../../src/lib/ops/dunning-call-flags";
+test("review flags are internal and deduplicate nominations across reviewers", () => {
+  const a = callFlag(base, "A", "letter", "one")!;
+  assert.equal(a.action, "ops_dunning_call_review_flag");
+  assert.equal(a.id, callFlag(base, "B", "letter", "two")!.id);
+  assert.notEqual(
+    a.id,
+    callFlag({ ...base, key: "other" }, "A", "letter", "one")!.id,
+  );
+  assert.equal(callFlag(base, "A", "send", "mail"), undefined);
+  assert.equal(callFlag(base, "A", "court", "test"), undefined);
+  assert.equal(callFlag(base, "A", "clarify", " "), undefined);
+  assert.equal(callFlag(base, "A", "memo", "x".repeat(361)), undefined);
+  assert.equal(callFlag(base, "A", "memo", " Notiz ")!.metadata.note, "Notiz");
+});

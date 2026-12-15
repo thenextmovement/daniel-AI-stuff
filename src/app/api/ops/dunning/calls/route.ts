@@ -1,3 +1,8 @@
+import {
+  callFlag,
+  flagAction,
+  type FlagRow,
+} from "@/lib/ops/dunning-call-flags";
 import { excludedCases, type ReviewRecord } from "@/lib/ops/dunning-excluded";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -13,7 +18,7 @@ import {
   recordDunningCourtNomination,
 } from "@/lib/ops/dunning";
 import { applyDunningPauseAction } from "@/lib/ops/dunning-pause";
-import { callQueue, deadline } from "@/lib/ops/dunning-calls";
+import { callQueue, deadline, reminder } from "@/lib/ops/dunning-calls";
 import {
   review,
   graph,
@@ -40,14 +45,70 @@ export async function POST(req: NextRequest) {
   const p = await req.json().catch(() => null);
   if (
     !p ||
-    !["list", "review", "note", "hold", "court", "send"].includes(p.action)
+    !["list", "flag", "review", "note", "hold", "court", "send"].includes(
+      p.action,
+    )
   )
     return fail("Aktion ungültig", 400);
   let writing = false;
   try {
     const d = await listDunningDashboard();
     const queue = callQueue(d);
-    if (p.action === "list") {
+    if (p.action === "list" || p.action === "flag") {
+      const current = new Map(queue.rows.map((c) => [c.key, c]));
+      const excluded = new Set(Object.values(queue.excluded).flat());
+      for (const entry of d.cases)
+        if (excluded.has(entry.key)) current.set(entry.key, entry);
+      // Internal review only. Never change a pause, create a nomination or use Graph.
+      if (p.action === "flag") {
+        const entry = current.get(p.key);
+        if (
+          !entry ||
+          entry.amountCents !== p.cents ||
+          entry.financialStatus === "paid" ||
+          entry.courtNomination ||
+          entry.courtEvents.length
+        )
+          return fail("Fall geändert. Bitte neu abgleichen.");
+        const flag = callFlag(entry, actor, p.kind, p.note);
+        if (!flag) return fail("Art oder Notiz prüfen.", 400);
+        await supabaseRequest(
+          "workflow_audit_log",
+          {
+            method: "POST",
+            headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+            body: JSON.stringify(flag),
+          },
+          { on_conflict: "id" },
+        );
+        const [saved] = await supabaseRequest<FlagRow[]>(
+          "workflow_audit_log",
+          {},
+          {
+            select: "created_at,metadata",
+            id: "eq." + flag.id,
+            action: "eq." + flagAction,
+          },
+        );
+        if (
+          !saved ||
+          saved.metadata.key !== entry.key ||
+          saved.metadata.orderId !== flag.metadata.orderId ||
+          saved.metadata.kind !== flag.metadata.kind
+        )
+          return fail("Speicherung unbestätigt. Bitte neu abgleichen.");
+        return NextResponse.json(saved);
+      }
+      const flags = await supabaseRequest<FlagRow[]>(
+        "workflow_audit_log",
+        {},
+        {
+          select: "created_at,metadata",
+          action: "eq." + flagAction,
+          order: "created_at.desc",
+          limit: 1000,
+        },
+      ).catch(() => null);
       let records: ReviewRecord[] = [];
       let reviewsUnavailable = false;
       if (queue.withheld) {
@@ -61,8 +122,26 @@ export async function POST(req: NextRequest) {
       }
       return NextResponse.json({
         ...queue,
+        flags:
+          flags?.filter(
+            ({ metadata: m }) =>
+              current.has(m.key) &&
+              (current.get(m.key)?.shopifyOrderId || "") === m.orderId,
+          ) ?? null,
         reviewsUnavailable,
-        hidden: excludedCases(d.cases, queue.excluded, records),
+        hidden: excludedCases(d.cases, queue.excluded, records).map((item) => {
+          const c = current.get(item.key)!;
+          const draft =
+            c.easybillInvoiceNumber &&
+            c.currency === "EUR" &&
+            Date.now() < deadline
+              ? reminder(c, !!c.lastSentAt)
+              : null;
+          return {
+            ...item,
+            preview: draft ? draft.subject + "\n\n" + draft.body : undefined,
+          };
+        }),
         rows: queue.rows.map((c) => ({
           key: c.key,
           name: c.company || c.customerName,
@@ -224,6 +303,8 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json({ ok: true, result });
   } catch {
+    if (p.action === "flag")
+      return fail("Speicherung unbestätigt. Bitte neu abgleichen.", 503);
     if (writing) {
       try {
         const api = await graph();

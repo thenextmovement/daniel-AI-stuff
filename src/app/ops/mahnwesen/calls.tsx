@@ -13,6 +13,8 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Excluded } from "./excluded";
 import type { ExcludedCase } from "@/lib/ops/dunning-excluded";
+import {ReviewActions,type ReviewControls} from "./review-actions";
+import type {FlagRow} from "@/lib/ops/dunning-call-flags";
 import type { review } from "@/lib/ops/dunning-call-review";
 import { deadline } from "@/lib/ops/dunning-calls";
 
@@ -29,7 +31,8 @@ type Row = {
 };
 type List = {
   rows: Row[];
-  hidden: ExcludedCase[];
+  flags:FlagRow[]|null;
+  hidden: (ExcludedCase & {preview?:string})[];
   reviewsUnavailable: boolean;
   withheld: number;
   bank: string;
@@ -154,6 +157,18 @@ export function Calls() {
       setBusy(false);
     }
   }
+  const controls:ReviewControls={
+    flags:list?.flags??null,busy,
+    async save(key,cents,kind,note){
+      if(busy)return;
+      setBusy(true);
+      try{
+        const saved=await request<FlagRow>("flag",{key,cents,kind,note});
+        setList(old=>old&&({...old,flags:[saved,...(old.flags||[]).filter(row=>row.created_at!==saved.created_at||row.metadata.key!==key)]}));
+      }finally{setBusy(false)}
+    }
+  };
+  const marked=controls.flags?.filter(f=>f.metadata.kind==="letter")||[];
   const rows = list?.rows || [];
   const ready = rows.filter(({ key }) => {
     const r = checks[key];
@@ -237,7 +252,10 @@ export function Calls() {
             className={"px-3 py-3 border-b-2 "+(hidden===value?"border-teal-700 text-teal-800":"border-transparent text-slate-600 hover:bg-white")}
             onClick={()=>setHidden(value)}>{value?"Ausgeblendet":"Anrufliste"} ({value?list.withheld:rows.length})</button>)}
         </nav>}
-        {hidden && list ? <Excluded items={list.hidden} unavailable={list.reviewsUnavailable}/> : <>
+        {marked.length>0&&<details className="rounded-xl border border-amber-200 bg-amber-50 p-4"><summary className="cursor-pointer font-semibold">Gelber Brief · interne Prüfung ({marked.length})</summary>
+          {marked.map(({metadata:m})=><p className="mt-2" key={m.key}>#{m.key} · {m.actor} {m.note}</p>)}
+        </details>}
+        {hidden && list ? <Excluded controls={controls} items={list.hidden} unavailable={list.reviewsUnavailable}/> : <>
         {list ? (
           <div
             role="status"
@@ -340,6 +358,8 @@ export function Calls() {
                 ))
               )}
             </header>
+            {evidence ? <ReviewActions key={row.key} controls={controls} caseKey={row.key} preview={typeof evidence!=="string" && Date.now()<deadline?evidence.subject+"\n\n"+evidence.body:undefined} cents={row.cents} note={notes[row.key]||""} setNote={note=>setNotes({...notes,[row.key]:note})}/> :
+            <button disabled className={button+" m-4 bg-amber-200"}>Gelber Brief · Abgleich läuft</button>}
             {evidence && typeof evidence !== "string" && (
               <Briefing row={row} r={evidence} disabled />
             )}
@@ -398,6 +418,33 @@ export function Calls() {
                     </a>
                   </div>
                 </header>
+                <div className="flex flex-wrap gap-2 p-4 md:px-7">
+                    {r.phoneOnly || Date.now() >= deadline ? <ReviewActions onlyLetter preview={Date.now()<deadline?r.subject+"\n\n"+r.body:undefined} key={key} controls={controls} caseKey={key} cents={row.cents} note={notes[key]||""} setNote={note=>setNotes({...notes,[key]:note})}/> : (
+                      <>
+                        <button
+                          disabled={disabled}
+                          className={
+                            button + " bg-amber-200 hover:bg-amber-300"
+                          }
+                          onClick={() => void act("court", key, r)}
+                        >
+                          Gelber Brief · nur vormerken
+                        </button>
+                        <button
+                          disabled={disabled}
+                          className={
+                            button +
+                            " bg-slate-900 hover:bg-slate-800 text-white"
+                          }
+                          type="button"
+                          aria-haspopup="dialog"
+                          onClick={() => previewDialog.current?.showModal()}
+                        >
+                          E-Mail-Vorschau öffnen
+                        </button>
+                      </>
+                    )}
+                  </div>
                 {r.phoneOnly && (
                   <p className="bg-sky-50 px-6 py-4 text-sky-950">
                     <strong>Nur Zahlung klären.</strong>{" "}
@@ -406,7 +453,7 @@ export function Calls() {
                       : "Easybill zeigt einen negativen Zahlungsbetrag."}{" "}
                     OPS hat keinen Zahlungseingang zugeordnet. Bitte nach
                     Zahlungsdatum und Verwendungszweck fragen. Keinen Betrag
-                    anmahnen, keine E-Mail und keinen gelben Brief auslösen.
+                    anmahnen. Eine interne Vormerkung ist möglich.
                   </p>
                 )}
                 <Briefing
@@ -449,31 +496,6 @@ export function Calls() {
                     >
                       Zahlung / Einwand klären
                     </button>
-                    {!r.phoneOnly && (
-                      <>
-                        <button
-                          disabled={disabled}
-                          className={
-                            button + " bg-amber-200 hover:bg-amber-300"
-                          }
-                          onClick={() => void act("court", key, r)}
-                        >
-                          Gelber Brief · nur vormerken
-                        </button>
-                        <button
-                          disabled={disabled}
-                          className={
-                            button +
-                            " bg-slate-900 hover:bg-slate-800 text-white"
-                          }
-                          type="button"
-                          aria-haspopup="dialog"
-                          onClick={() => previewDialog.current?.showModal()}
-                        >
-                          E-Mail-Vorschau öffnen
-                        </button>
-                      </>
-                    )}
                   </div>
                   {!r.phoneOnly && (
                     <dialog
