@@ -12,6 +12,7 @@ type Shape = "landscape" | "square" | "round";
 type Rgb = readonly [number, number, number];
 
 const warmWhite: Rgb = [244, 234, 216];
+const engravingPadding = 24;
 
 // Same 1448 × 1086 product photographs and acrylic contours as the configurator.
 const plates = {
@@ -114,7 +115,7 @@ async function extractArtwork(bytes: Buffer, requested: string) {
       right = Math.max(right, x);
       top = Math.min(top, y);
       bottom = Math.max(bottom, y);
-      if (transparent && opacity >= 240) {
+      if (opacity >= 240) {
         tones[luminance(offset)]++;
         solidPixels++;
       }
@@ -157,15 +158,21 @@ async function extractArtwork(bytes: Buffer, requested: string) {
   const logoWidth = right - left + 1;
   const logoHeight = bottom - top + 1;
   if (logoWidth < 2 || logoHeight < 2) throw new TabletopArtworkError("In der Originalgrafik wurde kein Motiv gefunden.");
-  // Filled badges need tonal detail. Keep the original mask for flat ink and sparse lettering.
-  const detailed = range >= 64 && solidPixels >= logoWidth * logoHeight * .5;
+  // Filled badges need strong internal contrast. On sparse multicolour logos,
+  // retain a softer tonal separation so darker lettering stays illuminated.
+  const detailed = transparent && range >= 64 && solidPixels >= logoWidth * logoHeight * .5;
+  const dominantIndex = hues.indexOf(dominant);
+  const substantialColour = foregroundCount * .10;
+  const multicolour = range >= 14 && dominant.count >= substantialColour && hues.some((hue, index) => {
+    const gap = Math.abs(index - dominantIndex);
+    return Math.min(gap, hues.length - gap) >= 2 && hue.count >= substantialColour;
+  });
   const detail = (i: number) => {
-    if (!detailed) return 1;
+    if (!detailed && !multicolour) return 1;
     const level = Math.min(1, Math.max(0, (luminance(i) - low) / range));
-    // Keep a faint etch even at the darkest end of the artwork.
-    return .08 + .92 * level ** 1.3;
+    return detailed ? .08 + .92 * level ** 1.3 : .62 + .38 * level;
   };
-  const extraction = createCanvas(logoWidth, logoHeight);
+  const extraction = createCanvas(logoWidth + 2 * engravingPadding, logoHeight + 2 * engravingPadding);
   const extractionContext = extraction.getContext("2d");
   const engraving = extractionContext.createImageData(logoWidth, logoHeight);
   for (let y = 0; y < logoHeight; y++) {
@@ -184,7 +191,7 @@ async function extractArtwork(bytes: Buffer, requested: string) {
       engraving.data[offset + 3] = opacity < 10 ? 0 : opacity;
     }
   }
-  extractionContext.putImageData(engraving, 0, 0);
+  extractionContext.putImageData(engraving, engravingPadding, engravingPadding);
 
   const ratio = logoWidth / logoHeight;
   // Classify the original silhouette independently of the brightness of its outer ring.
@@ -204,7 +211,7 @@ async function extractArtwork(bytes: Buffer, requested: string) {
   };
 
   const shape: Shape = ratio >= 1.35 ? "landscape" : hasCircularOutline() ? "round" : "square";
-  return { extraction, shape, brandLight, detailed };
+  return { extraction, shape, brandLight, softGlow: detailed || multicolour, logoWidth, logoHeight };
 }
 
 function lightAcrylic(ctx: SKRSContext2D, shape: Shape, light: Rgb) {
@@ -252,13 +259,16 @@ function lightAcrylic(ctx: SKRSContext2D, shape: Shape, light: Rgb) {
   }
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  ctx.shadowColor = tint(.95);
-  for (const [width, blur, alpha] of [[4, 12, .5], [3, 5, .86], [1, 0, .54]]) {
-    ctx.shadowBlur = blur;
-    ctx.lineWidth = width;
-    ctx.strokeStyle = blur ? tint(alpha) : `rgba(245,255,255,${alpha})`;
-    ctx.stroke();
-  }
+  // The slot lights the acrylic from below, with only a faint rim reflection.
+  const rim = ctx.createLinearGradient(0, 170, 0, 720);
+  rim.addColorStop(0, tint(.03));
+  rim.addColorStop(.55, tint(.09));
+  rim.addColorStop(1, tint(.34));
+  ctx.shadowColor = tint(.22);
+  ctx.shadowBlur = 4;
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = rim;
+  ctx.stroke();
   ctx.save();
   ctx.clip();
   const wash = ctx.createLinearGradient(0, 590, 0, 720);
@@ -281,7 +291,7 @@ export async function renderTabletopArtwork(bytes: Buffer, requested = "") {
   if (!bytes.length || bytes.length > MAX_TABLETOP_ARTWORK_BYTES) {
     throw new TabletopArtworkError("Die Originalgrafik fehlt oder ist größer als 8 MB.");
   }
-  const { extraction, shape, brandLight, detailed } = await extractArtwork(bytes, requested);
+  const { extraction, shape, brandLight, softGlow, logoWidth, logoHeight } = await extractArtwork(bytes, requested);
   const template = await loadImage(await readFile(join(process.cwd(), "public", "ops", "tabletop", shape + ".webp")));
   // Centre-crop without stretching the device. Preserve the existing square PNG contract.
   const output = createCanvas(1024, 1024);
@@ -294,10 +304,10 @@ export async function renderTabletopArtwork(bytes: Buffer, requested = "") {
   const plate = plates[shape];
   const light = brandLight ?? warmWhite;
   lightAcrylic(ctx, shape, light);
-  const scale = Math.min(plate.width / extraction.width, plate.height / extraction.height);
+  const scale = Math.min(plate.width / logoWidth, plate.height / logoHeight);
   const width = extraction.width * scale;
   const height = extraction.height * scale;
-  ctx.shadowColor = `rgba(${light.join(",")},${detailed ? .72 : 1})`;
+  ctx.shadowColor = `rgba(${light.join(",")},${softGlow ? .72 : 1})`;
   for (const [blur, alpha] of [[18, .34], [6, .98]]) {
     ctx.shadowBlur = blur;
     ctx.globalAlpha = alpha;

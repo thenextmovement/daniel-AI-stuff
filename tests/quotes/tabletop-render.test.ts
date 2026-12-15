@@ -64,7 +64,7 @@ test("rejects images without a usable original graphic", async () => {
   await assert.rejects(renderTabletopArtwork(blank.toBuffer("image/png")), TabletopArtworkError);
 });
 
-test("uses the dominant logo hue for the engraving, acrylic edge, and LED slot", async () => {
+test("uses the dominant logo hue for the engraving and LED slot with a restrained rim", async () => {
   const logo = createCanvas(240, 240);
   const source = logo.getContext("2d");
   source.fillStyle = "#ff4f00";
@@ -76,11 +76,14 @@ test("uses the dominant logo hue for the engraving, acrylic edge, and LED slot",
   const { png } = await renderTabletopArtwork(logo.toBuffer("image/png"));
   const rendered = createCanvas(1024, 1024).getContext("2d");
   rendered.drawImage(await loadImage(png), 0, 0);
-  for (const [x, y] of [[350, 340], [490, 410], [512, 213], [512, 677]]) {
+  for (const [x, y] of [[350, 340], [490, 410], [512, 677]]) {
     const [red, green, blue] = rendered.getImageData(x, y, 1, 1).data;
     assert.ok(red > 145 && red > green + 35 && green > blue + 15, `orange illumination at ${x},${y}`);
   }
   const blank = await squareReference();
+  const rim = rendered.getImageData(512, 213, 1, 1).data;
+  const blankRim = blank.getImageData(512, 213, 1, 1).data;
+  assert.ok(rim.every((v, i) => Math.abs(v - blankRim[i]) <= 35), "the top rim remains a reflection");
   const hole = rendered.getImageData(512, 529, 1, 1).data;
   const background = blank.getImageData(512, 529, 1, 1).data;
   assert.ok(hole.every((v, i) => Math.abs(v - background[i]) <= 3), "only faint reflected light in the engraved hole");
@@ -108,7 +111,7 @@ test("uses one explicit light in preference to the artwork, and warm white for m
   assert.deepEqual(result.light, [48, 255, 135]);
   const ctx = createCanvas(1024, 1024).getContext("2d");
   ctx.drawImage(await loadImage(result.png), 0, 0);
-  for (const y of [213, 445, 677]) {
+  for (const y of [445, 677]) {
     const [r, g, b] = ctx.getImageData(512, y, 1, 1).data;
     assert.ok(g > r + 50 && g > b + 30);
   }
@@ -182,4 +185,23 @@ test("keeps detached light and dark lettering illuminated on a transparent backg
   const ctx = createCanvas(1024, 1024).getContext("2d");
   ctx.drawImage(await loadImage(png), 0, 0);
   for (const x of [355, 669]) assert.ok(ctx.getImageData(x, 445, 1, 1).data[2] > 170);
+});
+
+test("preserves tonal separation in sparse red and navy artwork using one LED colour", async () => {
+  const logo = createCanvas(540, 180);
+  const c = logo.getContext("2d");
+  c.fillStyle = "#d12548";
+  c.fillRect(40, 64, 105, 52);
+  c.fillStyle = "#24334e";
+  c.fillRect(166, 64, 330, 16);
+  c.fillRect(166, 101, 260, 15);
+
+  const result = await renderTabletopArtwork(logo.toBuffer("image/png"));
+  const rendered = createCanvas(1024, 1024).getContext("2d");
+  rendered.drawImage(await loadImage(result.png), 0, 0);
+  const emblem = rendered.getImageData(281, 451, 1, 1).data;
+  const wordmark = rendered.getImageData(605, 451, 1, 1).data;
+  assert.equal(result.shape, "landscape");
+  assert.ok(emblem[2] > wordmark[2] + 30);
+  assert.ok(wordmark[2] > 115 && wordmark[2] > wordmark[0] + 25);
 });
