@@ -81,12 +81,34 @@ function hueBucket(red: number, green: number, blue: number, maximum: number, ch
 
 async function extractArtwork(bytes: Buffer, requested: string) {
   const { data: pixels, info: { width, height } } = await decodeOriginal(bytes);
-  const border: number[] = [];
-  for (let x = 0; x < width; x += Math.max(1, Math.floor(width / 64))) {
-    border.push(x * 4, ((height - 1) * width + x) * 4);
-  }
-  for (let y = 0; y < height; y += Math.max(1, Math.floor(height / 64))) {
-    border.push(y * width * 4, (y * width + width - 1) * 4);
+  const at = (x: number, y: number) => (y * width + x) * 4;
+  const sampleBorder = (dx: number, dy: number) => {
+    const samples: number[] = [];
+    for (let x = dx; x < width - dx; x += Math.max(1, Math.floor(width / 64))) {
+      samples.push(at(x, dy), at(x, height - 1 - dy));
+    }
+    for (let y = dy; y < height - dy; y += Math.max(1, Math.floor(height / 64))) {
+      samples.push(at(dx, y), at(width - 1 - dx, y));
+    }
+    return samples;
+  };
+
+  let border = sampleBorder(0, 0);
+  // A thin transparent SVG margin or a dark frame around light artwork is
+  // not the background behind the lettering. Check all four inner edges.
+  const lightPaper = (i: number) => pixels[i + 3] > 240 && Math.min(pixels[i], pixels[i + 1], pixels[i + 2]) >= 195;
+  const inner = sampleBorder(Math.floor(width * .06), Math.floor(height * .06));
+  const frameSamples = border.filter(i => pixels[i + 3] < 32 || Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) < 65);
+  const framed = frameSamples.length >= border.length * .72
+    && inner.filter(lightPaper).length >= inner.length * .97;
+  let leftEdge = 0, topEdge = 0, rightEdge = width - 1, bottomEdge = height - 1;
+  if (framed) {
+    const cx = Math.floor(width / 2), cy = Math.floor(height / 2);
+    while (leftEdge < width * .06 && !lightPaper(at(leftEdge, cy))) leftEdge++;
+    while (rightEdge > width * .94 && !lightPaper(at(rightEdge, cy))) rightEdge--;
+    while (topEdge < height * .06 && !lightPaper(at(cx, topEdge))) topEdge++;
+    while (bottomEdge > height * .94 && !lightPaper(at(cx, bottomEdge))) bottomEdge--;
+    border = inner;
   }
 
   // A cropped logo can cross a border. JPEG noise is common even on plain backgrounds.
@@ -97,17 +119,30 @@ async function extractArtwork(bytes: Buffer, requested: string) {
   if (!transparent && border.filter(i => pixels[i + 3] > 240 && distance(i) < 24).length < border.length * .72) {
     throw new TabletopArtworkError("Kein eindeutig abgrenzbarer Logohintergrund. Bitte Original prüfen.");
   }
-  const matte = (i: number) => transparent ? pixels[i + 3]
-    : Math.min(255, Math.max(0, distance(i) - 13) * 1.65) * pixels[i + 3] / 255;
+  // Repeated slats crossing both margins are part of the room. Keep
+  // only the luminous strokes if both margins are dark and separated.
+  const whiteLevel = (i: number) => Math.min(pixels[i], pixels[i + 1], pixels[i + 2]);
+  const striped = !transparent && !framed && Math.max(...bg) < 120 && inner.every(i => whiteLevel(i) < 145)
+    && Array.from({ length: 64 }, (_, k) => {
+      const x = Math.floor(k * width / 64), y = Math.floor(height * .05);
+      return distance(at(x, y)) > 40 && distance(at(x, height - 1 - y)) > 40;
+    }).filter((hit, k, row) => hit && !row[k - 1]).length >= 10;
+  const matte = (i: number) => {
+    if (transparent) return pixels[i + 3];
+    if (striped) return Math.max(0, Math.min(255, (whiteLevel(i) - 145) * 4));
+    return Math.min(255, Math.max(0, distance(i) - (framed ? 26 : 13)) * 1.65) * pixels[i + 3] / 255;
+  };
 
   const hues = Array.from({ length: 12 }, () => ({ count: 0, red: 0, green: 0, blue: 0 }));
   const luminance = (i: number) => Math.round(.2126 * pixels[i] + .7152 * pixels[i + 1] + .0722 * pixels[i + 2]);
   const tones = new Uint32Array(256);
+  // Midtones on dark photos already have reduced opacity from the matte.
+  const darkBackground = !transparent && Math.max(...bg) < 40;
   let solidPixels = 0;
   let foregroundCount = 0;
   let left = width, top = height, right = -1, bottom = -1;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
+  for (let y = topEdge; y <= bottomEdge; y++) {
+    for (let x = leftEdge; x <= rightEdge; x++) {
       const offset = (y * width + x) * 4;
       const opacity = matte(offset);
       if (opacity <= 15) continue;
@@ -115,7 +150,7 @@ async function extractArtwork(bytes: Buffer, requested: string) {
       right = Math.max(right, x);
       top = Math.min(top, y);
       bottom = Math.max(bottom, y);
-      if (opacity >= 240) {
+      if (opacity >= (darkBackground ? 80 : 240)) {
         tones[luminance(offset)]++;
         solidPixels++;
       }
@@ -134,6 +169,10 @@ async function extractArtwork(bytes: Buffer, requested: string) {
   }
 
   const dominant = hues.reduce((largest, current) => current.count > largest.count ? current : largest);
+  if (striped && (solidPixels < width * height * .002 || foregroundCount > width * height * .35)) {
+    throw new TabletopArtworkError("Leuchtendes Motiv nicht eindeutig vom Hintergrund trennbar. Bitte Original prüfen.");
+  }
+
   // Ignore stray chromatic pixels from compression in monochrome artwork.
   let brandLight = requestedLight(requested);
   if (!brandLight && dominant.count >= Math.max(4, foregroundCount * .015)) {
@@ -160,16 +199,20 @@ async function extractArtwork(bytes: Buffer, requested: string) {
   if (logoWidth < 2 || logoHeight < 2) throw new TabletopArtworkError("In der Originalgrafik wurde kein Motiv gefunden.");
   // Filled badges need strong internal contrast. On sparse multicolour logos,
   // retain a softer tonal separation so darker lettering stays illuminated.
-  const detailed = transparent && range >= 64 && solidPixels >= logoWidth * logoHeight * .5;
+  const filled = transparent && solidPixels >= logoWidth * logoHeight * .5;
+  const detailed = filled && range >= 64;
+  const darkBadge = darkBackground && range > 160 && foregroundCount > width * height * .35;
   const dominantIndex = hues.indexOf(dominant);
   const substantialColour = foregroundCount * .10;
   const multicolour = range >= 14 && dominant.count >= substantialColour && hues.some((hue, index) => {
     const gap = Math.abs(index - dominantIndex);
     return Math.min(gap, hues.length - gap) >= 2 && hue.count >= substantialColour;
   });
+  const softGlow = detailed || multicolour || darkBadge || (filled && range >= 48);
   const detail = (i: number) => {
-    if (!detailed && !multicolour) return 1;
+    if (!softGlow) return 1;
     const level = Math.min(1, Math.max(0, (luminance(i) - low) / range));
+    if (darkBadge) return .24 + .76 * Math.sqrt(level);
     return detailed ? .08 + .92 * level ** 1.3 : .62 + .38 * level;
   };
   const extraction = createCanvas(logoWidth + 2 * engravingPadding, logoHeight + 2 * engravingPadding);
@@ -211,7 +254,7 @@ async function extractArtwork(bytes: Buffer, requested: string) {
   };
 
   const shape: Shape = ratio >= 1.35 ? "landscape" : hasCircularOutline() ? "round" : "square";
-  return { extraction, shape, brandLight, softGlow: detailed || multicolour, logoWidth, logoHeight };
+  return { extraction, shape, brandLight, softGlow, logoWidth, logoHeight };
 }
 
 function lightAcrylic(ctx: SKRSContext2D, shape: Shape, light: Rgb) {

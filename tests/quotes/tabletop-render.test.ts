@@ -205,3 +205,79 @@ test("preserves tonal separation in sparse red and navy artwork using one LED co
   assert.ok(emblem[2] > wordmark[2] + 30);
   assert.ok(wordmark[2] > 115 && wordmark[2] > wordmark[0] + 25);
 });
+
+test("uses the lettering inside a dark frame or transparent page margin instead of engraving the entire page", async () => {
+  for (const frame of ["#111", "transparent"]) {
+    const source = createCanvas(360, 180);
+    const c = source.getContext("2d");
+    c.fillStyle = frame;
+    c.fillRect(0, 0, 360, 180);
+    c.fillStyle = "white";
+    c.fillRect(4, 4, 352, 172);
+    c.fillStyle = "#141414";
+    c.fillRect(135, 45, 28, 90);
+    c.fillRect(197, 45, 28, 90);
+    const { shape, png } = await renderTabletopArtwork(source.toBuffer("image/png"));
+    assert.equal(shape, "square");
+    const rendered = createCanvas(1024, 1024).getContext("2d");
+    rendered.drawImage(await loadImage(png), 0, 0);
+    assert.ok(rendered.getImageData(370, 445, 1, 1).data[0] > 170);
+    const clean = createCanvas(360, 180).getContext("2d");
+    clean.fillRect(135, 45, 28, 90);
+    clean.fillRect(197, 45, 28, 90);
+    assert.ok(png.equals((await renderTabletopArtwork(clean.canvas.toBuffer("image/png"))).png));
+  }
+});
+
+test("excludes repeating dark wall slats and refuses the empty background", async () => {
+  const source = createCanvas(640, 360);
+  const c = source.getContext("2d");
+  c.fillStyle = "#503021";
+  c.fillRect(0, 0, 640, 360);
+  c.fillStyle = "black";
+  for (let x = 20; x < 640; x += 40) c.fillRect(x, 0, 6, 360);
+  await assert.rejects(renderTabletopArtwork(source.toBuffer("image/png")), TabletopArtworkError);
+  c.fillStyle = "#fff4dd";
+  c.fillRect(230, 120, 180, 120);
+  c.fillStyle = "#503021";
+  c.fillRect(260, 145, 120, 70);
+  const clean = createCanvas(220, 160);
+  const ink = clean.getContext("2d");
+  ink.fillStyle = "#fff4dd";
+  ink.fillRect(20, 20, 180, 120);
+  ink.clearRect(50, 45, 120, 70);
+  const render = (canvas: typeof source) => renderTabletopArtwork(canvas.toBuffer("image/png"), "warmweiß");
+  assert.ok((await render(source)).png.equals((await render(clean)).png));
+});
+
+test("keeps overlapping logo elements in two shades of green visible with a single LED", async () => {
+  const logo = createCanvas(240, 240);
+  const c = logo.getContext("2d");
+  c.fillStyle = "#028d44";
+  c.fillRect(20, 20, 200, 200);
+  c.fillStyle = "#25d657";
+  c.fillRect(120, 20, 100, 200);
+  const { png } = await renderTabletopArtwork(logo.toBuffer("image/png"));
+  const rendered = createCanvas(1024, 1024).getContext("2d");
+  rendered.drawImage(await loadImage(png), 0, 0);
+  const green = (x: number) => rendered.getImageData(x, 445, 1, 1).data[1];
+  assert.ok(green(420) > 105 && green(420) + 35 < green(600));
+});
+
+test("keeps tonal detail in a high-contrast badge on a dark opaque background", async () => {
+  const logo = createCanvas(240, 240);
+  const c = logo.getContext("2d");
+  c.fillStyle = "#080808";
+  c.fillRect(0, 0, 240, 240);
+  c.fillStyle = "#888";
+  c.fillRect(20, 20, 200, 200);
+  c.fillStyle = "#fff";
+  c.fillRect(120, 20, 100, 200);
+  c.fillStyle = "#18185a";
+  c.fillRect(20, 20, 30, 200);
+  const { png } = await renderTabletopArtwork(logo.toBuffer("image/png"), "warmweiß");
+  const rendered = createCanvas(1024, 1024).getContext("2d");
+  rendered.drawImage(await loadImage(png), 0, 0);
+  const red = (x: number) => rendered.getImageData(x, 445, 1, 1).data[0];
+  assert.ok(red(420) > 85 && red(420) + 22 < red(600));
+});
