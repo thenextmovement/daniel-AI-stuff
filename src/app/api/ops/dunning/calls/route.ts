@@ -1,3 +1,4 @@
+import { excludedCases, type ReviewRecord } from "@/lib/ops/dunning-excluded";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -46,9 +47,22 @@ export async function POST(req: NextRequest) {
   try {
     const d = await listDunningDashboard();
     const queue = callQueue(d);
-    if (p.action === "list")
+    if (p.action === "list") {
+      let records: ReviewRecord[] = [];
+      let reviewsUnavailable = false;
+      if (queue.withheld) {
+        try {
+          records = await supabaseRequest<ReviewRecord[]>(
+            "dunning_excluded_reviews",
+          );
+        } catch {
+          reviewsUnavailable = true;
+        }
+      }
       return NextResponse.json({
         ...queue,
+        reviewsUnavailable,
+        hidden: excludedCases(d.cases, queue.excluded, records),
         rows: queue.rows.map((c) => ({
           key: c.key,
           name: c.company || c.customerName,
@@ -60,6 +74,7 @@ export async function POST(req: NextRequest) {
           stage: c.currentStageLabel,
         })),
       });
+    }
     const c = queue.rows.find((x) => x.key === p.key);
     if (!c) return fail("Fall nicht mehr verfügbar. Bitte neu abgleichen.");
     const r = await review(c, p.action === "review" && p.brief === true);

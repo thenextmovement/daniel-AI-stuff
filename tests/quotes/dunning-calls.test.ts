@@ -365,3 +365,26 @@ test("immediate payment boilerplate preserves any separate deferred agreement", 
     "check",
   );
 });
+
+import {
+  excludedCases,
+  type ReviewRecord,
+} from "../../src/lib/ops/dunning-excluded";
+test("review data only appears for currently excluded cases matching both identifiers", () => {
+  const record = { case_key: base.key, shopify_order_id: "42" } as ReviewRecord;
+  const entry = { ...base, shopifyOrderId: "42" };
+  const reasons = { Pause: [entry.key] };
+  assert.deepEqual(excludedCases([entry], {}, [record]), []);
+  assert.equal(excludedCases([entry], reasons, [record])[0].record, record);
+  assert.equal(
+    excludedCases([entry], reasons, [{ ...record, case_key: "other" }])[0]
+      .record,
+    undefined,
+  );
+  assert.equal(
+    excludedCases([{ ...entry, shopifyOrderId: "43" }], reasons, [record])[0]
+      .record,
+    undefined,
+  );
+  assert.equal(excludedCases([entry], reasons, [])[0].reason, "Pause");
+});

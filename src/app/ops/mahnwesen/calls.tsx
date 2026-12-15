@@ -11,6 +11,8 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Excluded } from "./excluded";
+import type { ExcludedCase } from "@/lib/ops/dunning-excluded";
 import type { review } from "@/lib/ops/dunning-call-review";
 import { deadline } from "@/lib/ops/dunning-calls";
 
@@ -27,7 +29,8 @@ type Row = {
 };
 type List = {
   rows: Row[];
-  excluded?: Record<string, string[]>;
+  hidden: ExcludedCase[];
+  reviewsUnavailable: boolean;
   withheld: number;
   bank: string;
 };
@@ -48,6 +51,7 @@ async function request<T>(
 const button =
   "rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold transition-colors hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-50";
 export function Calls() {
+  const [hidden, setHidden] = useState(false);
   const [list, setList] = useState<List>();
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
@@ -228,6 +232,12 @@ export function Calls() {
             )}
           </div>
         </header>
+        {list && <nav aria-label="Telefonlisten" className="flex gap-1 border-b border-slate-300 text-sm font-semibold">
+          {[false,true].map(value=><button key={String(value)} type="button" disabled={busy} aria-pressed={hidden===value}
+            className={"px-3 py-3 border-b-2 "+(hidden===value?"border-teal-700 text-teal-800":"border-transparent text-slate-600 hover:bg-white")}
+            onClick={()=>setHidden(value)}>{value?"Ausgeblendet":"Anrufliste"} ({value?list.withheld:rows.length})</button>)}
+        </nav>}
+        {hidden && list ? <Excluded items={list.hidden} unavailable={list.reviewsUnavailable}/> : <>
         {list ? (
           <div
             role="status"
@@ -245,31 +255,6 @@ export function Calls() {
             <span className="rounded-full bg-slate-200 px-4 py-2">
               {held.length} nicht kontaktieren
             </span>
-            <details className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3">
-              <summary className="cursor-pointer font-semibold">
-                {rows.length} Fälle in der Liste · Warum sind {list.withheld}{" "}
-                weitere ausgeblendet?
-              </summary>
-              <p className="my-3 text-slate-600">
-                Diese Bestellungen sind ebenfalls über zwei Monate alt. Pro Fall
-                steht hier der erste Grund, der einen Anruf verhindert.
-              </p>
-              {Object.entries(list.excluded || {})
-                .sort((a, b) => b[1].length - a[1].length)
-                .map(([reason, keys]) => (
-                  <div
-                    key={reason}
-                    className="grid gap-1 border-t py-2 sm:grid-cols-[18rem_1fr]"
-                  >
-                    <strong>
-                      {keys.length} · {reason}
-                    </strong>
-                    <span className="font-normal text-slate-600">
-                      {keys.map((k) => "#" + k).join(" · ")}
-                    </span>
-                  </div>
-                ))}
-            </details>
           </div>
         ) : (
           !error && (
@@ -545,6 +530,7 @@ export function Calls() {
               </article>
             );
           })()}
+        </>}
       </div>
     </main>
   );
