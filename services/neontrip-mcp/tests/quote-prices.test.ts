@@ -52,7 +52,7 @@ test("regular lightboxes compare the Poland list with Quentin while Ultra Thin s
   assert.equal(quoteSearchParameters({...request, execution: "ultra_thin_acrylic"}).comparePoland, false);
 });
 
-test("keeps references primary and checks only measured plain Quentin loose letters", () => {
+test("uses both formulas only for measured plain Quentin loose letters", () => {
   const request = quotePriceSchema.parse({
     family: "3d", execution: "frontlit", width_cm: 150, height_cm: 25,
     mounting: "loose_letters", layout: "text_only", letter_longest_side_sum_cm: 190,
@@ -62,20 +62,41 @@ test("keeps references primary and checks only measured plain Quentin loose lett
     const input = {...request, ...change};
     return estimateQuotePrices(rows, quoteSearchParameters(input).mounting, input);
   };
-  assert.equal(estimate({}).production.amount, 300);
+  assert.equal(estimate({}).production.amount, 263.01);
   assert.equal(estimate({}).production_check?.amount, 263.01);
   assert.equal(estimate({}).production_check?.difference_from_reference, -36.99);
-  assert.equal(estimateQuotePrices([], "loose_letters", request).production.amount, null);
+  assert.equal(estimateQuotePrices([], "loose_letters", request).production.amount, 263.01);
   assert.equal(estimateQuotePrices([], "loose_letters", request).production_check?.difference_from_reference, null);
-  assert.equal(estimate({}).shipping.amount, 210);
-  assert.equal(estimate({}).total, 510);
+  assert.equal(estimate({}).shipping.amount, 208.72);
+  assert.equal(estimate({}).total, 471.73);
   assert.equal(estimate({execution: "backlit"}).production_check?.amount, 270.31);
-  assert.equal(estimateQuotePrices([], "loose_letters", request).total, null);
+  assert.equal(estimateQuotePrices([], "loose_letters", request).total, 471.73);
+  assert.equal(estimate({width_cm: 25, height_cm: 150}).total, 471.73);
+  assert.equal(estimate({execution: "backlit"}).total, 479.03);
+  assert.equal(estimate({}).reference_check?.shipping.outside_range, true);
+  assert.equal(estimate({width_cm: 250}).reference_check?.check_large_parts, true);
+  assert.equal(estimateQuotePrices([], "loose_letters", request).reference_check?.shipping.mean, null);
+  const check = estimateQuotePrices([...rows, {...rows[0], shipping_price: "260"}, {...rows[0], shipping_price: null}],
+    "loose_letters", request);
+  assert.deepEqual(check.reference_check?.shipping, {
+    references: 2, min: 205, max: 260, mean: 232.5, difference_from_mean: -23.78, outside_range: false,
+  });
+  assert.equal(check.total, 471.73);
+  assert.equal(check.references.length, 3);
+  for (const shipping_context of ["shared", "sea", "mixed"] as const) {
+    assert.equal(estimate({shipping_context}).shipping.amount, null);
+    assert.equal(estimate({shipping_context}).total, null);
+    assert.equal(estimate({shipping_context, layout: "logo_only"}).total, null);
+  }
   for (const change of [
+    {family: "led_neon"},
     {supplier: "other"}, {layout: "logo_only"}, {uv_print: true}, {execution: "full_glow"},
     {mounting: undefined, execution: "backlit"}, {letter_longest_side_sum_cm: undefined},
     {letter_longest_side_sum_cm: 1800}, {width_cm: 2000},
-  ]) assert.equal(estimate(change).production_check, undefined);
+  ]) {
+    assert.equal(estimate(change).production_check, undefined);
+    assert.equal(estimate(change).total, 510);
+  }
   for (const mounting of ["raceway", "freestanding", "backboard"] as const) {
     assert.equal(estimate({mounting}).production_check, undefined);
   }

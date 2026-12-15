@@ -13,6 +13,8 @@ export const quotePriceSchema = z.object({
   width_cm: positiveMeasure,
   height_cm: positiveMeasure,
   mounting: z.enum(mounts).optional(),
+  shipping_context: z.enum(["individual", "shared", "sea", "mixed"]).optional()
+    .describe("Quentin: Einzelversand, Sammelversand, Seefracht oder untrennbare Mischoption. Nur bei belegter Angabe setzen."),
   letter_longest_side_sum_cm: z.number().finite().positive().max(10000).optional()
     .describe("Nur für ein reines, vollständig vermessenes, einheitlich beleuchtetes Einzelbuchstabenmotiv ohne Extras. Summe max(Breite, Höhe) je Zeichen in cm."),
   lightbox_shape: z.enum(["square", "rectangular", "round", "custom"]).optional()
@@ -191,23 +193,49 @@ export function estimateQuotePrices<T extends QuoteReference>(references: T[], m
   const basis = request?.execution === "frontlit" ? { rate: 1.384283383335965, n: 21, min: 81.34, max: 1091.39, minW: 60, maxW: 1100, minH: 7.7, maxH: 78.71 }
     : request?.execution === "backlit" ? { rate: 1.422664517485458, n: 23, min: 68.2, max: 575.93, minW: 50, maxW: 601.34, minH: 7.39, maxH: 94.5 } : null;
   const cm = request?.letter_longest_side_sum_cm;
-  const productionCheck = basis && cm && request?.supplier === "Quentin" && request.family === "3d"
+  const long = Math.max(request?.width_cm ?? 0, request?.height_cm ?? 0);
+  const short = Math.min(request?.width_cm ?? 0, request?.height_cm ?? 0);
+  const useFormula = basis && cm && request?.supplier === "Quentin" && request.family === "3d"
     && request.mounting === "loose_letters" && request.layout === "text_only" && !request.uv_print
-    && cm >= basis.min && cm <= basis.max && request.width_cm >= basis.minW && request.width_cm <= basis.maxW
-    && request.height_cm >= basis.minH && request.height_cm <= basis.maxH
-    ? { amount: Math.round(cm * basis.rate * 100) / 100, references: basis.n, method: "letter_median", usd_per_cm: basis.rate }
-    : null;
-  const production = averagePrice(comparable.map((reference) => reference.production_price));
-  const shipping = averagePrice(comparable.map((reference) => reference.shipping_price));
+    && cm >= basis.min && cm <= basis.max && long >= basis.minW && long <= basis.maxW
+    && short >= basis.minH && short <= basis.maxH;
+  const separateFreight = request?.supplier !== "Quentin" || !request.shipping_context || request.shipping_context === "individual";
+  const cardProduction = averagePrice(comparable.map((row) => row.production_price));
+  const freight = separateFreight ? comparable.flatMap(({ shipping_price }) =>
+    shipping_price === null || !Number.isFinite(+shipping_price) || +shipping_price < 0 ? [] : [+shipping_price]) : [];
+  const cardShipping = averagePrice(freight.map(String));
+  const cents = (value: number) => Math.round(value * 100) / 100;
+  const production = useFormula
+    ? { amount: cents(cm * basis.rate), references: basis.n, method: "letter_median", usd_per_cm: basis.rate }
+    : cardProduction;
+  // Fitted on 44 single signs. Artwork dimensions are not package dimensions.
+  const shipping = useFormula && separateFreight
+    ? { amount: cents(Math.exp(0.3039725918937) * long ** 0.7169946806300329 * short ** 0.44873551867121647),
+        references: 44, method: "sign_size_estimate" }
+    : cardShipping;
+  const shippingMean = freight.length ? freight.reduce((sum, value) => sum + value, 0) / freight.length : null;
   return {
     production,
-    ...(productionCheck ? { production_check: {
-      ...productionCheck,
-      difference_from_reference: production.amount === null ? null
-        : Math.round((productionCheck.amount - production.amount) * 100) / 100,
-    } } : {}),
     shipping,
-    total: production.amount === null || shipping.amount === null ? null : production.amount + shipping.amount,
+    total: production.amount === null || shipping.amount === null ? null : cents(production.amount + shipping.amount),
+    ...(useFormula ? {
+      // Preserve the original check field for existing clients.
+      production_check: { ...production, difference_from_reference: cardProduction.amount === null ? null
+        : cents(production.amount! - cardProduction.amount) },
+      reference_check: {
+        production: cardProduction,
+        shipping: {
+          references: freight.length,
+          min: freight.length ? Math.min(...freight) : null,
+          max: freight.length ? Math.max(...freight) : null,
+          mean: shippingMean === null ? null : cents(shippingMean),
+          difference_from_mean: shippingMean === null || shipping.amount === null ? null : cents(shipping.amount - shippingMean),
+          outside_range: !freight.length || shipping.amount === null ? null
+            : shipping.amount < Math.min(...freight) || shipping.amount > Math.max(...freight),
+        },
+        check_large_parts: long >= 250,
+      },
+    } : {}),
     references,
     assessment: comparable.length >= 3 ? "comparables" : comparable.length ? "limited_comparables" : "no_confirmed_comparables",
   };
