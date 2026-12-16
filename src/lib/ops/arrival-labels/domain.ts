@@ -744,6 +744,21 @@ export function classifyShipping(order: ShopifyOrderEvidence, _card?: TrelloCard
   if (expressEvidence.some(hasUnsupportedExpressService) || (deadlines[0] && deadlines[0] !== "express_12")) {
     return { shippingClass: "unknown" as const, conflict: "Shopify enthaelt eine Express-Zustellzeit, die nicht 12:00 Uhr ist." };
   }
+  // The neon configurator's shared Shopify profile says Expressversand even for 15 working days.
+  const genericConfiguratorRate = order.shippingLines.length === 1
+    && shippingLineEvidence.length > 0
+    && shippingLineEvidence.every(value => normalizeHumanText(value) === "expressversand")
+    && order.lineItems.length > 0
+    && order.lineItems.every(({ title }) => title === "NEONTRIP Konfiguration" || title === "NEONTRIP custom neon sign")
+    && order.customAttributes.some(({ key, value }) => key === "NEONTRIP Entwurf" && value)
+    && order.customAttributes.some(({ key, value }) => key === "Kalkulationsversion" && value.startsWith("neontrip-led-"));
+  if (genericConfiguratorRate) {
+    const days = order.customAttributes.filter(({ key }) => key === "Lieferzeit (Werktage)");
+    if (days.length !== 1 || !/^(?:[1-9]|1[0-5])$/.test(days[0].value)) {
+      return { shippingClass: "unknown" as const, conflict: "Lieferzeit im Neon-Konfigurator fehlt oder ist nicht eindeutig gültig." };
+    }
+    return { shippingClass: Number(days[0].value) <= 10 ? "express_12" as const : "standard" as const, conflict: null };
+  }
   if (expressEvidence.length) return { shippingClass: "express_12" as const, conflict: null };
 
   const standard = lineItemEvidence.some((value) => STANDARD_SHIPPING_ITEM_PATTERN.test(normalizeHumanText(value)))

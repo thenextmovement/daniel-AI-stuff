@@ -1264,10 +1264,11 @@ test("new arrivals are planned without querying previously purchased order label
 });
 
 
-test("package handling gate permits NEONT4806 checkout metadata", () => {
+test("NEONT4806 checkout metadata permits planning a standard label for 15 working days", () => {
   const decision = decideArrivalCase({
     arrival: arrival(), trelloCards: [card()], productConfig: config,
     shopifyOrders: [{ ...standardOrder,
+      lineItems: [{ title: "NEONTRIP Konfiguration", quantity: 1 }],
       shippingLines: [{ title: "Expressversand", code: "Expressversand" }], customAttributes: [
       { key: "NEONTRIP Entwurf", value: "52998dca9740f8074c66f8c05ecdaf7f9d8989114396073c471032e4ea249cce" },
       { key: "Kalkulationsversion", value: "neontrip-led-20261008-min189" },
@@ -1278,7 +1279,35 @@ test("package handling gate permits NEONT4806 checkout metadata", () => {
     ] }],
   });
   assert.equal(decision.status, "label_planned");
-  assert.equal(decision.selectedDpdProduct, "DPD_EXPRESS_12_TEST");
+  assert.equal(decision.selectedDpdProduct, "DPD_CLASSIC_TEST");
+});
+
+test("neon configurator uses working days for the generic Expressversand profile only", () => {
+  const order = {
+    ...standardOrder,
+    lineItems: [{ title: "NEONTRIP Konfiguration", quantity: 1 }, { title: "NEONTRIP Konfiguration", quantity: 1 }],
+    shippingLines: [{ title: "Expressversand", code: "Expressversand" }],
+  };
+  const attributes = (...days: string[]) => [
+    { key: "NEONTRIP Entwurf", value: "a".repeat(64) },
+    { key: "Kalkulationsversion", value: "neontrip-led-20261008-min189" },
+    ...days.map(value => ({ key: "Lieferzeit (Werktage)", value })),
+  ];
+  for (const days of [1, 10, 11, 13, 14, 15]) {
+    const result = classifyShipping({ ...order, customAttributes: attributes(String(days)) });
+    assert.deepEqual(result, { shippingClass: days <= 10 ? "express_12" : "standard", conflict: null });
+  }
+  for (const days of [[], ["0"], ["16"], ["1.5"], ["15 Tage"], ["10", "15"]]) {
+    const result = classifyShipping({ ...order, customAttributes: attributes(...days) });
+    assert.equal(result.shippingClass, "unknown");
+    assert.ok(result.conflict);
+  }
+
+  const long = { ...order, customAttributes: attributes("15") };
+  assert.equal(classifyShipping({ ...long, lineItems: [{ title: "NEONTRIP custom neon sign", quantity: 1 }] }).shippingClass, "standard");
+  assert.equal(classifyShipping({ ...long, lineItems: standardOrder.lineItems }).shippingClass, "express_12");
+  assert.equal(classifyShipping({ ...long, customAttributes: [] }).shippingClass, "express_12");
+  assert.equal(classifyShipping({ ...long, shippingLines: [{ title: "Express 09:00", code: "express" }] }).shippingClass, "unknown");
 });
 
 test("package handling gate stops clear opening and enclosed-item instructions only in Notes or Additional details", () => {
