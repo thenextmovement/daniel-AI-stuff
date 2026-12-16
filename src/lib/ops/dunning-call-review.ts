@@ -396,6 +396,7 @@ export async function review(c: Entry, brief = false) {
   )
     risks.add("Rechnungsempfänger prüfen");
   let reminders = 0;
+  let paymentInquiries = 0;
   const dates: string[] = [];
   for (const m of related) {
     const out = own(addr(m.from));
@@ -426,6 +427,12 @@ export async function review(c: Entry, brief = false) {
       ) {
         reminders++;
         dates.push(date(m.sentDateTime));
+      } else if (
+        /^Kurze Rückfrage zu Ihrer Rechnung /i.test(m.subject) &&
+        m.subject.toUpperCase().includes(c.key) &&
+        /Betrag.+offen/i.test(content)
+      ) {
+        paymentInquiries++;
       }
       if (
         /Bevorstehendes Gerichtsverfahren/i.test(m.subject) &&
@@ -564,7 +571,7 @@ export async function review(c: Entry, brief = false) {
     risks: [...risks],
     to,
     cc,
-    ...reminder(c, reminders > 0),
+    ...reminder(c, reminders ? reminders + paymentInquiries : 0),
   };
   return {
     ...data,

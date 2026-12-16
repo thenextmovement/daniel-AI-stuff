@@ -60,7 +60,8 @@ export function callQueue(d: DunningDashboard, now = Date.now()) {
   };
 }
 
-export function reminder(c: Entry, hasReminder: boolean) {
+export function reminder(c: Entry, reminderCount: number) {
+  const hasReminder = reminderCount > 0;
   const subject = !hasReminder
     ? "Zahlungserinnerung zu Ihrer Rechnung " + c.orderNumber
     : "Bevorstehendes Gerichtsverfahren – Letzte Zahlungsaufforderung bis 17.12.2026 – " +
@@ -71,18 +72,22 @@ export function reminder(c: Entry, hasReminder: boolean) {
   });
   const body = [
     "Guten Tag,",
-    (hasReminder
-      ? "Trotz unserer Zahlungserinnerung ist noch ein Betrag offen. "
-      : "") +
-      "Für die Rechnung " +
+    (reminderCount > 1
+      ? "Trotz unserer mehrfachen Zahlungserinnerungen sind für die Rechnung "
+      : hasReminder
+        ? "Trotz unserer Zahlungserinnerung sind für die Rechnung "
+        : "Für die Rechnung ") +
       c.easybillInvoiceNumber +
-      " sind noch " +
+      (hasReminder ? " noch " : " sind noch ") +
       amount +
       " offen." +
       (hasReminder
-        ? " Bleibt die Zahlung bis zum 17.12.2026 aus, werden wir den Vorgang am Freitag, 18.12.2026, zur gerichtlichen Geltendmachung prüfen. Dadurch können Ihnen erhebliche zusätzliche Kosten entstehen."
+        ? " Bleibt die Zahlung bis zum 17.12.2026 aus, werden wir den Vorgang am Freitag, 18.12.2026, zur gerichtlichen Geltendmachung prüfen. Dadurch können Ihnen erhebliche zusätzliche Kosten entstehen, etwa Gerichtskosten, Anwaltskosten und bei einer späteren Zwangsvollstreckung auch Gerichtsvollzieherkosten."
         : " Bitte prüfen Sie die beigefügte Rechnung."),
-    "Bitte überweisen Sie den offenen Betrag spätestens bis zum 17.12.2026. Die Originalrechnung finden Sie im Anhang.",
+    (hasReminder
+      ? "Wir möchten diesen Schritt gerne vermeiden und bitten Sie daher, den offenen Betrag sofort, spätestens bis zum 17.12.2026, zu überweisen und uns möglichst einen Zahlungsnachweis per E-Mail zu senden."
+      : "Bitte überweisen Sie den offenen Betrag spätestens bis zum 17.12.2026.") +
+      " Die Originalrechnung finden Sie im Anhang.",
     "Empfänger: DARA NOVA GmbH\nIBAN: DE67 1001 0123 0447 0043 41\nBetrag: " +
       amount +
       "\nVerwendungszweck: " +

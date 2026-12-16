@@ -135,7 +135,7 @@ export async function POST(req: NextRequest) {
             c.easybillInvoiceNumber &&
             c.currency === "EUR" &&
             Date.now() < deadline
-              ? reminder(c, !!c.lastSentAt)
+              ? reminder(c, c.lastSentAt ? 1 : 0)
               : null;
           return {
             ...item,
