@@ -91,6 +91,7 @@ Der interne Renderer beleuchtet Gravur und Schnittkanten in der angegebenen Lich
 - `[verifiziert]` Eine Firmendomain wird nur verwendet, wenn sie nicht in der Liste persönlicher Provider wie Gmail, Web.de oder GMX liegt.
 - `[verifiziert]` Als weiterer Fallback dient ein normalisierter Kundenname.
 - `[verifiziert]` PostgREST-Historienfilter übergeben E-Mail, Firmendomain und Namen roh an den gemeinsamen URL-Builder, damit diese Werte genau einmal transportkodiert werden.
+- `[lokal geprüft, 16.12.2026]` Bei offenen Sales ohne bisherigen Beleg ergänzt der Board-Read die Quellen `supplier_sales`, `v_orders_by_email` und `crm_sales` um `shopify_orders`. Ältere Käufe können in `master_orders` und damit in der View fehlen. Der zusätzliche Abgleich nutzt die Bestell-E-Mail oder die exakte Firmendomain und berücksichtigt nur frühere bezahlte, nicht stornierte Bestellungen mit `is_test=false`. Die eigene Shopify-ID bzw. Bestellnummer ist ausgeschlossen. Bereits vorhandene Belege und Zähler bleiben erhalten. Liste und Statistik erhalten den Hinweis vor Sortierung und Seitenauswahl. Es gibt keine automatische Vergabe, Zahlungsänderung oder Nachpflege gespeicherter Sales.
 - `[verifiziert]` Nur frühere bezahlte Bestellungen zählen. Die UI-Antwort enthält Beleg-Order, Shopify-Link und Match-Basis, ohne diesen abgeleiteten Marker zurück in den Sale zu schreiben.
 
 ## Shopify und Trello

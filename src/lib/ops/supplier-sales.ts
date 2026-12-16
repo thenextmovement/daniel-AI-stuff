@@ -2479,6 +2479,11 @@ function uniquePriorPaidMatches(matches: Array<{ row: SupplierSaleRow; basis: Pr
   return matches
     .filter(({ row }) => {
       if (row.id === currentRow.id || seen.has(row.id)) return false;
+      if (row.source === "shopify_orders") {
+        if (!currentMs || (row.shopify_order_name && row.shopify_order_name === currentRow.shopify_order_name)) return false;
+        const gid = shopifyOrderGidFromId(row.shopify_order_id);
+        if (gid && gid === shopifyOrderGidFromId(currentRow.shopify_order_id)) return false;
+      }
       seen.add(row.id);
       const paidMs = saleRecencyMs(row);
       return !currentMs || !paidMs || paidMs < currentMs;
@@ -2486,7 +2491,7 @@ function uniquePriorPaidMatches(matches: Array<{ row: SupplierSaleRow; basis: Pr
     .sort((left, right) => saleRecencyMs(right.row) - saleRecencyMs(left.row));
 }
 
-function markPriorPaidCustomers(saleRows: SupplierSaleRow[], paidHistoryRows: SupplierSaleRow[]) {
+function markPriorPaidCustomers(saleRows: SupplierSaleRow[], paidHistoryRows: SupplierSaleRow[], onlyMissing = false) {
   if (!saleRows.length || !paidHistoryRows.length) return saleRows;
   const paidRowsByEmail = new Map<string, Array<{ row: SupplierSaleRow; basis: PriorPaidMatchBasis }>>();
   const paidRowsByBusinessDomain = new Map<string, Array<{ row: SupplierSaleRow; basis: PriorPaidMatchBasis }>>();
@@ -2500,6 +2505,7 @@ function markPriorPaidCustomers(saleRows: SupplierSaleRow[], paidHistoryRows: Su
   }
 
   return saleRows.map((row) => {
+    if (onlyMissing && priorPaidCustomerFromRow(row).hasPriorPaidOrder) return row;
     if (hasPaidCustomerSignal(row) || ["assigned", "in_production", "completed", "canceled"].includes(row.assignment_status)) return row;
     const email = lowerNullable(row.customer_email, 260);
     const businessDomain = businessEmailDomain(email);
@@ -2650,6 +2656,45 @@ async function safePriorPaidHistoryRequest<T>(source: string, request: () => Pro
     });
     return [];
   }
+}
+
+// Older Shopify orders can predate both the supplier ledger and the CRM/master imports.
+async function fetchMissingShopifyPaidHistory(saleRows: SupplierSaleRow[], signal: AbortSignal) {
+  const { emails, domains } = priorPaidLookupKeys(saleRows.filter((row) => !priorPaidCustomerFromRow(row).hasPriorPaidOrder));
+  const patterns = [
+    ...domains.map((domain) => `*@${domain}`),
+    ...emails.filter((email) => !businessEmailDomain(email)),
+  ];
+  const history = new Map<string, SupplierSaleRow>();
+  let fetched = 0;
+  for (const batch of batchesOf(patterns, 40)) {
+    const or = ilikeAnyFilter("email", batch, priorPaidFilterValue);
+    for (let offset = 0; ; offset += 500) {
+      const orders = await safePriorPaidHistoryRequest("shopify_orders:paid", () =>
+        supabaseRequest<(ShopifyOrderMatchRow & { is_test: boolean; cancelled_at: string | null })[]>("shopify_orders", { signal }, {
+          select: "shopify_order_id,name,email,financial_status,created_at,is_test,cancelled_at",
+          financial_status: "eq.paid", is_test: "eq.false", cancelled_at: "is.null",
+          or, order: "created_at.desc,shopify_order_id.asc", limit: 500, offset,
+        }), signal);
+      fetched += orders.length;
+      assertSupplierPaidHistoryBudget(fetched, signal);
+      for (const order of orders) {
+        if (!order.shopify_order_id || order.is_test !== false || order.cancelled_at !== null || !dateTimeMs(order.created_at)) continue;
+        const row = paidHistoryRow({
+          id: `shopify_orders:${order.shopify_order_id}`,
+          source: "shopify_orders",
+          orderId: order.shopify_order_id,
+          orderName: order.name,
+          customerEmail: order.email,
+          financialStatus: order.financial_status,
+          createdAt: order.created_at,
+        });
+        if (row) history.set(row.id, row);
+      }
+      if (orders.length < 500) break;
+    }
+  }
+  return Array.from(history.values());
 }
 
 async function fetchShopifyProjectionPaidCustomerHistory(saleRows: SupplierSaleRow[], signal: AbortSignal) {
@@ -4728,6 +4773,7 @@ export async function listSupplierSalesBoard(options?: {
       "metadata",
       "customer_name",
       "customer_email",
+      "shopify_order_id",
       "shopify_order_name",
       "offer_number",
       "document_reference",
@@ -4812,6 +4858,11 @@ export async function listSupplierSalesBoard(options?: {
   const priorPaidHistoryRows = [...supplierPaidHistoryRows, ...shopifyPaidHistoryRows];
   statsRows = markPriorPaidCustomers(statsRows, priorPaidHistoryRows);
   saleRows = markPriorPaidCustomers(saleRows, priorPaidHistoryRows);
+  const fallbackHistory = await fetchMissingShopifyPaidHistory([...statsRows, ...saleRows], signal);
+  if (fallbackHistory.length) {
+    statsRows = markPriorPaidCustomers(statsRows, fallbackHistory, true);
+    saleRows = markPriorPaidCustomers(saleRows, fallbackHistory, true);
+  }
   saleRows.sort((left, right) => compareSupplierSaleRows(left, right, scope === "deadline" ? "deadline" : "newest"));
   const total = saleRows.length;
   saleRows = saleRows.slice(offset, offset + requestedLimit);

@@ -3029,6 +3029,68 @@ test("supplier sales board uses internal paid history by business domain and cus
   });
 });
 
+test("supplier sales board recovers missing paid history from shopify_orders before pagination", async () => {
+  const open = (id: string, customer_email: string) => saleRow({
+    id, customer_email, customer_name: null, shopify_order_id: "gid://shopify/Order/1001",
+    shopify_payment_status: "pending", payment_decision_status: "wait_for_payment", assignment_status: "payment_open",
+  });
+  const sales = [
+    open("company", "new@company.at"),
+    open("private", "buyer+shop@gmail.com"),
+    open("unrelated", "other@gmail.com"),
+    open("invalid", "buyer@other.test"),
+    open("existing", "orders@known.test"),
+  ];
+  const order = (id: string, email: string) => ({
+    shopify_order_id: id, name: `#${id}`, email, financial_status: "paid",
+    created_at: "2024-05-02T09:12:45Z", is_test: false, cancelled_at: null,
+  });
+  let filter: URLSearchParams | undefined;
+  await withMockedAssignmentFetch(async (url, init) => {
+    assert.equal(init?.method || "GET", "GET");
+    if (Number(url.searchParams.get("offset")) > 0) return Response.json([]);
+    if (url.pathname.endsWith("/supplier_sales") && !url.searchParams.has("or")) return Response.json(sales);
+    if (url.pathname.endsWith("/v_orders_by_email")) return Response.json([
+      { email: "orders@known.test", order_number: "#800", financial_status: "paid", created_at: "2024-02-01T10:00:00Z" },
+    ]);
+    if (url.pathname.endsWith("/shopify_orders")) {
+      filter = url.searchParams;
+      const invalid = "old@other.test";
+      return Response.json([
+        order("701", "Old@Company.AT"), order("702", "buyer+shop@gmail.com"), order("703", "another@gmail.com"),
+        order("800", "orders@known.test"), order("1001", invalid),
+        { ...order("704", invalid), cancelled_at: "2024-05-03T10:00:00Z" },
+        { ...order("705", invalid), is_test: true },
+        { ...order("706", invalid), financial_status: "refunded" },
+        { ...order("707", invalid), created_at: "2026-07-01T10:00:00Z" },
+        { ...order("708", invalid), created_at: null },
+        order("709", "old@notother.test"),
+      ]);
+    }
+    return Response.json([]);
+  }, async () => {
+    const board = await listSupplierSalesBoard({ scope: "active", limit: 3 });
+    const byId = new Map(board.items.map((item) => [item.id, item]));
+    const company = byId.get("company");
+    assert.equal(company?.priorPaidCustomer.matchBasis, "company_domain");
+    assert.equal(company.priorPaidCustomer.lastPaidOrderName, "#701");
+    assert.equal(company.priorPaidCustomer.lastPaidOrderUrl, "https://neontrip.myshopify.com/admin/orders/701");
+    assert.equal(company.assignmentStatus, "payment_open");
+    assert.equal(company.paymentDecisionStatus, "wait_for_payment");
+    assert.equal(company.shopifyPaymentStatus, "pending");
+    assert.equal(byId.get("private")?.priorPaidCustomer.matchBasis, "exact_email");
+    assert.equal(byId.get("existing")?.priorPaidCustomer.paidOrderCount, 1);
+    assert.equal(board.counts.priorPaidCustomerOpen, 3);
+    assert.equal(board.pagination?.total, 5);
+    assert.equal(filter?.get("financial_status"), "eq.paid");
+    assert.equal(filter?.get("is_test"), "eq.false");
+    assert.equal(filter?.get("cancelled_at"), "is.null");
+    assert.match(filter?.get("or") || "", /email[.]ilike[.][*]@company[.]at/);
+    assert.ok(filter?.get("or")?.includes("buyer+shop@gmail.com"));
+    assert.doesNotMatch(filter?.get("or") || "", /[*]@gmail|known[.]test/);
+  });
+});
+
 test("supplier sales board uses Shopify paid history by business domain, exact private email and name", async () => {
   const businessOpenRow = saleRow({
     id: "sale-business-open",
