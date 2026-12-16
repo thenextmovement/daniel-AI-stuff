@@ -571,7 +571,7 @@ export async function review(c: Entry, brief = false) {
     risks: [...risks],
     to,
     cc,
-    ...reminder(c, reminders ? reminders + paymentInquiries : 0),
+    ...reminder(c, reminders > 0, reminders + paymentInquiries > 1),
   };
   return {
     ...data,

@@ -60,8 +60,7 @@ export function callQueue(d: DunningDashboard, now = Date.now()) {
   };
 }
 
-export function reminder(c: Entry, reminderCount: number) {
-  const hasReminder = reminderCount > 0;
+export function reminder(c: Entry, hasReminder: boolean, multiple = false) {
   const subject = !hasReminder
     ? "Zahlungserinnerung zu Ihrer Rechnung " + c.orderNumber
     : "Bevorstehendes Gerichtsverfahren – Letzte Zahlungsaufforderung bis 17.12.2026 – " +
@@ -72,7 +71,7 @@ export function reminder(c: Entry, reminderCount: number) {
   });
   const body = [
     "Guten Tag,",
-    (reminderCount > 1
+    (hasReminder && multiple
       ? "Trotz unserer mehrfachen Zahlungserinnerungen sind für die Rechnung "
       : hasReminder
         ? "Trotz unserer Zahlungserinnerung sind für die Rechnung "

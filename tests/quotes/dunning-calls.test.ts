@@ -61,23 +61,23 @@ test("newest first with or without prior email", () => {
     callQueue({ ...dashboard, cases: [past, base] }, today).rows,
     [base, past],
   );
-  assert.doesNotMatch(reminder(base, 0).body, /Gericht|bisherige|Trotz/);
+  assert.doesNotMatch(reminder(base, false).body, /Gericht|bisherige|Trotz/);
   assert.match(
-    reminder(past, 1).subject,
+    reminder(past, true).subject,
     /^Bevorstehendes Gerichtsverfahren/,
   );
-  assert.match(reminder(past, 1).body, /Trotz unserer Zahlungserinnerung sind für die Rechnung #NEONT1 noch 123,45/);
-  assert.doesNotMatch(reminder(base, 0).body, /Zahlungsnachweis|Gerichtskosten/);
-  const multiple = reminder(past, 2);
+  assert.match(reminder(past, true).body, /Trotz unserer Zahlungserinnerung sind für die Rechnung #NEONT1 noch 123,45/);
+  assert.doesNotMatch(reminder(base, false).body, /Zahlungsnachweis|Gerichtskosten/);
+  const multiple = reminder(past, true, true);
   for (const text of [multiple.body, multiple.html]) {
     assert.match(text, /Trotz unserer mehrfachen Zahlungserinnerungen/);
     assert.match(text, /Gerichtskosten.*Anwaltskosten.*Gerichtsvollzieherkosten/);
     assert.match(text, /sofort.*17.12.2026.*Zahlungsnachweis/);
   }
-  assert.match(reminder(past, 1).html, /Mika Zangane/);
-  assert.match(reminder(past, 1).html, /tel:\+4921154257240/);
+  assert.match(reminder(past, true).html, /Mika Zangane/);
+  assert.match(reminder(past, true).html, /tel:\+4921154257240/);
   assert.doesNotMatch(
-    reminder({ ...base, easybillInvoiceNumber: "<img onerror=alert()>" }, 1)
+    reminder({ ...base, easybillInvoiceNumber: "<img onerror=alert()>" }, true)
       .html,
     /onerror=alert\(\)>/,
   );
