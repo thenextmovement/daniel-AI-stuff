@@ -205,6 +205,15 @@ completion. The existing review or input-notice path handles missing Tabletop
 attachments. Existing Tabletop names count for both planning and duplicate
 prevention. Earlier completed cards are left alone.
 
+For the subsequent worker versions use `workflows/quote-ready-tabletop/source-fallback.mjs`
+against the exact published graph. It excludes style guides and screenshots.
+When the original is missing or a first attempt left no Tabletop, only a single
+design with a unique uploaded Mockup1 can supply the fallback. The renderer
+requires `X-Tabletop-Source: mockup` for this path. It isolates high-contrast
+strokes and rejects ambiguous scenes with 422. Verify the fresh attachment and
+its mapping to Acryl LED Tischgerät in the offer. An execution marked successful
+can still contain a rejected render.
+
 Deploy the Ops endpoint before changing the workers. Use the same Ops internal
 authorization as Quote Ready Size Ladder Preparation. The endpoint is a pure
 render and emits no Trello or customer side effects. Keep the existing attach

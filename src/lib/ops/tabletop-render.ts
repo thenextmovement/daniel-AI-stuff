@@ -79,8 +79,82 @@ function hueBucket(red: number, green: number, blue: number, maximum: number, ch
   return (Math.round(hue * 2) + 12) % 12;
 }
 
-async function extractArtwork(bytes: Buffer, requested: string) {
+// A source mockup may contain a room, a backing plate or a supplier drawing.
+// Only isolate centred, high-contrast lettering. Never engrave the whole image.
+function mockupMask(data: Buffer, width: number, height: number) {
+  const reject = () => { throw new TabletopArtworkError("Ausgangsmockup nicht eindeutig. Bitte freigestelltes Logo prüfen."); };
+  const peaks: number[] = [];
+  let whiteCore = 0;
+  for (let i = 0; i < data.length; i += 4 * 31) {
+    if (data[i + 3] < 245) reject();
+    if (Math.min(data[i], data[i + 1], data[i + 2]) > 155) whiteCore++;
+    peaks.push(Math.max(data[i], data[i + 1], data[i + 2]));
+  }
+  peaks.sort((a, b) => a - b);
+  const background = peaks[Math.floor(peaks.length / 2)];
+  const bright = background < 175;
+  const cutoff = bright ? 224 : 111;
+  // Ignore edge furniture only across a clear gap. Never slice through a stroke.
+  const rows = new Uint32Array(height), cols = new Uint32Array(width);
+  for (let i = 0; i < data.length; i += 4) {
+    const x = (i / 4) % width, y = Math.floor(i / 4 / width);
+    const peak = Math.max(data[i], data[i + 1], data[i + 2]);
+    // On a lit red tube the red channel clips even outside the stroke.
+    const redGlow = whiteCore > peaks.length * .01 && data[i] > cutoff && Math.max(data[i + 1], data[i + 2]) < 100;
+    const signal = bright ? (redGlow ? Math.max(data[i + 1], data[i + 2]) - 60 : peak - cutoff) : cutoff - peak;
+    data[i + 3] = Math.min(255, Math.max(0, signal * 13));
+    if (data[i + 3] && x > width * .04 && x < width * .96) rows[y]++;
+  }
+  function margin(lines: Uint32Array, end: boolean): number {
+    let gap = 0;
+    let best = -1, longest = lines.length * .035;
+    for (let j = 0; j < lines.length * .36; j++) {
+      const i = end ? lines.length - 1 - j : j;
+      gap = lines[i] ? 0 : gap + 1;
+      if (gap > longest) {
+        best = i;
+        if (lines === cols) longest = gap;
+      }
+    }
+    return best < 0 ? reject() : best;
+  }
+  const y0 = margin(rows, false), y1 = margin(rows, true);
+  for (let y = y0; y <= y1; y++) {
+    for (let x = 0; x < width; x++) if (data[(y * width + x) * 4 + 3]) cols[x]++;
+  }
+  const x0 = margin(cols, false), x1 = margin(cols, true);
+  let left = width, top = height, right = -1, bottom = -1, count = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (!data[i + 3]) continue;
+    const x = (i / 4) % width, y = Math.floor(i / 4 / width);
+    if (x < x0 || x > x1 || y < y0 || y > y1) { data[i + 3] = 0; continue; }
+    left = Math.min(left, x); right = Math.max(right, x);
+    top = Math.min(top, y); bottom = Math.max(bottom, y);
+    count++;
+  }
+  const w = right - left + 1, h = bottom - top + 1;
+  if (left < width * .045 || right >= width * .955 || top < height * .045 || bottom >= height * .955
+    || w < width * .32 || h < height * .055 || count < width * height * .004
+    || count > w * h * .55 || count < w * h * .045
+    || Math.abs((right + left) / width - 1) > .19 || Math.abs((top + bottom) / height - 1) > .26) reject();
+  // Dark lettering or scene details immediately under a bright mark would
+  // disappear from the engraving. Require review instead of dropping them.
+  if (bright) {
+    const end = Math.min(height, bottom + 1 + Math.ceil(h / 4));
+    let dark = 0;
+    for (let y = bottom + 1; y < end; y++) {
+      for (let x = left; x <= right; x++) {
+        const i = (y * width + x) * 4;
+        if (Math.max(data[i], data[i + 1], data[i + 2]) < background * .55) dark++;
+      }
+    }
+    if (dark > w * (end - bottom - 1) * .02) reject();
+  }
+}
+
+async function extractArtwork(bytes: Buffer, requested: string, fromMockup: boolean) {
   const { data: pixels, info: { width, height } } = await decodeOriginal(bytes);
+  if (fromMockup) mockupMask(pixels, width, height);
   const at = (x: number, y: number) => (y * width + x) * 4;
   const sampleBorder = (dx: number, dy: number) => {
     const samples: number[] = [];
@@ -139,9 +213,11 @@ async function extractArtwork(bytes: Buffer, requested: string) {
   // Midtones on dark photos already have reduced opacity from the matte.
   const darkBackground = !transparent && Math.max(...bg) < 40;
   let solidPixels = 0;
+  let fullRows = 0;
   let foregroundCount = 0;
   let left = width, top = height, right = -1, bottom = -1;
   for (let y = topEdge; y <= bottomEdge; y++) {
+    const before = foregroundCount;
     for (let x = leftEdge; x <= rightEdge; x++) {
       const offset = (y * width + x) * 4;
       const opacity = matte(offset);
@@ -166,6 +242,7 @@ async function extractArtwork(bytes: Buffer, requested: string) {
       hue.green += green;
       hue.blue += blue;
     }
+    if (foregroundCount - before > width * .75) fullRows++;
   }
 
   const dominant = hues.reduce((largest, current) => current.count > largest.count ? current : largest);
@@ -197,6 +274,12 @@ async function extractArtwork(bytes: Buffer, requested: string) {
   const logoWidth = right - left + 1;
   const logoHeight = bottom - top + 1;
   if (logoWidth < 2 || logoHeight < 2) throw new TabletopArtworkError("In der Originalgrafik wurde kein Motiv gefunden.");
+  // Reject an opaque page or a tall screenshot with a nearly full-width
+  // photograph above the text. Both otherwise produce a solid engraved block.
+  if (!transparent && (foregroundCount > width * height * .85 ||
+      (height > width && logoHeight > height * .90 && fullRows > height * .25))) {
+    throw new TabletopArtworkError("Kein freigestelltes Motiv. Bitte Originalgrafik prüfen.");
+  }
   // Filled badges need strong internal contrast. On sparse multicolour logos,
   // retain a softer tonal separation so darker lettering stays illuminated.
   const filled = transparent && solidPixels >= logoWidth * logoHeight * .5;
@@ -330,11 +413,11 @@ function lightAcrylic(ctx: SKRSContext2D, shape: Shape, light: Rgb) {
   ctx.restore();
 }
 
-export async function renderTabletopArtwork(bytes: Buffer, requested = "") {
+export async function renderTabletopArtwork(bytes: Buffer, requested = "", fromMockup = false) {
   if (!bytes.length || bytes.length > MAX_TABLETOP_ARTWORK_BYTES) {
     throw new TabletopArtworkError("Die Originalgrafik fehlt oder ist größer als 8 MB.");
   }
-  const { extraction, shape, brandLight, softGlow, logoWidth, logoHeight } = await extractArtwork(bytes, requested);
+  const { extraction, shape, brandLight, softGlow, logoWidth, logoHeight } = await extractArtwork(bytes, requested, fromMockup);
   const template = await loadImage(await readFile(join(process.cwd(), "public", "ops", "tabletop", shape + ".webp")));
   // Centre-crop without stretching the device. Preserve the existing square PNG contract.
   const output = createCanvas(1024, 1024);

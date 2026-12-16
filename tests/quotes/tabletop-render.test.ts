@@ -281,3 +281,51 @@ test("keeps tonal detail in a high-contrast badge on a dark opaque background", 
   const red = (x: number) => rendered.getImageData(x, 445, 1, 1).data[0];
   assert.ok(red(420) > 85 && red(420) + 22 < red(600));
 });
+
+test("only the explicit source mockup path isolates the lit strokes from a room", async () => {
+  const room = createCanvas(400, 240);
+  const c = room.getContext("2d");
+  const wall = c.createLinearGradient(0, 0, 400, 0);
+  wall.addColorStop(0, "#222");
+  wall.addColorStop(1, "#777");
+  c.fillStyle = wall;
+  c.fillRect(0, 0, 400, 240);
+  c.fillStyle = "white";
+  c.fillRect(40, 220, 320, 20);
+  const logo = createCanvas(400, 240);
+  const l = logo.getContext("2d");
+  l.fillStyle = "#ffad30";
+  l.fillRect(80, 85, 15, 70);
+  l.fillRect(80, 112, 150, 15);
+  l.fillRect(305, 85, 15, 70);
+  c.drawImage(logo, 0, 0);
+  const source = room.toBuffer("image/png");
+  await assert.rejects(renderTabletopArtwork(source), TabletopArtworkError);
+  const result = await renderTabletopArtwork(source, "goldgelb", true);
+  assert.equal(result.shape, "landscape");
+  assert.ok(result.png.equals((await renderTabletopArtwork(logo.toBuffer("image/png"), "goldgelb")).png));
+});
+
+test("refuses ambiguous mockups and opaque pages instead of engraving the background", async () => {
+  const room = createCanvas(400, 240);
+  const c = room.getContext("2d");
+  c.fillStyle = "#444";
+  c.fillRect(0, 0, 400, 240);
+  const check = () => assert.rejects(renderTabletopArtwork(room.toBuffer("image/png"), "", true), TabletopArtworkError);
+  await check();
+  c.fillStyle = "white";
+  c.fillRect(0, 100, 400, 12);
+  await check();
+  c.fillRect(0, 0, 400, 240);
+  c.fillStyle = "black";
+  c.fillRect(5, 5, 390, 230);
+  await assert.rejects(renderTabletopArtwork(room.toBuffer("image/png")), TabletopArtworkError);
+  const page = createCanvas(200, 320);
+  const p = page.getContext("2d");
+  p.fillStyle = "white";
+  p.fillRect(0, 0, 200, 320);
+  p.fillStyle = "black";
+  p.fillRect(12, 10, 176, 120);
+  p.fillRect(12, 300, 85, 8);
+  await assert.rejects(renderTabletopArtwork(page.toBuffer("image/png")), TabletopArtworkError);
+});
