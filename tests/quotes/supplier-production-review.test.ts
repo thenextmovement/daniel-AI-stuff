@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { defaultReviewApproval, renderProductionReview, renderReviewWithAssignment, reviewApprovalIssues, productionPriorityFromDeliveryTitles, QUENTIN_REVIEW_BOARD, PRODUCTION_LISTS, designMappingQuestions, confirmPurchasedDesigns, openImageVariants, decideImageVariants, reviewAttachmentLabel, reviewOpenStepCount, type ProductionReview, type ReviewDraft, reviewApprovalProblems, reviewDraftInputIssues, migrateReviewDraft } from "@/lib/ops/supplier-sale-review";
-import { analyzeProductionReview, validateReviewAnalysis } from "@/lib/ops/supplier-sale-review-ai";
+import { analyzeProductionReview, supplierReviewModel, validateReviewAnalysis } from "@/lib/ops/supplier-sale-review-ai";
 import { executeProductionHandoff, approvedDesignAttachmentName, type HandoffDependencies, type ProductionHandoff } from "@/lib/ops/supplier-sale-handoff";
 import { readSupplierSaleMail, readSupplierSaleMailPdfs } from "@/lib/ops/supplier-sale-mail";
 import { deliveryAddressMatches, validateDocumentFindings, guardDrawingRemoval, guardDrawingDimensions, omitRedundantDocumentQuestions, mailDocumentSourcesMatch } from "@/lib/ops/supplier-sale-documents";
@@ -11,7 +11,7 @@ import { renderPdfPagesToPng } from "@/lib/ops/arrival-labels/pdf";
 import { PDFDocument } from "pdf-lib";
 import { backupSupplierFile, type SupplierFileBackup } from "@/lib/ops/supplier-sale-files";
 import { supplierSaleVisibleInActiveOverview, supplierSaleReadyForProduction } from "@/lib/ops/supplier-sale-completion";
-import { productionReviewItems, productionOrderHash, type SupplierSaleItemRow } from "@/lib/ops/supplier-sales";
+import { preparationItems, productionReviewItems, productionOrderHash, type SupplierSaleItemRow } from "@/lib/ops/supplier-sales";
 import type { ProductionTrelloCard } from "@/lib/quotes/trello";
 
 const bytes = new TextEncoder().encode("bought-image-content");
@@ -237,6 +237,36 @@ test("history exclusion requires an unambiguous verbatim NEW inquiry, and litera
       if (scenario === "literal-correction") assert.ok(result.changes.some(c => c.requiresThreadId === "past" && /Alpha/.test(c.value)));
     }
   } finally { if (oldKey === undefined) delete process.env.OPS_OPENAI_API_KEY; else process.env.OPS_OPENAI_API_KEY = oldKey; }
+});
+
+test("review avoids retired models and reports quota failures without disclosing or retrying", async () => {
+  const previous = { ...process.env };
+  try {
+    process.env.OPS_OPENAI_API_KEY = "fixture";
+    delete process.env.OPS_COPILOT_OPENAI_MODEL;
+    delete process.env.OPENAI_MODEL;
+    assert.equal(supplierReviewModel(), "gpt-5.4-mini");
+    process.env.OPENAI_MODEL = "gpt-5-mini";
+    assert.equal(supplierReviewModel(), "gpt-5.4-mini");
+    process.env.OPS_COPILOT_OPENAI_MODEL = " custom-model ";
+    assert.equal(supplierReviewModel(), "custom-model");
+    process.env.OPS_COPILOT_OPENAI_MODEL = "gpt-5";
+    const r = review();
+    for (const [status, code, expected] of [[404, "model_not_found", /Modellkonfiguration/],
+      [429, "credit_balance_exhausted", /Guthaben/], [429, "rate_limit_exceeded", /HTTP 429/]] as const) {
+      let calls = 0;
+      await assert.rejects(analyzeProductionReview({ products: r.products, sources: r.sources, orderReference: r.orderName, requestId: r.requestId }, async (_, init) => {
+        calls++;
+        assert.equal(JSON.parse(String(init?.body)).model, "gpt-5.4-mini");
+        return Response.json({ error: { code, message: "private details" } }, { status });
+      }), (e: Error) => expected.test(e.message) && !e.message.includes("private details"));
+      assert.equal(calls, 1);
+    }
+  } finally {
+    for (const key of ["OPS_OPENAI_API_KEY", "OPS_COPILOT_OPENAI_MODEL", "OPENAI_MODEL"]) {
+      if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key];
+    }
+  }
 });
 
 test("one structured AI request excludes purchased-image tokens and source links", async () => {
@@ -583,6 +613,31 @@ test("accepted image survives Shopify replacement through exact Offer Item ID, w
   const row = { metadata: {}, offer_snapshot: snapshot } as never;
   assert.equal(productionOrderHash(row, [item]), productionOrderHash(row, [{ ...item, id: "replacement-db-row" }]));
   assert.notEqual(productionOrderHash(row, [item]), productionOrderHash(row, [{ ...item, quantity: 2 }]));
+});
+
+test("only an exact lower/upper Shopify cent allocation can prepare a split offer position", () => {
+  const snapshot = { lineItems: [{ id: "sign", quantity: 3, purchasedImageId: "original" }] };
+  const part = (id: number, quantity: number, marker: string, text = "130 cm", source = "3") => {
+    const key = "gid://shopify/LineItem/" + id;
+    return { title: "Sign", line_item_key: key, quantity, raw_line_item: { id: key, quantity, properties: [
+      { name: "Offer Item ID", value: "sign" }, { name: "Beschreibung", value: text },
+      { name: "_NEONTRIP Source Quantity", value: source }, { name: "_NEONTRIP Cent Allocation", value: marker },
+    ] } } as unknown as SupplierSaleItemRow;
+  };
+  const a = part(11, 2, "lower"), b = part(12, 1, "upper");
+  const hash = () => productionOrderHash({ metadata: {}, offer_snapshot: snapshot } as never, [a, b]);
+  const before = hash();
+  for (const pair of [[a, b], [b, a]]) {
+    const result = preparationItems(snapshot, pair);
+    assert.deepEqual(result.map(i => [i.id, i.quantity, i.raw_line_item.purchasedImageId]), [["sign", 3, "original"]]);
+  }
+  assert.equal(hash(), before);
+  assert.throws(() => productionReviewItems(snapshot, [a, b]), /Menge/);
+  for (const other of [part(11, 1, "upper"), part(12, 1, "lower"), part(12, 1, "upper", "150 cm"),
+    part(12, 1, "upper", "130 cm", "4"), part(12, 2, "upper"), { ...b, sku: "other" }]) {
+    assert.throws(() => preparationItems(snapshot, [a, other]), /Menge|eindeutig/);
+  }
+  assert.throws(() => preparationItems({ lineItems: [{ id: "sign", quantity: 4 }] }, [a, b]), /Menge/);
 });
 
 test("bold UPDATE and Additional Information survive; placeholders and equivalent spelling do not add conflicts", () => {

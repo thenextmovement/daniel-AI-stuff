@@ -1,4 +1,11 @@
 import type { ReviewAnalysis, ReviewChange, ReviewProduct, ReviewSource } from "./supplier-sale-review";
+import { QuoteValidationError } from "@/lib/quotes/validation";
+
+// Keep the shared Copilot configuration untouched. Both review stages use the same model.
+export function supplierReviewModel() {
+  const configured = process.env.OPS_COPILOT_OPENAI_MODEL?.trim() || process.env.OPENAI_MODEL?.trim();
+  return !configured || configured === "gpt-5" || configured === "gpt-5-mini" ? "gpt-5.4-mini" : configured;
+}
 
 const string = { type: "string" };
 const physicalFields = ["Size", "Backboard Size", "Letter Size", "Color", "Light Color", "Surface Color", "Backboard", "Cut", "Use", "Cable Position", "Cable Length", "Mounting", "Material", "Text", "Font", "Lighting", "Power plug"];
@@ -396,7 +403,7 @@ export async function analyzeProductionReview(input: {
     snippets: snippets.map(({ id, text }) => ({ id, text })),
   });
   if (sourceText.length > 300_000) throw new Error("Die vollständigen Quellen überschreiten das Prüflimit. Bitte manuell prüfen.");
-  const model = process.env.OPS_COPILOT_OPENAI_MODEL || process.env.OPENAI_MODEL || "gpt-5-mini";
+  const model = supplierReviewModel();
   const response = await fetcher("https://api.openai.com/v1/responses", {
     method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     signal: AbortSignal.timeout(90_000),
@@ -428,7 +435,16 @@ export async function analyzeProductionReview(input: {
       text: { format: { type: "json_schema", name: "supplier_production_review", strict: true, schema: responseSchema } },
     }),
   });
-  if (!response.ok) throw new Error(`KI-Abgleich fehlgeschlagen (HTTP ${response.status}). Keine Freigabe möglich.`);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    if (response.status === 429 && (body?.error?.code === "credit_balance_exhausted" || body?.error?.code === "insufficient_quota")) {
+      throw new QuoteValidationError("KI-Abgleich blockiert. Bitte das OpenAI-Guthaben prüfen und erst danach neu vorbereiten.", [], 503);
+    }
+    if (response.status === 404 && body?.error?.code === "model_not_found") {
+      throw new QuoteValidationError("Das KI-Modell für die Vergabe ist nicht verfügbar. Bitte die Modellkonfiguration prüfen.", [], 503);
+    }
+    throw new Error(`KI-Abgleich fehlgeschlagen (HTTP ${response.status}). Keine Freigabe möglich.`);
+  }
   const payload = await response.json() as { status?: string; output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }> };
   if (payload.status !== "completed") throw new Error("KI-Abgleich wurde nicht vollständig abgeschlossen.");
   const raw = payload.output?.flatMap(o => o.content || []).find(c => c.type === "output_text")?.text;

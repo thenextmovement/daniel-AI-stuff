@@ -3,6 +3,7 @@ import { supplierProductionKey, supplierProductionValue } from "./supplier-produ
 import { orderConfirmationFromBillingCase, orderConfirmationFromSnapshot, orderConfirmationFileName, renderOrderConfirmation } from "@/lib/ops/order-confirmation";
 import { normalizeOpsListPage } from "@/lib/ops/list-pagination";
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { analyzeProductionReview } from "./supplier-sale-review-ai";
 import { readSupplierSaleMail, readSupplierSaleMailPdfs } from "./supplier-sale-mail";
 import { prepareSupplierSaleDocuments, mailDocumentSourcesMatch } from "./supplier-sale-documents";
@@ -6611,6 +6612,44 @@ function acceptedItemId(item: SupplierSaleItemRow) {
   return String(property?.value || item.raw_line_item.id || item.line_item_key);
 }
 
+// Shopify may split a single offer position between two adjacent cent prices.
+// Only normalize the review input. Keep the original rows for order hashes and uploads.
+export function preparationItems(snapshot: JsonRecord, items: SupplierSaleItemRow[]) {
+  const groups = new Map<string, SupplierSaleItemRow[]>();
+  for (const item of items) {
+    const id = acceptedItemId(item);
+    const group = groups.get(id) || [];
+    group.push(item);
+    groups.set(id, group);
+  }
+  const combined = [...groups.entries()].flatMap(([id, rows]) => {
+    if (rows.length !== 2) return rows;
+    const quantity = rows[0].quantity + rows[1].quantity;
+    const allocation = "_NEONTRIP Cent Allocation";
+    const parts = rows.map(row => {
+      const raw = row.raw_line_item;
+      const properties = arrayRecords(raw.properties);
+      const one = (name: string) => {
+        const values = properties.filter(p => p.name === name);
+        return values.length === 1 ? values[0].value : undefined;
+      };
+      if (!/^gid:\/\/shopify\/LineItem\/[1-9]\d*$/.test(row.line_item_key) || raw.id !== row.line_item_key
+        || !Number.isSafeInteger(row.quantity) || row.quantity <= 0 || raw.quantity !== row.quantity
+        || !Array.isArray(raw.properties) || properties.length !== raw.properties.length
+        || one("Offer Item ID") !== id || one("_NEONTRIP Source Quantity") !== String(quantity)) return null;
+      const product = { ...raw, id: undefined, quantity, properties: properties.filter(p => p.name !== allocation) };
+      return { part: one(allocation), product, fields: [row.sale_id, row.title, row.sku, row.variant_title,
+        row.product_type, row.image_url, row.requires_quentin] };
+    });
+    const lower = parts.find(p => p?.part === "lower");
+    const upper = parts.find(p => p?.part === "upper");
+    if (!lower || !upper || rows[0].line_item_key === rows[1].line_item_key
+      || !isDeepStrictEqual(lower.fields, upper.fields) || !isDeepStrictEqual(lower.product, upper.product)) return rows;
+    return [{ ...rows[0], quantity, raw_line_item: lower.product }];
+  });
+  return productionReviewItems(snapshot, combined);
+}
+
 export function productionReviewItems(snapshot: JsonRecord, items: SupplierSaleItemRow[]): SupplierSaleItemRow[] {
   const accepted = arrayRecords(snapshot.lineItems);
   const seen = new Set<string>();
@@ -6810,7 +6849,7 @@ export async function prepareSupplierSaleProductionReview(saleId: string, option
   };
   try {
   const currentItemRows = await fetchItemsForSale(row.id, signal);
-  const itemRows = productionReviewItems(row.offer_snapshot, currentItemRows);
+  const itemRows = preparationItems(row.offer_snapshot, currentItemRows);
   const items = itemRows.map(mapItem);
   const productRows = itemRows.filter(i => Boolean(jsonRecord(i.raw_line_item).purchasedImageId));
   const missingProductImage = itemRows.some(i => !jsonRecord(i.raw_line_item).purchasedImageId && !/^(zusatzoptionen|zubehör|accessories|versand|lieferung|delivery|shipping)$/i.test(i.product_type || ""));

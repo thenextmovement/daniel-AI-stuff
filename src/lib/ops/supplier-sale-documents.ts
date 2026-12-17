@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { downloadProductionAttachment, type ProductionTrelloCard } from "@/lib/quotes/trello";
 import { extractPdfTextAllPages, renderPdfPagesToPng } from "./arrival-labels/pdf";
 import { readSupplierSaleMailPdfs } from "./supplier-sale-mail";
+import { supplierReviewModel } from "./supplier-sale-review-ai";
 import type { ReviewAnalysis, ReviewDocument, ReviewMail, ReviewProduct } from "./supplier-sale-review";
 
 const normalize = (value: string) => value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
@@ -180,7 +181,7 @@ export async function prepareSupplierSaleDocuments(input: {
     const content: Array<Record<string, unknown>> = [{ type: "input_text", text: JSON.stringify(context) }];
     input.productImages.forEach((url, i) => content.push({ type: "input_text", text: `Gekauftes Design Produkt ${i + 1}; Zuordnung unveränderlich.` }, { type: "input_image", image_url: url, detail: "high" }));
     readable.forEach(({ images }, i) => images.forEach((image, p) => content.push({ type: "input_text", text: `Dokument d${i + 1}, Seite ${p + 1}` }, { type: "input_image", image_url: `data:image/png;base64,${image.toString("base64")}`, detail: "high" })));
-    const model = process.env.OPS_COPILOT_OPENAI_MODEL || process.env.OPENAI_MODEL || "gpt-5-mini";
+    const model = supplierReviewModel();
     const response = await fetcher("https://api.openai.com/v1/responses", {
       method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(90_000),
       body: JSON.stringify({ model, store: false, ...(/^(gpt-5|o[134])/.test(model) ? { reasoning: { effort: "low" } } : {}),

@@ -1007,3 +1007,24 @@ Lokal repariert, noch nicht veröffentlicht. Der produktive Übernahmeweg lehnte
 Abweichende Request-IDs bleiben eine getrennte Datenklärung, keine Code-Ausnahme: Bei bestätigter bewusster Kartenwiederverwendung kann die Anfragezuordnung gezielt zum angenommenen Angebot korrigiert werden. Die alte Referenz bleibt dokumentiert; Produktionsangaben, Dateien, Cover und Liste bleiben erhalten. Erst danach wird derselbe bestehende manuelle Übernahmeweg verwendet.
 
 Lokale Abschlussprüfung 04.12.: Gesamtsuite 2029 Tests, davon 2027 bestanden und zwei bestehende übersprungen; TypeScript und Produktionsbuild bestanden. Keine Veröffentlichung dieser Codekorrektur.
+
+## Reparatur der Vorbereitung am 17.12.2026
+
+Die Text- und PDF-Prüfung verwenden gemeinsam `supplierReviewModel()`. Für die
+abgewiesenen Modellnamen `gpt-5` und `gpt-5-mini` sowie bei fehlender Konfiguration
+wird `gpt-5.4-mini` gewählt. Andere konfigurierte Modelle bleiben erhalten.
+Der Textabgleich meldet fehlendes Guthaben und nicht verfügbare Modelle
+getrennt, ohne Anbietertexte zu speichern. Ein erfolgreicher Modellabruf per
+GET allein belegt keine funktionierende Auswertung.
+
+Nur beim Vorbereiten bündelt `preparationItems` zwei identische Shopify-Zeilen
+mit derselben Angebotsposition, verschiedenen Shopify-IDs, zusammenpassenden
+Cent-Markierungen `lower` und `upper` und bestätigter Quellmenge. Anschließend
+prüft `productionReviewItems` wie bisher die angenommene Menge. Die Originalzeilen
+bleiben für den Änderungsabgleich und den separaten Designupload erhalten.
+
+Ein früherer Fehler startet weiterhin keinen automatischen Wiederholungsversuch.
+Nach Veröffentlichung und Wiederherstellung des API-Guthabens nur offene Fälle
+mit eindeutiger aktueller Karte gezielt neu vorbereiten. Entwurf zurücklesen,
+Vergabeversuche und Kartenstatus kontrollieren. Laufende und abgeschlossene
+Übergaben überspringen. Rückweg über den geprüften Revert des Reparaturcommits.
