@@ -253,6 +253,7 @@ function exclusion(c: Entry, now: number, copy = false) {
         "Letzter Versandnachweis für die automatische Fortsetzung fehlt",
         "Nächste Mahnstufe ist nicht bestimmbar",
         ...(copy ? [
+          "Automatik ausgeschlossen: final_stage_review",
           "Nächste Stufe ist noch nicht fällig",
           "Fälligkeit der nächsten Stufe ist nicht belegbar",
           "Versanddatum der letzten Mahnung fehlt",

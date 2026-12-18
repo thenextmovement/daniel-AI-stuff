@@ -433,6 +433,8 @@ test("Invoice copies ignore reminder scheduling only and keep contact holds", ()
   const hidden = { ...base, state: "data_issue" as const, blockers: ["Nächste Stufe ist noch nicht fällig"] };
   assert.equal(callQueue({...dashboard, cases:[hidden]}, today).rows.length, 0);
   assert.equal(invoiceBlock(hidden), null);
+  assert.equal(invoiceBlock({...hidden, preliminaryOnly:true, blockers:["Automatik ausgeschlossen: final_stage_review"]}), null);
+  assert.ok(invoiceBlock({...hidden, preliminaryOnly:true, blockers:["Versand blockiert: Bestandskundenschutz"]}));
   for (const change of [{paused:true}, {customerReplied:true}, {bankPaymentsCents:100},
       {state:"closed" as const}, {financialStatus:"paid"}, {blockers:["Unbekannte Sperre"]}])
     assert.ok(invoiceBlock({...hidden,...change}));
