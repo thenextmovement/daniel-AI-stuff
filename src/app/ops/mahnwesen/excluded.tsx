@@ -41,12 +41,14 @@ function link(label: string, url?: string | null) {
 type Mark = { note?: string; done?: boolean };
 const storage = "ops:neontrip:excluded:v1";
 export function Excluded({
+  invoiceAction,
   controls,
   items,
   unavailable,
 }: {
+  invoiceAction: (key:string) => React.ReactNode;
   controls: ReviewControls;
-  items: (ExcludedCase & { preview?: string })[];
+  items: (ExcludedCase & { preview?: string; copyBlock:string|null; history?:{note:string;at:string}[] })[];
   unavailable: boolean;
 }) {
   const [query, search] = useState("");
@@ -85,7 +87,7 @@ export function Excluded({
           Ausgeblendete Fälle · {rows.length} von {items.length}
         </h2>
         <p className="my-2 text-sm text-slate-200">
-          Nur zur Prüfung. Anrufe und Versand bleiben gesperrt. Vormerkungen und
+          Anrufe und Mahnmails bleiben gesperrt. Rechnungskopien sind nach Prüfung möglich. Vormerkungen und
           gespeicherte Notizen sind im Team sichtbar. Häkchen und Entwürfe
           bleiben lokal.
         </p>
@@ -154,6 +156,13 @@ export function Excluded({
                 <p className="text-sm text-slate-600">OPS-Rest · {c.stage}</p>
               </div>
             </header>
+            {c.history?.map(h => <p key={h.at} className="rounded-lg bg-teal-50 p-3 break-words">
+              {h.note.replace("[Telefonaktion 12/26] ", "")}
+              {!h.note.includes("Rechnung erneut geschickt") && " · " + new Date(h.at).toLocaleString("de-DE")}
+            </p>)}
+            {c.copyBlock || !controls.flags || controls.flags.some(f => f.metadata.key === c.key && f.metadata.kind !== "memo")
+              ? <p className="text-sm font-medium">Rechnung erneut schicken · gesperrt · {c.copyBlock || "Freigabe prüfen"}</p>
+              : invoiceAction(c.key)}
             <ReviewActions
               controls={controls}
               caseKey={c.key}

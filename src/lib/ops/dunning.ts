@@ -2690,7 +2690,7 @@ export async function getDunningCaseDetail(
 
   const timeline = timelineFromCase(summary);
   for (const call of summary.phoneCalls || []) timeline.push({
-    id: "phone-call:" + call.id, occurredAt: call.at, kind: "status", title: "Angerufen",
+    id: "phone-call:" + call.id, occurredAt: call.at, kind: "status", title: call.note.startsWith("[Telefonaktion 12/26] Rechnung erneut geschickt") ? "Rechnung erneut geschickt" : "Angerufen",
     detail: `${call.note} · Durch ${call.actor}`, source: "OPS", direction: "internal", stage: null, status: "recorded",
   });
   for (const row of logs)

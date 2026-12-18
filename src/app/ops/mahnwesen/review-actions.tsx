@@ -74,7 +74,7 @@ export function ReviewActions({
           aria-expanded={show}
           onClick={() => toggle(!show)}
         >
-          E-Mail-Vorschau · gesperrter Versand
+          Mahnmail · nur Vorschau
         </button>
       </div>
       <p className="text-sm text-slate-600">

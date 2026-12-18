@@ -201,7 +201,15 @@ export function reviewedInquiry(c: Entry, now = Date.now()) {
     !c.paymentReviewNote
   );
 }
-function exclusion(c: Entry, now: number) {
+export function invoiceBlock(c: Entry, objection?: string) {
+  if (objection && objection !== "Kein ausdrückliches Bestreiten der Forderung dokumentiert")
+    return "Einwand prüfen";
+  if (c.financialStatus !== "pending" || c.bankPaymentsCents || c.reviewedPaymentCents || c.lastBankPaymentAt)
+    return "Zahlungsstand prüfen";
+  return exclusion(c, Date.now(), true);
+}
+
+function exclusion(c: Entry, now: number, copy = false) {
   if (c.stopTag)
     return c.blockers.some(
       (b) => b.includes("Shopify-Tag") && b.includes("Inkasso"),
@@ -222,19 +230,20 @@ function exclusion(c: Entry, now: number) {
     return "Zahlung oder Teilzahlung zuordnen";
   if (c.customerReplied) return "Kundenantwort prüfen";
   const inquiry = reviewedInquiry(c, now);
-  if (c.preliminaryOnly && !inquiry)
+  if (c.preliminaryOnly && !inquiry && (!copy || c.blockers.some(b => b.includes("Bestandskundenschutz"))))
     return c.blockers.some((b) => b.includes("Bestandskundenschutz"))
       ? "Bestandskundenschutz"
       : "Mahnstufe manuell prüfen";
   if (!c.easybillDocumentId) return "Easybill-Beleg fehlt";
   if (!c.shopifyOrderId || c.currency !== "EUR")
     return "Bestellung oder Währung prüfen";
-  if (!((c.daysOverdue || 0) > 0) || c.finalReminderWaiting)
+  if (!((c.daysOverdue || 0) > 0) || (!copy && c.finalReminderWaiting))
     return "Frist noch offen oder Fälligkeit unklar";
   if (c.phoneCalls?.some((p) => p.note.startsWith("[Telefonaktion 12/26]")))
     return "In dieser Telefonaktion bearbeitet";
-  if (inquiry) return null;
+  if (inquiry) return copy ? "Nur telefonische Klärung" : null;
   if (
+    !(copy && ["data_issue", "final_wait"].includes(c.state)) &&
     !["action_required", "court_review", "scheduled"].includes(c.state) ||
     !["pending", "partially_paid"].includes(c.financialStatus) ||
     !c.blockers.every((b) =>
@@ -243,6 +252,12 @@ function exclusion(c: Entry, now: number) {
         "Keine weitere E-Mail-Stufe vorgesehen",
         "Letzter Versandnachweis für die automatische Fortsetzung fehlt",
         "Nächste Mahnstufe ist nicht bestimmbar",
+        ...(copy ? [
+          "Nächste Stufe ist noch nicht fällig",
+          "Fälligkeit der nächsten Stufe ist nicht belegbar",
+          "Versanddatum der letzten Mahnung fehlt",
+          "Alt- und Neuverlauf haben unterschiedliche Mahnstufen",
+        ] : []),
       ].includes(b),
     )
   )

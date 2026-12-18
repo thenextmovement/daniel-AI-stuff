@@ -12,6 +12,7 @@ import {
   olderThanTwoMonths,
   reminder,
   invoiceCopy,
+  invoiceBlock,
 } from "../../src/lib/ops/dunning-calls";
 const today = Date.parse("2026-12-14T10:00:00Z");
 const base = {
@@ -426,4 +427,14 @@ test("Telefonaktion: relative Frist und separate Rechnung ohne CC", () => {
   assert.doesNotMatch(copy.html + copy.subject, /Inkasso|Gericht|Mahnung|Werktag/);
   for (const address of ["", "a@b.de,c@d.de", "a@b.de\nBcc:x@y.de", "support@neontrip.de", "x@a..de", null])
     assert.equal(invoiceCopy(base, address), null);
+});
+
+test("Invoice copies ignore reminder scheduling only and keep contact holds", () => {
+  const hidden = { ...base, state: "data_issue" as const, blockers: ["Nächste Stufe ist noch nicht fällig"] };
+  assert.equal(callQueue({...dashboard, cases:[hidden]}, today).rows.length, 0);
+  assert.equal(invoiceBlock(hidden), null);
+  for (const change of [{paused:true}, {customerReplied:true}, {bankPaymentsCents:100},
+      {state:"closed" as const}, {financialStatus:"paid"}, {blockers:["Unbekannte Sperre"]}])
+    assert.ok(invoiceBlock({...hidden,...change}));
+  assert.ok(invoiceBlock(hidden, "Reklamation"));
 });

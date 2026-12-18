@@ -18,7 +18,7 @@ import {
   recordDunningCourtNomination,
 } from "@/lib/ops/dunning";
 import { applyDunningPauseAction } from "@/lib/ops/dunning-pause";
-import { callQueue, deadline, invoiceCopy, reminder } from "@/lib/ops/dunning-calls";
+import { callQueue, deadline, invoiceBlock, invoiceCopy, reminder } from "@/lib/ops/dunning-calls";
 import {
   review,
   graph,
@@ -139,6 +139,11 @@ export async function POST(req: NextRequest) {
               : null;
           return {
             ...item,
+            copyBlock: reviewsUnavailable || !flags ? "Prüfdaten fehlen" :
+              flags.some(({ metadata: m }) => m.key === c.key && m.orderId === c.shopifyOrderId && m.kind !== "memo")
+                ? "Vormerkung prüfen" : invoiceBlock(c, item.record?.review.objection),
+            history: c.phoneCalls?.filter(x => x.note.startsWith("[Telefonaktion 12/26] Rechnung erneut geschickt") ||
+              x.note.startsWith("[Telefonaktion 12/26] In Gesendete Elemente bestätigt · Ihre Rechnung")),
             preview: draft ? draft.subject + "\n\n" + draft.body : undefined,
           };
         }),
@@ -154,9 +159,23 @@ export async function POST(req: NextRequest) {
         })),
       });
     }
-    const c = queue.rows.find((x) => x.key === p.key);
-    if (!c) return fail("Fall nicht mehr verfügbar. Bitte neu abgleichen.");
     const invoice = p.action === "invoicePreview" || p.action === "invoiceSend";
+    const active = queue.rows.find((x) => x.key === p.key);
+    const hidden = invoice && !active && Object.values(queue.excluded).flat().includes(p.key);
+    const c = active || (hidden && d.cases.find(x => x.key === p.key));
+    if (!c) return fail("Fall nicht mehr verfügbar. Bitte neu abgleichen.");
+    if (invoice) {
+      const flags = await supabaseRequest<FlagRow[]>("workflow_audit_log", {}, {
+        select: "metadata", action: "eq." + flagAction, "metadata->>key": "eq." + c.key,
+        "metadata->>orderId": "eq." + c.shopifyOrderId, "metadata->>kind": "in.(letter,clarify)",
+      });
+      if (flags.length) return fail("Vormerkung prüfen. Versand gesperrt.");
+      const records = await supabaseRequest<ReviewRecord[]>("dunning_excluded_reviews", {}, {
+        case_key: "eq." + c.key, shopify_order_id: "eq." + c.shopifyOrderId,
+      });
+      const block = invoiceBlock(c, records[0]?.review.objection);
+      if (block) return fail("Rechnungsversand gesperrt · " + block);
+    }
     const copy = invoice ? invoiceCopy(c, p.address) : null;
     if (invoice && !copy) return fail("Bitte eine gültige externe Adresse eintragen.", 400);
     const evidence = await review(c, p.action === "review" && p.brief === true, copy?.to);
@@ -166,7 +185,7 @@ export async function POST(req: NextRequest) {
       return fail(
         "Betrag ungeklärt. Nur Gesprächsnotizen und Klärung möglich.",
       );
-    if (r.hash !== p.hash || r.risks.length || Date.now() >= deadline)
+    if ((r.hash !== p.hash && !(hidden && p.action === "invoicePreview")) || r.risks.length || Date.now() >= deadline)
       return fail("Stand geändert oder gesperrt. Neu prüfen.");
     const note = String(p.note || "").trim();
     if (
@@ -179,7 +198,7 @@ export async function POST(req: NextRequest) {
     if (copy) {
       const proof = digest([r.hash, copy, pdf]);
       if (p.action === "invoicePreview")
-        return NextResponse.json({ ...copy, pdf, proof }, { headers: { "Cache-Control": "no-store" } });
+        return NextResponse.json({ ...copy, pdf, proof, hash: r.hash }, { headers: { "Cache-Control": "no-store" } });
       if (proof !== p.proof) return fail("Rechnung oder Empfänger geändert. Vorschau erneut öffnen.");
     }
     if (sending && p.confirm !== [r.to, ...r.cc].join(", "))
@@ -266,7 +285,7 @@ export async function POST(req: NextRequest) {
         saveToSentItems: true,
       });
       if (response.status !== 202) throw Error("Versand");
-      let confirmed = false;
+      let confirmed = "";
       for (const ms of [1000, 2500, 5000]) {
         await new Promise((resolve) => setTimeout(resolve, ms));
         const sent = await (
@@ -279,8 +298,7 @@ export async function POST(req: NextRequest) {
               }),
           )
         ).json();
-        if (
-          sent.value.some(
+        const match = sent.value.find(
             (m: {
               isDraft: boolean;
               hasAttachments: boolean;
@@ -297,23 +315,28 @@ export async function POST(req: NextRequest) {
                 .join(",") === r.cc.join(",") &&
               m.toRecipients.length === 1 &&
               m.toRecipients[0]?.emailAddress.address.toLowerCase() === r.to,
-          )
-        ) {
-          confirmed = true;
+          );
+        if (match) {
+          confirmed = match.sentDateTime;
           break;
         }
       }
       if (!confirmed) throw Error("Gesendet nicht bestätigt");
-      result =
-        "In Gesendete Elemente bestätigt · " + r.subject + " · " + r.to + " · " + note;
+      result = copy
+        ? "Rechnung erneut geschickt · " + new Date(confirmed).toLocaleString("de-DE", {
+            timeZone: "Europe/Berlin", dateStyle: "medium", timeStyle: "medium",
+          }) + " Uhr · an " + r.to + " · " + r.subject + " · " + note
+        : "In Gesendete Elemente bestätigt · " + r.subject + " · " + r.to + " · " + note;
     }
-    await recordDunningPhoneCall({
+    const saved = await recordDunningPhoneCall({
       id: randomUUID(),
       orderNumber,
       actor,
       note: ("[Telefonaktion 12/26] " + result).slice(0, 500),
     });
-    return NextResponse.json({ ok: true, result });
+    if (saved.note !== ("[Telefonaktion 12/26] " + result).slice(0, 500).trim())
+      throw Error("Speicherung unbestätigt");
+    return NextResponse.json({ ok: true, result, saved });
   } catch {
     if (p.action === "flag")
       return fail("Speicherung unbestätigt. Bitte neu abgleichen.", 503);

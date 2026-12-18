@@ -26,6 +26,7 @@ type InvoicePreview = {
   cc: string[];
   pdf: string;
   proof: string;
+  hash: string;
 };
 type Evidence = Awaited<ReturnType<typeof review>>;
 type Row = {
@@ -41,7 +42,7 @@ type Row = {
 type List = {
   rows: Row[];
   flags:FlagRow[]|null;
-  hidden: (ExcludedCase & {preview?:string})[];
+  hidden: (ExcludedCase & {preview?:string; copyBlock:string|null; history?:{note:string;at:string}[]})[];
   reviewsUnavailable: boolean;
   withheld: number;
   bank: string;
@@ -122,25 +123,28 @@ export function Calls() {
       setBusy(false);
     }
   }
-  async function previewCopy(key: string, r: Evidence, address: string) {
+  async function previewCopy(key: string, hash: string | undefined, address: string) {
     if (busy) return;
     setBusy(true);
     setError("");
     setResult("");
     try {
       const draft = await request<InvoicePreview>("invoicePreview", {
-        key, address, hash: r.hash,
+        key, address, hash,
       });
-      if (previewDialog.current?.dataset.order !== key) return;
+      if (!hidden && previewDialog.current?.dataset.order !== key) return;
       setCopy({ ...draft, key });
-      previewDialog.current.showModal();
+
     } catch (e) {
       setError(e instanceof Error ? e.message : "Vorschau nicht verfügbar.");
     } finally {
       setBusy(false);
     }
   }
-  async function act(action: string, key: string, r: Evidence) {
+  useEffect(() => {
+    if (copy && previewDialog.current?.dataset.order === copy.key) previewDialog.current.showModal();
+  }, [copy]);
+  async function act(action: string, key: string, r: Pick<Evidence, "hash" | "to" | "cc">) {
     if (busy) return;
     if (
       action === "court" &&
@@ -166,14 +170,19 @@ export function Calls() {
     setError("");
     setResult("");
     try {
-      const data = await request<{ result: string }>(action, {
+      const data = await request<{ result: string; saved:{note:string;at:string} }>(action, {
         key,
         hash: r.hash,
         ...(invoice ? { address: r.to, proof: copy?.proof } : {}),
-        note: notes[key],
+        note: hidden ? undefined : notes[key],
         confirm: [r.to, ...r.cc].join(", "),
       });
       setResult(key + " · " + data.result + " · Automatik pausiert");
+      if (hidden) {
+        setList(old => old && ({ ...old, hidden: old.hidden.map(item => item.key === key
+          ? { ...item, copyBlock: "Bereits verschickt", history: [data.saved, ...(item.history || [])] } : item) }));
+        return;
+      }
       setSelected(rows[index + 1]?.key ?? rows[index - 1]?.key ?? "");
       setList(
         (old) =>
@@ -185,8 +194,97 @@ export function Calls() {
       );
       setChecks((old) => ({ ...old, [key]: "Status prüfen" }));
     } finally {
+      if (invoice) previewDialog.current?.close();
       setBusy(false);
     }
+  }
+  function copyForm(key: string, hash?: string) {
+    const disabled = busy || Date.now() >= deadline;
+    return (
+      <form
+        className="mx-4 mb-5 rounded-xl border border-teal-200 bg-teal-50 p-4 md:mx-7"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const address = String(new FormData(event.currentTarget).get("address") || "");
+          void previewCopy(key, hash, address);
+        }}
+      >
+        <label className="block font-semibold" htmlFor={hidden ? "copy-address-"+key : "copy-address"}>Rechnung erneut schicken</label>
+        <p className="mb-3 text-sm text-slate-700">Nur an die im Gespräch bestätigte Adresse. Ohne Mahntext und ohne CC.</p>
+        <div className="flex flex-wrap gap-2">
+          <input id={hidden ? "copy-address-"+key : "copy-address"} name="address" type="email" required maxLength={254}
+            autoComplete="off" disabled={disabled} placeholder="buchhaltung@firma.de"
+            className="min-w-0 flex-auto rounded-lg border border-slate-300 bg-white px-3 py-2" />
+          <button disabled={disabled} aria-haspopup="dialog" type="submit"
+            className={button + " bg-teal-800 text-white hover:bg-teal-900"}>
+            Rechnung mit PDF ansehen
+          </button>
+        </div>
+      </form>
+    );
+  }
+  function mailDialog(key: string, mail: Evidence | InvoicePreview, draft?: InvoicePreview) {
+    const disabled = busy || Date.now() >= deadline;
+    return (
+      <dialog
+        ref={previewDialog}
+        onCancel={e => { if (busy) e.preventDefault(); }}
+        data-order={key}
+        onClose={() => setCopy(undefined)}
+        aria-labelledby="mail-title"
+        className="fixed inset-0 m-auto max-h-[92dvh] w-[min(94vw,48rem)] overflow-y-auto rounded-2xl bg-white text-slate-950 shadow-xl backdrop:bg-slate-950/60"
+      >
+        <div className="sticky top-0 flex items-center justify-between gap-2 border-b bg-white px-5 py-3">
+          <h2 id="mail-title" className="font-bold">
+            {draft ? "Rechnung ohne Mahnung" : "Mahnmail"} · #{key}
+          </h2>
+          <button
+            type="button"
+            className={button}
+            disabled={busy}
+            onClick={() => previewDialog.current?.close()}
+          >
+            Schließen
+          </button>
+        </div>
+        <div className="space-y-4 p-5 [overflow-wrap:anywhere]">
+          <p>
+            <b>An</b> {mail.to}
+            <br />
+            <b>CC</b>{" "}
+            {mail.cc.join(", ") ||
+              "Keine weiteren bestätigten Empfänger"}
+            <br />
+            Originalrechnung {key}.pdf · Mika Zangane
+          </p>
+          {draft && (
+            <a className="block font-medium text-teal-800 underline" download={key + ".pdf"}
+              href={"data:application/pdf;base64," + draft.pdf}>
+              Originalrechnung aus Easybill herunterladen
+            </a>
+          )}
+          <strong>{mail.subject}</strong>
+          <iframe
+            sandbox=""
+            title="E-Mail-Vorschau"
+            className="h-[min(52dvh,540px)] w-full rounded-lg border"
+            srcDoc={mail.html}
+          />
+          <button
+            disabled={disabled}
+            className={
+              button +
+              " bg-slate-900 hover:bg-slate-800 text-white"
+            }
+            onClick={() => void act(draft ? "invoiceSend" : "send", key, mail)}
+          >
+            {busy
+              ? "Versand wird geprüft …"
+              : draft ? "Rechnung schicken" : "Mahnmail jetzt senden"}
+          </button>
+        </div>
+      </dialog>
+    );
   }
   const controls:ReviewControls={
     flags:list?.flags??null,busy,
@@ -286,7 +384,24 @@ export function Calls() {
         {marked.length>0&&<details className="rounded-xl border border-amber-200 bg-amber-50 p-4"><summary className="cursor-pointer font-semibold">Gelber Brief · interne Prüfung ({marked.length})</summary>
           {marked.map(({metadata:m})=><p className="mt-2" key={m.key}>#{m.key} · {m.actor} {m.note}</p>)}
         </details>}
-        {hidden && list ? <Excluded controls={controls} items={list.hidden} unavailable={list.reviewsUnavailable}/> : <>
+        {error && (
+          <p role="alert" className="sticky top-2 rounded-xl bg-red-100 p-4">
+            {error}
+          </p>
+        )}
+        {result && (
+          <p
+            role="status"
+            className="sticky top-2 rounded-xl bg-emerald-100 p-4"
+          >
+            {result}
+          </p>
+        )}
+        {hidden && list ? <>
+          <Excluded controls={controls} items={list.hidden} unavailable={list.reviewsUnavailable}
+            invoiceAction={key => copyForm(key)} />
+          {copy && mailDialog(copy.key, copy, copy)}
+        </> : <>
         {list ? (
           <div
             role="status"
@@ -309,19 +424,6 @@ export function Calls() {
           !error && (
             <p role="status">Prüfe Zahlungseingänge und Bestellungen …</p>
           )
-        )}
-        {error && (
-          <p role="alert" className="sticky top-2 rounded-xl bg-red-100 p-4">
-            {error}
-          </p>
-        )}
-        {result && (
-          <p
-            role="status"
-            className="sticky top-2 rounded-xl bg-emerald-100 p-4"
-          >
-            {result}
-          </p>
         )}
         {list && !rows.length && <p>Keine weiteren Fälle in der Liste.</p>}
         {row && (
@@ -479,26 +581,7 @@ export function Calls() {
                     )}
                   </div>
                 {!r.phoneOnly && (
-                  <form
-                    className="mx-4 mb-5 rounded-xl border border-teal-200 bg-teal-50 p-4 md:mx-7"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      const address = String(new FormData(event.currentTarget).get("address") || "");
-                      void previewCopy(key, r, address);
-                    }}
-                  >
-                    <label className="block font-semibold" htmlFor="copy-address">Rechnung erneut schicken</label>
-                    <p className="mb-3 text-sm text-slate-700">Nur an die im Gespräch bestätigte Adresse. Ohne Mahntext und ohne CC.</p>
-                    <div className="flex flex-wrap gap-2">
-                      <input id="copy-address" name="address" type="email" required maxLength={254}
-                        autoComplete="off" disabled={disabled} placeholder="buchhaltung@firma.de"
-                        className="min-w-0 flex-auto rounded-lg border border-slate-300 bg-white px-3 py-2" />
-                      <button disabled={disabled} aria-haspopup="dialog" type="submit"
-                        className={button + " bg-teal-800 text-white hover:bg-teal-900"}>
-                        Rechnung mit PDF ansehen
-                      </button>
-                    </div>
-                  </form>
+                  copyForm(key, r.hash)
                 )}
                 {r.phoneOnly && (
                   <p className="bg-sky-50 px-6 py-4 text-sky-950">
@@ -553,63 +636,7 @@ export function Calls() {
                     </button>
                   </div>
                   {!r.phoneOnly && (
-                    <dialog
-                      ref={previewDialog}
-                      data-order={key}
-                      onClose={() => setCopy(undefined)}
-                      aria-labelledby="mail-title"
-                      className="fixed inset-0 m-auto max-h-[92dvh] w-[min(94vw,48rem)] overflow-y-auto rounded-2xl bg-white text-slate-950 shadow-xl backdrop:bg-slate-950/60"
-                    >
-                      <div className="sticky top-0 flex items-center justify-between gap-2 border-b bg-white px-5 py-3">
-                        <h2 id="mail-title" className="font-bold">
-                          {draft ? "Rechnung ohne Mahnung" : "Mahnmail"} · #{key}
-                        </h2>
-                        <button
-                          type="button"
-                          className={button}
-                          disabled={busy}
-                          onClick={() => previewDialog.current?.close()}
-                        >
-                          Schließen
-                        </button>
-                      </div>
-                      <div className="space-y-4 p-5 [overflow-wrap:anywhere]">
-                        <p>
-                          <b>An</b> {mail.to}
-                          <br />
-                          <b>CC</b>{" "}
-                          {mail.cc.join(", ") ||
-                            "Keine weiteren bestätigten Empfänger"}
-                          <br />
-                          Originalrechnung {key}.pdf · Mika Zangane
-                        </p>
-                        {draft && (
-                          <a className="block font-medium text-teal-800 underline" download={key + ".pdf"}
-                            href={"data:application/pdf;base64," + draft.pdf}>
-                            Originalrechnung aus Easybill herunterladen
-                          </a>
-                        )}
-                        <strong>{mail.subject}</strong>
-                        <iframe
-                          sandbox=""
-                          title="E-Mail-Vorschau"
-                          className="h-[min(52dvh,540px)] w-full rounded-lg border"
-                          srcDoc={mail.html}
-                        />
-                        <button
-                          disabled={disabled}
-                          className={
-                            button +
-                            " bg-slate-900 hover:bg-slate-800 text-white"
-                          }
-                          onClick={() => void act(draft ? "invoiceSend" : "send", key, { ...r, ...mail })}
-                        >
-                          {busy
-                            ? "Versand wird geprüft …"
-                            : draft ? "Rechnung schicken" : "Mahnmail jetzt senden"}
-                        </button>
-                      </div>
-                    </dialog>
+                    mailDialog(key, mail, draft)
                   )}
                 </div>
               </article>
