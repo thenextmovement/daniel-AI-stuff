@@ -11,6 +11,7 @@ import {
   reviewedTerms,
   olderThanTwoMonths,
   reminder,
+  invoiceCopy,
 } from "../../src/lib/ops/dunning-calls";
 const today = Date.parse("2026-12-14T10:00:00Z");
 const base = {
@@ -72,7 +73,7 @@ test("newest first with or without prior email", () => {
   for (const text of [multiple.body, multiple.html]) {
     assert.match(text, /Trotz unserer mehrfachen Zahlungserinnerungen/);
     assert.match(text, /Gerichtskosten.*Anwaltskosten.*Gerichtsvollzieherkosten/);
-    assert.match(text, /sofort.*17.12.2026.*Zahlungsnachweis/);
+    assert.match(text, /sofort.*Zahlungsnachweis/);
   }
   assert.match(reminder(past, true).html, /Mika Zangane/);
   assert.match(reminder(past, true).html, /tel:\+4921154257240/);
@@ -280,7 +281,7 @@ test("December prepayment calls allow pending delivery but guard other terms", (
     "Zahlungsziel 30 Tage",
   ])
     assert.equal(deliveryCheck(pending, [t], today), "check");
-  assert.equal(deliveryCheck(pending, [], Date.parse("2026-12-18")), "check");
+  assert.equal(deliveryCheck(pending, [], Date.parse("2026-12-18")), "prepayment");
   assert.equal(
     deliveryCheck({ ...pending, carrierDeliveryConfirmed: true }, [], today),
     "delivered",
@@ -410,4 +411,19 @@ test("review flags are internal and deduplicate nominations across reviewers", (
   assert.equal(callFlag(base, "A", "clarify", " "), undefined);
   assert.equal(callFlag(base, "A", "memo", "x".repeat(361)), undefined);
   assert.equal(callFlag(base, "A", "memo", " Notiz ")!.metadata.note, "Notiz");
+});
+
+test("Telefonaktion: relative Frist und separate Rechnung ohne CC", () => {
+  const last = reminder(base, true);
+  assert.match(last.body, /nächsten Werktag/);
+  assert.doesNotMatch(last.subject + last.html + reminder(base, false).body, /Freitag|1[78]\.12\.2026/);
+  const copy = invoiceCopy(base, " Buchhaltung+1@Firma.de ");
+  assert.ok(copy);
+  assert.equal(copy.to, "buchhaltung+1@firma.de");
+  assert.deepEqual(copy.cc, []);
+  assert.match(copy.subject, /#NEONT1/);
+  assert.match(copy.html, /Anhang.*umgehend/);
+  assert.doesNotMatch(copy.html + copy.subject, /Inkasso|Gericht|Mahnung|Werktag/);
+  for (const address of ["", "a@b.de,c@d.de", "a@b.de\nBcc:x@y.de", "support@neontrip.de", "x@a..de", null])
+    assert.equal(invoiceCopy(base, address), null);
 });

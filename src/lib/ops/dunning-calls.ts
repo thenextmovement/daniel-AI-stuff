@@ -1,7 +1,9 @@
 import { MIKA_INSTALLATION_SIGNATURE_HTML } from "./shipping-installation-signature";
 import type { DunningCaseSummary as Entry, DunningDashboard } from "./dunning";
 
-export const deadline = Date.parse("2026-12-17T23:00:00Z");
+// Keep the individually approved callback exceptions on their original expiry.
+const callbackDeadline = Date.parse("2026-12-17T23:00:00Z");
+export const deadline = Date.parse("2026-12-31T23:00:00Z");
 const berlin = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" });
 export function olderThanTwoMonths(created: string | null, now: number) {
   if (!created || !Number.isFinite(Date.parse(created))) return false;
@@ -63,7 +65,7 @@ export function callQueue(d: DunningDashboard, now = Date.now()) {
 export function reminder(c: Entry, hasReminder: boolean, multiple = false) {
   const subject = !hasReminder
     ? "Zahlungserinnerung zu Ihrer Rechnung " + c.orderNumber
-    : "Bevorstehendes Gerichtsverfahren – Letzte Zahlungsaufforderung bis 17.12.2026 – " +
+    : "Bevorstehendes Gerichtsverfahren – Letzte Zahlungsaufforderung – " +
       c.orderNumber;
   const amount = (c.amountCents / 100).toLocaleString("de-DE", {
     style: "currency",
@@ -81,11 +83,11 @@ export function reminder(c: Entry, hasReminder: boolean, multiple = false) {
       amount +
       " offen." +
       (hasReminder
-        ? " Bleibt die Zahlung bis zum 17.12.2026 aus, werden wir den Vorgang am Freitag, 18.12.2026, zur gerichtlichen Geltendmachung prüfen. Dadurch können Ihnen erhebliche zusätzliche Kosten entstehen, etwa Gerichtskosten, Anwaltskosten und bei einer späteren Zwangsvollstreckung auch Gerichtsvollzieherkosten."
+        ? "\n\nBitte nutzen Sie diese letzte Gelegenheit, die Sache direkt mit uns zu klären. Am nächsten Werktag prüfen wir die Übergabe an ein Inkassounternehmen oder die gerichtliche Geltendmachung, sofern wir bis dahin weder eine Zahlung noch eine Rückmeldung von Ihnen erhalten haben. Dadurch können Ihnen erhebliche zusätzliche Kosten entstehen, etwa Gerichtskosten, Anwaltskosten und bei einer späteren Zwangsvollstreckung auch Gerichtsvollzieherkosten."
         : " Bitte prüfen Sie die beigefügte Rechnung."),
     (hasReminder
-      ? "Wir möchten diesen Schritt gerne vermeiden und bitten Sie daher, den offenen Betrag sofort, spätestens bis zum 17.12.2026, zu überweisen und uns möglichst einen Zahlungsnachweis per E-Mail zu senden."
-      : "Bitte überweisen Sie den offenen Betrag spätestens bis zum 17.12.2026.") +
+      ? "Wir möchten diesen Schritt gerne vermeiden und bitten Sie daher, den offenen Betrag sofort zu überweisen und uns möglichst einen Zahlungsnachweis per E-Mail zu senden."
+      : "Bitte überweisen Sie den offenen Betrag umgehend.") +
       " Die Originalrechnung finden Sie im Anhang.",
     "Empfänger: DARA NOVA GmbH\nIBAN: DE67 1001 0123 0447 0043 41\nBetrag: " +
       amount +
@@ -94,6 +96,26 @@ export function reminder(c: Entry, hasReminder: boolean, multiple = false) {
     "Falls Sie bereits bezahlt haben oder Einwände bestehen, melden Sie sich bitte umgehend bei uns, damit wir das gemeinsam klären können. Sie erreichen mich telefonisch unter +49 211 54257240 oder per Antwort auf diese E-Mail.",
     "Mit freundlichen Grüßen\nMika Zangane\nDARA NOVA GmbH",
   ].join("\n\n");
+  return formatMail(subject, body);
+}
+
+export function invoiceCopy(c: Entry, address: unknown) {
+  const to = typeof address === "string" ? address.trim().toLowerCase() : "";
+  if (
+    to.length > 254 ||
+    !/^(?=.{1,64}@)[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(to) ||
+    /@(neon-?trip|dara-?nova)\.de$/.test(to)
+  ) return null;
+  const mail = formatMail("Ihre Rechnung " + c.easybillInvoiceNumber, [
+    "Guten Tag,",
+    "wie besprochen erhalten Sie Ihre Rechnung im Anhang. Bitte überweisen Sie den offenen Betrag umgehend.",
+    "Bei Fragen erreichen Sie mich unter +49 211 54257240 oder per Antwort auf diese E-Mail.",
+    "Mit freundlichen Grüßen\nMika Zangane\nDARA NOVA GmbH",
+  ].join("\n\n"));
+  return { ...mail, to, cc: [] as string[] };
+}
+
+function formatMail(subject: string, body: string) {
   const html =
     body
       .split("\n\n")
@@ -150,7 +172,7 @@ const callbacks: Record<string, [string, string, string, number, number]> = {
 };
 export function reviewedInquiry(c: Entry, now = Date.now()) {
   const match = callbacks[c.key];
-  if (!match || now >= deadline || !c.preliminaryOnly) return false;
+  if (!match || now >= callbackDeadline || !c.preliminaryOnly) return false;
   const [order, doc, number, amount, version] = match;
   const final = c.key === "NEONT4581";
   const expected = final

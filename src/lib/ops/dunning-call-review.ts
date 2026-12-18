@@ -81,7 +81,7 @@ export async function invoicePDF(c: Entry) {
   return pdf.toString("base64");
 }
 
-export async function review(c: Entry, brief = false) {
+export async function review(c: Entry, brief = false, copyTo?: string) {
   const email = c.email?.trim().toLowerCase() || "";
   if (
     !valid(email) ||
@@ -119,6 +119,7 @@ export async function review(c: Entry, brief = false) {
       ? doc.type !== "PROFORMA_INVOICE" || doc.order_number !== "#" + c.key
       : String(doc.number).replace(/^#/, "") !== c.key ||
         doc.type !== "INVOICE") ||
+    (copyTo && (doc.cancel_id || doc.is_archive)) ||
     doc.is_draft ||
     doc.paid_at ||
     doc.is_canceled ||
@@ -375,7 +376,7 @@ export async function review(c: Entry, brief = false) {
   const cc = [...new Set([email, ...billing, ...invoiceCopies])]
     .filter((a) => a !== to)
     .sort();
-  for (const a of [to, ...cc]) {
+  for (const a of new Set([to, ...cc, ...(copyTo ? [copyTo] : [])])) {
     if (a === email) continue;
     const stop = await supabaseRequest<unknown[]>(
       "lead_followup_plans",
@@ -522,7 +523,7 @@ export async function review(c: Entry, brief = false) {
       ),
       hint: !emails.has(a),
     }));
-  for (const a of emails) {
+  for (const a of new Set([...emails, ...(copyTo ? [copyTo] : [])])) {
     const blocked = await supabaseRequest<unknown[]>(
       "followup_blacklist",
       {},

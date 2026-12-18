@@ -18,7 +18,7 @@ import {
   recordDunningCourtNomination,
 } from "@/lib/ops/dunning";
 import { applyDunningPauseAction } from "@/lib/ops/dunning-pause";
-import { callQueue, deadline, reminder } from "@/lib/ops/dunning-calls";
+import { callQueue, deadline, invoiceCopy, reminder } from "@/lib/ops/dunning-calls";
 import {
   review,
   graph,
@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
   const p = await req.json().catch(() => null);
   if (
     !p ||
-    !["list", "flag", "review", "note", "hold", "court", "send"].includes(
+    !["list", "flag", "review", "note", "hold", "court", "send", "invoicePreview", "invoiceSend"].includes(
       p.action,
     )
   )
@@ -156,7 +156,11 @@ export async function POST(req: NextRequest) {
     }
     const c = queue.rows.find((x) => x.key === p.key);
     if (!c) return fail("Fall nicht mehr verfügbar. Bitte neu abgleichen.");
-    const r = await review(c, p.action === "review" && p.brief === true);
+    const invoice = p.action === "invoicePreview" || p.action === "invoiceSend";
+    const copy = invoice ? invoiceCopy(c, p.address) : null;
+    if (invoice && !copy) return fail("Bitte eine gültige externe Adresse eintragen.", 400);
+    const evidence = await review(c, p.action === "review" && p.brief === true, copy?.to);
+    const r = copy ? { ...evidence, ...copy } : evidence;
     if (p.action === "review") return NextResponse.json(r);
     if (r.phoneOnly && !["note", "hold"].includes(p.action))
       return fail(
@@ -170,10 +174,17 @@ export async function POST(req: NextRequest) {
       (["note", "hold"].includes(p.action) && note.length < 3)
     )
       return fail("Bitte Gesprächsnotiz prüfen.");
-    const sending = p.action === "send";
+    const sending = p.action === "send" || p.action === "invoiceSend";
+    const pdf = sending || copy ? await invoicePDF(c) : null;
+    if (copy) {
+      const proof = digest([r.hash, copy, pdf]);
+      if (p.action === "invoicePreview")
+        return NextResponse.json({ ...copy, pdf, proof }, { headers: { "Cache-Control": "no-store" } });
+      if (proof !== p.proof) return fail("Rechnung oder Empfänger geändert. Vorschau erneut öffnen.");
+    }
     if (sending && p.confirm !== [r.to, ...r.cc].join(", "))
       return fail("Empfänger prüfen.");
-    const pdf = sending ? await invoicePDF(c) : null;
+
     const id = randomUUID();
     const reason =
       (
@@ -181,6 +192,7 @@ export async function POST(req: NextRequest) {
           court: "Gelber Brief vorgemerkt",
           hold: "Klärung erforderlich",
           note: "Gespräch dokumentiert",
+          invoiceSend: "Rechnungskopie – Versand prüfen",
           send: "Letzte Mail – Versand prüfen",
         } as Record<string, string>
       )[p.action] +
@@ -225,7 +237,7 @@ export async function POST(req: NextRequest) {
             workflow_name: "OPS Mahnwesen",
             action: "ops_dunning_december_reservation",
             status: "success",
-            metadata: { order_number: orderNumber, actor, subject: r.subject },
+            metadata: { order_number: orderNumber, actor, subject: r.subject, recipient: r.to },
           }),
         },
         { on_conflict: "id", select: "id" },
@@ -293,7 +305,7 @@ export async function POST(req: NextRequest) {
       }
       if (!confirmed) throw Error("Gesendet nicht bestätigt");
       result =
-        "Im Postausgang bestätigt · " + r.subject + " · " + r.to + " · " + note;
+        "In Gesendete Elemente bestätigt · " + r.subject + " · " + r.to + " · " + note;
     }
     await recordDunningPhoneCall({
       id: randomUUID(),
