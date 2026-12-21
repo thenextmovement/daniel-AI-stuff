@@ -49,7 +49,7 @@ export function PhoneStaffAdmin({identity,open,onToggle}:{identity:PhoneIdentity
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[open,identity.device?.id]);
  useEffect(()=>{
-  if(!code)return;
+  if(!code||code.expiresAt.startsWith("9999-"))return;
   const timer=window.setTimeout(()=>{setCode(null);setShowCode(false);setNotice("Der Einrichtungscode ist abgelaufen. Bei Bedarf einen neuen erstellen.");},Math.max(0,Date.parse(code.expiresAt)-Date.now()));
   return ()=>window.clearTimeout(timer);
  },[code]);
@@ -106,12 +106,12 @@ export function PhoneStaffAdmin({identity,open,onToggle}:{identity:PhoneIdentity
      {member?<><div className={styles.phoneAdminPart}><h3>Gerät verbinden</h3>
       <p className={styles.small}>Ein Code gilt einmal für {member.displayName}, maximal 15 Minuten. Ein neuer Code ersetzt ungenutzte ältere Codes.</p>
       <button type="button" className={styles.button} disabled={working||!member.enabled} onClick={()=>void mutate({action:"issue_invite",staffId:member.id},"Code erstellt. Nur an die genannte Person weitergeben.")}>Einrichtungscode erstellen</button>
-      {code?<div className={styles.phoneAdminCode}><strong>Einrichtungscode für {code.name}</strong><p className={styles.small}>Gültig bis {date(code.expiresAt)}. Nach dem Schließen wird er hier nicht erneut angezeigt.</p>
+      {code?<div className={styles.phoneAdminCode}><strong>Einrichtungscode für {code.name}</strong><p className={styles.small}>{code.expiresAt.startsWith("9999-")?"Einmalig gültig ohne Zeitlimit.":"Gültig bis "+date(code.expiresAt)+"."} Nach dem Schließen wird er hier nicht erneut angezeigt.</p>
        <label className={styles.phoneAccountField}>Einmaliger Einrichtungscode<input readOnly type={showCode?"text":"password"} value={code.value} autoComplete="off" spellCheck={false}/></label>
        <div className={styles.actions}><button type="button" className={styles.button} onClick={()=>void copy()}>Code kopieren</button>
         <button type="button" className={styles.button} onClick={()=>setShowCode(!showCode)}>{showCode?"Verbergen":"Anzeigen"}</button></div>
       </div>:null}
-      {member.invites.map(i=><div className={styles.phoneAdminDevice} key={i.id}><span>Offener Code · bis {date(i.expiresAt)}</span>
+      {member.invites.map(i=><div className={styles.phoneAdminDevice} key={i.id}><span>Offener Code · {i.expiresAt.startsWith("9999-")?"ohne Zeitlimit":"bis "+date(i.expiresAt)}</span>
        <button type="button" className={styles.button} disabled={working} onClick={()=>void mutate({action:"revoke_invite",staffId:member.id,relatedId:i.id},"Einrichtungscode widerrufen.")}>Code widerrufen</button></div>)}
      </div><div className={styles.phoneAdminPart}><h3>Angemeldete Geräte</h3>
       <p className={styles.small}>Gerät abmelden beendet dessen Telefonzugang und gegebenenfalls eine laufende Telefonverbindung. Der Zugang zu Ops bleibt erhalten.</p>

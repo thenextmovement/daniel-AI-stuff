@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {newPhoneCredential,phoneCredentialHash,phoneDeviceLabel,phoneDeviceIsCurrent,phonePresence,phoneRequestIsSameOrigin} from "../../src/lib/ops/voice-phone-contract";
+import {PHONE_DEVICE_SECONDS,newPhoneCredential,phoneCredentialHash,phoneDeviceLabel,phoneDeviceIsCurrent,phonePresence,phoneRequestIsSameOrigin} from "../../src/lib/ops/voice-phone-contract";
 
 test("personal device and invite credentials are random, canonical and purpose-separated",()=>{
  const a=newPhoneCredential(),b=newPhoneCredential();
@@ -45,4 +45,12 @@ test("phone enrollment and logout reject cross-origin and malformed requests",()
   ["https://ops.example.test/anything","ops.example.test","same-origin",true],
   [null,"ops.example.test",null,true],["invalid","ops.example.test",null,true],
  ] as const)assert.equal(phoneRequestIsSameOrigin(args[0],args[1],args[2],args[3]),false);
+});
+
+test("persistent phone enrollment outlives 30 days but remains revocable",()=>{
+ const now=Date.parse("2028-01-01T00:00:00Z");
+ const device={expires_at:"9999-12-31T00:00:00+00:00",revoked_at:null};
+ assert.equal(PHONE_DEVICE_SECONDS,365*86400);
+ assert.equal(phoneDeviceIsCurrent(device,now),true);
+ assert.equal(phoneDeviceIsCurrent({...device,revoked_at:new Date(now).toISOString()},now),false);
 });

@@ -8,10 +8,21 @@ export const dynamic = "force-dynamic";
 function result(body:Record<string,unknown>,status=200) {
   return NextResponse.json(body,{status,headers:{"cache-control":"no-store"}});
 }
+function rememberDevice(response:NextResponse,token:string,expiresAt:string) {
+  const maxAge=Math.min(PHONE_DEVICE_SECONDS,Math.floor((Date.parse(expiresAt)-Date.now())/1000));
+  if(maxAge>0)response.cookies.set(PHONE_DEVICE_COOKIE,token,{
+    httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"strict",
+    path:"/api/ops/voice-phone",maxAge,
+  });
+}
 export async function GET(request:NextRequest) {
   try {
     const denied=await authorizeVoiceCopilotApi(request);if(denied)return denied;
-    return result({ok:true,...await readPhoneIdentity(request)});
+    const identity=await readPhoneIdentity(request);
+    const response=result({ok:true,...identity});
+    const token=request.cookies.get(PHONE_DEVICE_COOKIE)?.value;
+    if(identity.device && token)rememberDevice(response,token,identity.device.expiresAt);
+    return response;
   } catch(error) { return voiceCopilotApiFailure(error,"phone_identity"); }
 }
 export async function POST(request:NextRequest) {
@@ -27,10 +38,7 @@ export async function POST(request:NextRequest) {
     if(input.action==="enroll_code" || input.action==="enroll_access") {
       const enrollment=await enrollPhoneDevice(request,input);
       const response=result({ok:true});
-      response.cookies.set(PHONE_DEVICE_COOKIE,enrollment.token,{
-        httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"strict",
-        path:"/api/ops/voice-phone",maxAge:PHONE_DEVICE_SECONDS,expires:new Date(enrollment.expiresAt),
-      });
+      rememberDevice(response,enrollment.token,enrollment.expiresAt);
       return response;
     }
     if(input.action==="mobile_receiving"){await setMobileReceiving(input);return result({ok:true});}

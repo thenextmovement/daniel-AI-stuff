@@ -147,8 +147,10 @@ für anon/authenticated. Nur der bestehende serverseitige Service-Zugang darf
 sie bearbeiten. Codes und Gerätesitzungen werden nur als getrennt abgeleitete
 Hashes gespeichert. Die Geräte-Cookie ist HttpOnly, Secure in Produktion,
 SameSite Strict und auf /api/ops/voice-phone beschränkt. Die Ops-Cookie bleibt
-unverändert. Codes sind einmalig und maximal 24 Stunden gültig, Geräte maximal
-30 Tage; pro Mitarbeiter sind höchstens acht aktive Geräte möglich.
+unverändert. Codes sind einmalig und ohne Zeitlimit gültig. Geräte bleiben
+bis zur Abmeldung oder zum Widerruf verbunden. OPS erneuert das Geräte-Cookie
+beim Abruf des gültigen Telefonprofils für ein Jahr. Nach Löschen des Cookies
+oder einem Jahr ohne Abruf ist eine neue Anmeldung nötig. Pro Mitarbeiter sind höchstens acht aktive Geräte möglich.
 
 Die Code-Ausstellung und erste produktive Profilzuordnung sind noch einzurichten.
 Sie dürfen nicht als frei zugängliche Selbstzuweisung unter einem gemeinsamen
@@ -362,7 +364,7 @@ Die zusätzliche Migration 20260917020000 ergänzt eine ausdrücklich vergebene 
 
 Ein Verwalter muss selbst ein gültiges persönliches Telefongerät besitzen. Die Berechtigung wird serverseitig und erneut unter Datenbanksperren geprüft. Die Oberfläche bietet Profile mit Anzeigename, Nebenstelle, optionaler persönlicher Access-E-Mail und Aktivstatus, einmalige Einrichtungscodes sowie einzelne Geräteabmeldungen. Providerziele, Mobilrufnummern und Verwaltungsrechte sind über diese API nicht änderbar. Profiländerungen verwenden eine Revision, damit ein veraltetes Formular keine zwischenzeitliche Änderung überschreibt.
 
-Ein Einrichtungscode gilt einmal und 15 Minuten für genau das ausgewählte Profil. Ein neuer Code widerruft zuvor ungenutzte Codes dieser Person. Nur der Hash wird gespeichert; den Klartext gibt es einmal in der erfolgreichen Antwort und vorübergehend maskiert in der Verwaltung. Schließen, Profilwechsel und Ablauf entfernen ihn aus dem UI-Zustand. Keine Speicherung in URL, Local Storage, Audit oder Logs. Ein verlorener Ausstellungsbescheid wird durch einen neuen Code ersetzt, nicht aus einem gespeicherten Klartext rekonstruiert. Für das Anlegen eines Profils bleibt die vom Formular erzeugte ID bei einem Wiederholungsversuch gleich.
+Ein Einrichtungscode gilt einmal ohne Zeitlimit für genau das ausgewählte Profil. Ein neuer Code widerruft zuvor ungenutzte Codes dieser Person. Nur der Hash wird gespeichert; den Klartext gibt es einmal in der erfolgreichen Antwort und vorübergehend maskiert in der Verwaltung. Schließen, Profilwechsel und Ablauf entfernen ihn aus dem UI-Zustand. Keine Speicherung in URL, Local Storage, Audit oder Logs. Ein verlorener Ausstellungsbescheid wird durch einen neuen Code ersetzt, nicht aus einem gespeicherten Klartext rekonstruiert. Für das Anlegen eines Profils bleibt die vom Formular erzeugte ID bei einem Wiederholungsversuch gleich.
 
 Das Ändern der Zuordnungs-E-Mail oder Deaktivieren eines Profils widerruft vorhandene Geräte und ungenutzte Codes atomar. Die bereits vorhandene Anruf-Recovery beendet nicht mehr berechtigte Telefonseiten; eine solche Abmeldung kann ein laufendes Telefonat beenden. Ops-Cookies und der Zugang zu anderen Ops-Bereichen bleiben unverändert. Das eigene Verwaltungsprofil kann sich über dieses Formular nicht deaktivieren oder einer anderen E-Mail zuordnen. Für die eigene Geräteabmeldung bleibt die vorhandene persönliche Abmeldung zuständig.
 
