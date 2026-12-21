@@ -1,4 +1,5 @@
 "use client";
+import {openCustomerTab} from "./customer-tabs";
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {RingtoneControls} from './ringtone-controls';
@@ -108,6 +109,7 @@ export function PilotIncoming({publicKey,busy,onAccept,onFocus,staffId}:{staffId
    {first.displayName&&<p>{first.phone}</p>}<p>Erst mit „Annehmen“ wird verbunden.</p>
    <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
     <button type="button" className={styles.button+' '+styles.primary} style={{background:'#21714d',color:'#fff',border:'1px solid #21714d',font:'inherit'}} disabled={busy} onClick={()=>void acceptWithContext(first.id)}>Annehmen</button>
+    <button type="button" className={styles.button} onClick={()=>openCustomerTab(first.phone||"")}>Kunde öffnen</button>
     <button type="button" className={styles.button} onClick={()=>dismiss(first.id)}>Ignorieren</button>
     <button type="button" className={styles.button} onClick={()=>dismiss(first.id)}>Ablehnen</button>
    </div>

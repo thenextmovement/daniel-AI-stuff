@@ -1,4 +1,5 @@
 "use client";
+import {openCustomerTab} from "./customer-tabs";
 import {useEffect,useRef,useState} from "react";
 import type {useBrowserPhone} from "./use-browser-phone";
 import styles from "./phone-central.module.css";
@@ -36,6 +37,7 @@ export function PhoneTransferPanel({phone}:{phone:Phone}) {
     <p>{phone.externalIncoming.displayName?phone.externalIncoming.phone+" · ":""}{phone.externalIncoming.customerId?"Passender Kundenkontakt gefunden":"Rufnummer ohne eindeutige Kundenzuordnung"}</p></div>
    <div className={styles.actions}>
     <button type="button" className={styles.button+" "+styles.primary} disabled={phone.working} onClick={()=>void phone.acceptIncoming()}>Annehmen</button>
+    <button type="button" className={styles.button} onClick={()=>openCustomerTab(phone.externalIncoming?.phone||"")}>Kunde öffnen</button>
     <button type="button" className={styles.button} disabled={phone.working} onClick={()=>void phone.declineIncoming()}>Ablehnen</button>
    </div>
   </section>:null}

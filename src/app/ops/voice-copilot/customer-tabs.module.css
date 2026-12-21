@@ -1,0 +1,12 @@
+.dock{position:fixed;left:12px;bottom:12px;width:min(680px,calc(100vw - 24px));z-index:9000;background:white;color:#18362e;border:1px solid #cddbd6;border-radius:16px;box-shadow:0 12px 50px #102f2633;overflow:hidden;font:14px/1.5 system-ui}
+.bar,.tabs,.tabs span{display:flex;align-items:center;gap:4px}
+.bar{padding:8px;background:#eff5f2}
+.tabs{overflow-x:auto;flex:1}
+.bar button,.launch,.hit{border:1px solid #d6e2dd;background:white;color:#17503e;border-radius:9px;padding:8px 11px;cursor:pointer;font:500 14px system-ui;white-space:nowrap}
+.bar button{max-width:180px;overflow:hidden;text-overflow:ellipsis;flex-shrink:0}
+.bar button[aria-pressed=true]{background:#18543f;color:white}
+.body{max-height:65dvh;overflow:auto;overscroll-behavior:contain;padding:18px;overflow-wrap:anywhere}
+.body input{padding:12px;width:100%;box-sizing:border-box;border:1px solid #b5c9c0;border-radius:9px}
+.hit{display:block;width:100%;text-align:left;white-space:normal;margin-bottom:6px}
+.hit:hover,.launch:hover{background:#e8f4ed}
+@media(max-width:1100px){.dock{top:8px;bottom:auto}.body{max-height:42dvh}}

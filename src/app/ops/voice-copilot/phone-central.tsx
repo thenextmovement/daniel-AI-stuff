@@ -1,4 +1,5 @@
 "use client";
+import {CustomerTabs,openCustomerTab} from "./customer-tabs";
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Search, Phone, Headphones, ChevronRight, Bot, Delete, Users, Grid2X2, BookUser, RefreshCw } from "lucide-react";
 import type { VoiceCopilotSuggestion } from "@/lib/ops/voice-copilot";
@@ -70,7 +71,7 @@ export function PhoneCentral(props: Props) {
   const [incomingContext,setIncomingContext]=useState<string|null|undefined>(undefined);
   const [incomingChoices,setIncomingChoices]=useState<VoiceHotLead[]>([]);
   const [desktopIncoming,setDesktopIncoming]=useState<DesktopIncomingCall|null>(null);
-  const focusIncoming=useCallback((call:DesktopIncomingCall)=>setDesktopIncoming(call),[]);
+
   useEffect(()=>{setIncomingContext(new URLSearchParams(location.search).get("incomingContext"));},[]);
   const [lastLeadAction,setLastLeadAction]=useState<UndoableLeadAction|null>(null);
   const [leadCallStart,setLeadCallStart]=useState<{customerId:string;requestId:string;startedAt:string}|null>(null);
@@ -97,6 +98,10 @@ export function PhoneCentral(props: Props) {
   const [pilotEnabled,setPilotEnabled]=useState(false);
   const [pilotBusy,setPilotBusy]=useState(false);
   const busy=props.busy||browserPhone.busy||pilotBusy;
+  const focusIncoming=useCallback((call:DesktopIncomingCall)=>{
+    if(busy){openCustomerTab(call.phone||"");return;}
+    setDesktopIncoming(call);
+  },[busy]);
   const [overdue,setOverdue]=useState(false);
   const [query, setQuery] = useState("");
   const [phoneTeam,setPhoneTeam] = useState<PhoneTeamMember[]>([]);
@@ -391,6 +396,7 @@ export function PhoneCentral(props: Props) {
             <div className={styles.operatorBlock}>        <PhoneAccount value={props.operatorName} onChange={props.onOperatorNameChange} busy={busy} onTeam={setPhoneTeam} onIdentity={setPhoneIdentity} onManage={()=>{setPhoneAdminOpen(true);if(settingsRef.current)settingsRef.current.open=true;window.setTimeout(()=>document.getElementById("voice-phone-team")?.scrollIntoView({block:"start"}),0);}}/>
         <span className={styles.connectionState}><span />{mobileAudio ? "Mein Handy" : browserPhone.registered ? "Browser verbunden" : props.busy ? "Begleitung aktiv" : "Telefon-App"}</span>
 </div>
+        <CustomerTabs revision={callHistoryRevision+detailRevision}/>
         <div className={styles.centralHeading}><h1>Telefonzentrale</h1><div id="ops-incoming-switch"/><div className={styles.centralRefresh}>{refreshing?<span role="status">Wird aktualisiert …</span>:refreshAge?<span title="Letzte Aktualisierung beider Listen · Zum Aktualisieren auf den Pfeil klicken">{refreshAge}</span>:null}<button type="button" className={styles.button} disabled={refreshing||busy} aria-busy={refreshing} aria-label="Telefonzentrale aktualisieren" title="Listen und Kundenübersicht aktualisieren" onClick={()=>{refreshLists();refreshCallHistory();setRetry(n=>n+1);setCustomerRevision(n=>n+1);}}><RefreshCw size={18} className={refreshing?styles.refreshSpin:undefined}/></button></div></div><LeadUndo action={lastLeadAction} disabled={busy} onUndone={()=>{setLastLeadAction(null);refreshLists();refreshCallHistory();}}/></div>
           <section className={styles.callhead}>
             <div className={styles.customerOverview}>
@@ -545,7 +551,7 @@ export function PhoneCentral(props: Props) {
                   {contact.requestCreatedAt && <span>Letzte Anfrage: {new Date(contact.requestCreatedAt).toLocaleDateString("de-DE")}</span>}
                 </span>
                 <ChevronRight size={16} />
-              </button></div>;})}
+              </button><button type="button" className={styles.link} onClick={()=>openCustomerTab(contact)}>In Tab öffnen</button></div>;})}
             </div>
             {!loading && !error && !results.length && query.trim().length !== 1 ? <p className={styles.empty}>
               {nextOffset !== null ? "Auf dieser Seite kein passender Kontakt. Weitere Kontakte laden." :

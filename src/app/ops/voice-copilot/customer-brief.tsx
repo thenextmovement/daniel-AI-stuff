@@ -47,7 +47,7 @@ function phoneEntry(entry:Entry) {
     : recording[state.recording] || dispatch[state.dispatch] || "Der Stand des Wählauftrags ist unbekannt.";
   return {label:"Wählversuch",subject:"Ausgehender Wählversuch",detail,transcript:false};
 }
-export function CustomerBrief({id,requestId,context,revision,onNoteTarget}:{revision:number;onNoteTarget:(callId:string,time:string)=>void;id:string;requestId:string;context:VoiceCustomerContext|null}) {
+export function CustomerBrief({id,requestId,context,revision,onNoteTarget}:{revision:number;onNoteTarget?:(callId:string,time:string)=>void;id:string;requestId:string;context:VoiceCustomerContext|null}) {
   const [summaryTab,setSummaryTab]=useState<"latest"|"overall"|"analysis">("overall");
   const [latest,setLatest]=useState<LatestCall|null>(null);
   const [latestLoading,setLatestLoading]=useState(true),[latestFailed,setLatestFailed]=useState(false);
@@ -148,7 +148,7 @@ export function CustomerBrief({id,requestId,context,revision,onNoteTarget}:{revi
         <small>{e.occurred_at && new Date(e.occurred_at).toLocaleString("de-DE")} · {display.label} · {e.request_ref?"Vorgang "+e.request_ref.slice(0,8):"Ohne Vorgangsverweis"}</small>
         <p><strong>{display.subject || "Ohne Betreff"}</strong></p><p>{display.detail}</p>
         {e.callNotes?.map(note=><div className={styles.callNote} key={note.id}><small><strong>Interne Notiz</strong> · {note.createdAt && new Date(note.createdAt).toLocaleString("de-DE")}</small><p>{note.note}</p></div>)}
-        {channel==="phone" && e.session_id && (e.request_ref===requestId || e.request_ref===requestId.slice(0,8)) && <button type="button" className={styles.link} onClick={()=>onNoteTarget(e.session_id!,e.occurred_at || "")}>Notiz zum Telefonat schreiben</button>}
+        {onNoteTarget && channel==="phone" && e.session_id && (e.request_ref===requestId || e.request_ref===requestId.slice(0,8)) && <button type="button" className={styles.link} onClick={()=>onNoteTarget(e.session_id!,e.occurred_at || "")}>Notiz zum Telefonat schreiben</button>}
         {channel==="phone" && display.transcript && e.session_id && <><button type="button" className={styles.link} aria-expanded={expanded===e.id} onClick={()=>setExpanded(expanded===e.id ? null : e.id)}>{expanded===e.id ? "Transkription einklappen" : "Transkription anzeigen"}</button>
           {expanded===e.id && <VoiceHistoryPanel key={e.session_id} initialSessionId={e.session_id} inline/>}</>}
       </article>;})}
