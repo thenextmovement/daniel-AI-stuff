@@ -8,6 +8,13 @@ do $test$
 declare c uuid:='10000000-0000-0000-0000-000000000001';t uuid:='a0000000-0000-0000-0000-000000000001';actor uuid:='20000000-0000-0000-0000-000000000001';returned_id uuid; saved jsonb; previous jsonb; owned_before text[];
 begin
  perform public.save_voice_customer_v1(c,t,'2026-11-20','Old','Name','old@example.test',null,'[]','[]',null,null,actor);
+ begin
+  perform public.save_voice_customer_v2(c,t,'2000-01-01','Stale','Name','old@example.test',null,'[]','[]',null,null,actor,false,false);
+  raise exception 'stale save was allowed';
+ exception when sqlstate 'PT409' then
+  if sqlerrm <> 'customer_changed_reload' then raise; end if;
+ end;
+ if exists(select 1 from master_customers where id=c and first_name='Stale') then raise exception 'stale write persisted'; end if;
  -- Existing Kundenakte retains its own primary-contact editing contract.
  begin
  perform public.save_voice_customer_v2(c,t,(select updated_at from master_customers where id=c),'Old','Name','new@example.test','+4915904209999','[]','[]',null,null,actor,false,false);

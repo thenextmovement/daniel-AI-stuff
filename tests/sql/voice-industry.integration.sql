@@ -11,7 +11,9 @@ begin
  begin
   perform save_voice_customer_v3(c.id,c.organization_id,c.updated_at-'1 day'::interval,'Fixture','Kontakt',c.email,c.phone,'[]','[]',null,null,null,false,false,'Falsch','fixture-request');
   raise exception 'stale save was allowed';
- exception when serialization_failure then null;end;
+ exception when sqlstate 'PT409' then
+  if sqlerrm <> 'customer_changed_reload' then raise; end if;
+ end;
  assert (select voice_industry='Messebau' from master_customers where id=c.id),'stale edit rolled back';
  select * into c from master_customers where id=c.id;
  begin
