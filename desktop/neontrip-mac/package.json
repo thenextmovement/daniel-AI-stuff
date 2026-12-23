@@ -1,11 +1,12 @@
 {
   "name": "@neontrip/mac-telephony-pilot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Persönlicher NEONTRIP OPS Telefonie-Pilot für macOS",
   "author": "NEONTRIP",
   "main": "main.cjs",
   "scripts": {
+    "release:mac": "node release.cjs",
     "start": "electron .",
     "dev": "electron . --dev",
     "build:mac:dir": "electron-builder --mac dir",
@@ -29,6 +30,7 @@
       "output": "dist"
     },
     "files": [
+      "updates.cjs",
       "main.cjs",
       "preload.cjs",
       "README.md",
