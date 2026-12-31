@@ -166,7 +166,16 @@ async function waitForCompletion(printer: ReturnType<typeof createCupsPrinter>, 
   return false;
 }
 
+let waitingForDevice = false;
+
 async function processOne(configuration: ReturnType<typeof config>, printer: ReturnType<typeof createCupsPrinter>) {
+  if (!await printer.readyForClaim()) {
+    if (!waitingForDevice) process.stderr.write("Brother not ready. Waiting before claiming new labels.\n");
+    waitingForDevice = true;
+    return false;
+  }
+  if (waitingForDevice) process.stdout.write("Brother ready. Resuming label polling.\n");
+  waitingForDevice = false;
   const job = await claim(configuration);
   if (!job) return false;
   let dispatchStarted = false;
@@ -208,7 +217,7 @@ async function main() {
   const printer = createCupsPrinter({ cupsPrinter: configuration.cupsPrinter, media: configuration.media });
   await printer.selfTest();
   if (process.argv.includes("--self-test")) {
-    process.stdout.write("CUPS printer self-test passed (no page printed).\n");
+    process.stdout.write("CUPS queue self-test passed (no page printed).\n");
     return;
   }
   if (String(process.env.ARRIVAL_LABEL_PRINT_LIVE_ENABLED || "").trim().toLowerCase() !== "true"

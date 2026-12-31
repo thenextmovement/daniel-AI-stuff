@@ -166,6 +166,25 @@ export function createCupsPrinter(input: {
   const media = validatePrintMedia(input.media);
   const runner = input.runner || runBoundedProcess;
   return {
+    async readyForClaim() {
+      if (cupsPrinter !== "Brother_QL_1110NWB") return true;
+      // The local CUPS queue can be idle while the physical device is stopped.
+      const configured = await runner("lpstat", ["-v", cupsPrinter]);
+      const uris = configured.stdout.match(/ipps?:\/\/[^\s]+/g);
+      if (configured.exitCode !== 0 || uris?.length !== 1) return false;
+      const device = new URL(uris[0]);
+      if (device.username || device.password || device.search || device.hash) return false;
+      const response = await runner("ipptool", ["-T", "8", "-t", "-v", device.href,
+        "/usr/share/cups/ipptool/get-printer-attributes.test"]);
+      if (response.exitCode !== 0) return false;
+      const lines = response.stdout.split(/\r?\n/).map(line => line.trim());
+      const matches = (name: string, value: string) => {
+        const rows = lines.filter(line => line.startsWith(name + " "));
+        return rows.length === 1 && rows[0].endsWith(" = " + value);
+      };
+      return matches("status-code", "successful-ok (successful-ok)") && matches("printer-state", "idle")
+        && matches("printer-state-reasons", "none") && matches("queued-job-count", "0");
+    },
     async selfTest() {
       const [printer, options, ipp] = await Promise.all([
         runner("lpstat", ["-p", cupsPrinter]),

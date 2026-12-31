@@ -210,3 +210,21 @@ test("Brother requires a unique direct device completion receipt, never local ac
     assert.equal(calls.includes("lp"), false, "confirmation never reprints");
   }
 });
+
+test("Brother requires an idle device with no fault and no queued jobs before claim", async () => {
+  const ok = "status-code = successful-ok (successful-ok)\nprinter-state (enum) = idle\nprinter-state-reasons (keyword) = none\nqueued-job-count (integer) = 0";
+  for (const [reply, expected] of [
+    [ok, true], [ok.replace("idle", "stopped"), false], [ok.replace("none", "other-error,spool-area-full-report"), false],
+    [ok.replace("= 0", "= 1"), false], ["", false], [ok + "\nprinter-state (enum) = idle", false],
+  ] as const) {
+    const runner: ProcessRunner = async (command, args) => {
+      assert.ok(command === "lpstat" || command === "ipptool");
+      if (command === "ipptool") assert.ok(args.includes("ipp://printer.test/ipp/print"));
+      return { exitCode: 0, stdout: command === "lpstat" ? "device for Brother_QL_1110NWB: ipp://printer.test/ipp/print" : reply, stderr: "" };
+    };
+    assert.equal(await createCupsPrinter({ cupsPrinter: "Brother_QL_1110NWB", media: "4x6", runner }).readyForClaim(), expected);
+  }
+  const offline: ProcessRunner = async () => ({ exitCode: 1, stdout: "", stderr: "" });
+  assert.equal(await createCupsPrinter({ cupsPrinter: "Brother_QL_1110NWB", media: "4x6", runner: offline }).readyForClaim(), false);
+  assert.equal(await createCupsPrinter({ cupsPrinter: "Office", media: "A4", runner: offline }).readyForClaim(), true);
+});
