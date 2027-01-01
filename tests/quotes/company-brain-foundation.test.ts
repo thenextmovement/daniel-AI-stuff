@@ -48,6 +48,8 @@ function json(data: unknown, status = 200) {
   });
 }
 
+const futureReviewAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
 function decisionRow(overrides: Record<string, unknown> = {}) {
   return {
     id: DECISION_ID,
@@ -74,7 +76,7 @@ function decisionRow(overrides: Record<string, unknown> = {}) {
     rollback_plan: "Feature deaktivieren.",
     supersedes_decision_id: null,
     decided_at: null,
-    review_at: "2027-01-01T00:00:00.000Z",
+    review_at: futureReviewAt,
     valid_from: null,
     valid_until: null,
     created_by: "daniel",
@@ -131,7 +133,7 @@ test("creates a governed decision draft through the atomic version RPC", async (
       rationale: "Der Guard prueft Duplikate vor jedem Side Effect.",
       guardrails: ["Kein Versand ohne Duplicate Check"],
       rollbackPlan: "Feature deaktivieren.",
-      reviewAt: "2027-01-01T00:00:00.000Z",
+      reviewAt: futureReviewAt,
       createdBy: "daniel",
     });
     assert.equal(result.versionNumber, 3);
@@ -320,7 +322,7 @@ test("decision routes ignore spoofed actors and use the authenticated Ops actor"
         problemStatement: "Versandstatus und Retry-Sicherheit waren nicht immer eindeutig belegt.",
         context: "Angebotsversand nutzt mehrere Systeme und braucht korrelierte Belege.",
         options: [{ key: "guarded", label: "Guarded Send" }],
-        reviewAt: "2027-01-01T00:00:00.000Z",
+        reviewAt: futureReviewAt,
         createdBy: "spoofed-user",
       }),
     }));
