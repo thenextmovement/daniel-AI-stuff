@@ -1,0 +1,42 @@
+// Input: sanitized node code only, no workflow or credentials.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {patch} from './patch.mjs';
+const {normalize,mark} = JSON.parse(readFileSync(0,'utf8'));
+const merge='Merge Shopify Customer Tax Settings', create='Create or Replay BillingCase';
+const names=['Normalize Unseen Shopify Orders','Mark Shopify Order Ingested'];
+const edge=node=>({main:[[{node,type:'main',index:0}]]});
+const w=patch({id:'evaWllMchZnV4xTh',nodes:names.map((name,i)=>({name,parameters:{jsCode:[normalize,mark][i]}})),
+  connections:{[merge]:edge(names[0]),[create]:edge(names[1])}},{httpHeaderAuth:{}});
+const run=new Function('$input','$getWorkflowStaticData','$',w.nodes[0].parameters.jsCode);
+const order={name:'#NEONT1234',id:42,email:'test@example.invalid',current_total_price:'1.00',line_items:[{title:'Test',price:'1.00',quantity:1}],financial_status:'pending'};
+const paid={...order,financial_status:'paid',payment_gateway_names:['paypal']};
+const input=completed=>({first:()=>({json:{body:{completed}}})});
+const batch=(orders,completed,state={})=>run(input(completed),()=>state,name=>{
+  assert.equal(name,merge);return {first:()=>({json:{orders}})};
+});
+const created={'42:created':'2026-12-01'};
+assert.equal(batch([order],{}).length,1);
+assert.deepEqual(batch([order],created),[]);
+assert.deepEqual(batch([order],{},{completed:created}),[]);
+assert.equal(batch([paid],created)[0].json.fingerprint,'42:paid');
+assert.deepEqual(batch([paid],{'42:paid':'2026-12-01'}),[]);
+assert.equal(batch([order,{...order,id:43}],created)[0].json.fingerprint,'43:created');
+assert.equal(batch([{...paid,current_total_price:'2.00'}],created)[0].json.errorCode,'shopify_order_line_gross_total_mismatch');
+assert.deepEqual(batch([{...order,financial_status:'voided',cancelled_at:'2026-12-01',current_total_price:'0.00'}],{}),[]);
+assert.throws(()=>batch([order],null),/invalid_shopify_marker_lookup/);
+const expr=n=>new Function('$json','$','return '+n.parameters.jsonBody.slice(3,-2));
+assert.deepEqual(JSON.parse(expr(w.nodes[2])({orders:[order]})),{p_ids:['42']});
+const response={ok:true,billingCase:{id:'abc'}};
+const ref=name=>({item:{json:name===create?{body:response}:{fingerprint:'42:paid',baseFingerprint:'42:paid'}}});
+const write=body=>JSON.parse(expr(w.nodes[3])({body},ref)).p_fingerprint;
+assert.equal(write(response),'42:paid');
+assert.equal(write({ok:false}),null);
+assert.equal(write({ok:true,billingCase:{id:'abc',conflict:true}}),null);
+const finish=new Function('$json','$getWorkflowStaticData','$',w.nodes[1].parameters.jsCode);
+const state={};
+assert.throws(()=>finish({body:{completed:'42:created'}},()=>state,ref),/unconfirmed_shopify_marker/);
+assert.deepEqual(state,{});
+assert.equal(finish({body:{completed:'42:paid'}},()=>state,ref).json.response,response);
+assert.ok(state.completed['42:paid']);
+console.log('Intake marker tests passed');
