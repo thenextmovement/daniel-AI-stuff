@@ -52,3 +52,30 @@ Die App aktiviert weder Provider-Routing noch neue Datenbankrechte. Echte
 Gesprächs- und Synchronisationstests werden ausschließlich mit Rahims eigener
 Telefonnummer und synthetischen Testfällen durchgeführt; Kunden werden nicht
 angerufen.
+
+## Mac-Updates für Mitarbeitende
+
+Nur die über den Release-Befehl gebaute Mitarbeiterversion prüft automatisch
+15 Sekunden nach dem Start und alle vier Stunden. Die Menüprüfung nutzt
+denselben Squirrel.Mac-Feed. Die App fordert keinen Neustart an. Nach dem
+Gespräch die App über „Telefonie beenden“ schließen und wieder öffnen.
+Lokale Pilotversionen benötigen einmalig die signierte Erstinstallation.
+
+1. Vor dem ersten Rollout den geprüften Pilotstand einschließlich Anmeldung
+   und Mikrofon sicherstellen. Auf dem Mac mit Node 22+, Xcode und Developer
+   ID Application ein Notarprofil über die interaktive Eingabe von
+   `xcrun notarytool store-credentials neontrip-notary` einrichten.
+   NEONTRIP_TEAM_ID auf die zugehörige Team-ID setzen.
+2. Version in package.json und Lockfile pro Veröffentlichung erhöhen.
+   `npm ci`, `node --test updates.test.cjs`, dann `npm run release:mac -- arm64`
+   für Apple-Chips oder `npm run release:mac -- x64` für Intel ausführen.
+3. Nur den Inhalt von dist/release-ARCH/ARCH/ veröffentlichen. Zuerst
+   das unveränderliche ZIP unter https://ops.neontrip.de/telefonie/mac/ARCH/
+   bereitstellen, dann nach Prüfung von Hash und Gatekeeper releases.json
+   atomar ersetzen. ARCH durch arm64 bzw. x64 ersetzen. Der Pfad muss ohne
+   Anmeldeumleitung erreichbar sein, das JSON ohne dauerhafte Zwischenspeicherung.
+   Keine Zugangsdaten, Profile oder Sitzungen verteilen.
+4. Vor Freigabe auf einem Test-Mac mit zwei signierten Versionen den Wechsel
+   samt Telefonat, Beenden und erneutem Start testen. Das ZIP entpacken und
+   die App in Programme kopieren. Pro Mac ein eigener OPS-Login, Telefonprofil,
+   Mikrofon- und Mitteilungsfreigabe. Chrome bleibt parallel verfügbar.

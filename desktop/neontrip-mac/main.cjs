@@ -18,6 +18,7 @@ const OPS_ENTRYPOINT = `${OPS_ORIGIN}/ops/voice-copilot?desktop=1`;
 const CLOUDFLARE_ACCESS_SUFFIX = ".cloudflareaccess.com";
 const PERSISTENT_PARTITION = "persist:neontrip-ops";
 
+let updateItems;
 let mainWindow = null;
 let tray = null;
 let isQuitting = false;
@@ -213,6 +214,8 @@ function createApplicationMenu() {
             },
           },
           { type: "separator" },
+          ...updateItems(),
+          { type: "separator" },
           { role: "about" },
           { type: "separator" },
           {
@@ -349,6 +352,11 @@ if (!gotLock) {
   app.on("second-instance", () => focusMainWindow());
   app.whenReady().then(() => {
     app.setAppUserModelId("de.neontrip.ops.telephony");
+    updateItems = require("./updates.cjs").createUpdates(
+      require("electron"), createApplicationMenu,
+      app.isPackaged && process.platform === "darwin" && !isDevelopment &&
+        require("./package.json").neontripRelease === true,
+    );
     createApplicationMenu();
     createTray();
     createMainWindow();
