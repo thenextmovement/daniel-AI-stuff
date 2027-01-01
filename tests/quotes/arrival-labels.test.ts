@@ -267,7 +267,7 @@ test("Outlook pagination reaches a DHL message after the former five-page bounda
         if (calls < 6) {
           return Response.json({
             value: [],
-            "@odata.nextLink": `https://graph.microsoft.com/v1.0/users/support%40neontrip.de/mailFolders/inbox/messages?$skiptoken=${calls}`,
+            "@odata.nextLink": `https://graph.microsoft.com/v1.0/users/support@neontrip.de/mailFolders('inbox')/messages?$skiptoken=${calls}`,
           });
         }
         return Response.json({
@@ -284,6 +284,30 @@ test("Outlook pagination reaches a DHL message after the former five-page bounda
   );
   assert.equal(calls, 6);
   assert.equal(messages[0]?.messageId, "late-dhl-mail");
+});
+
+test("Outlook next links stay in the original mailbox and inbox", async () => {
+  const initial = "https://graph.microsoft.com/v1.0/users/support%40neontrip.de/mailFolders/inbox/messages";
+  for (const link of [
+    initial.replace("support", "other"),
+    initial.replace("/inbox", "('sentitems')"),
+    initial.replace("graph.microsoft.com", "example.org"),
+    initial.replace("graph.microsoft.com", "graph.microsoft.com:8443"),
+  ]) {
+    let calls = 0;
+    await assert.rejects(
+      () => collectDhlOutlookMessages(initial, "test-token", {
+        allowedDomains: ["dhl.com"],
+        maxPages: 2,
+        async fetchPage() {
+          calls += 1;
+          return Response.json({ value: [], "@odata.nextLink": link });
+        },
+      }),
+      (error: unknown) => error instanceof ArrivalIntegrationError && error.code === "graph_outlook_next_link_invalid",
+    );
+    assert.equal(calls, 1);
+  }
 });
 
 test("Outlook pagination fails visibly instead of silently truncating", async () => {

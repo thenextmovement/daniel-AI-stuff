@@ -148,17 +148,28 @@ export async function microsoftGraphToken() {
   return payload.access_token;
 }
 
-function validatedGraphInboxMessagesUrl(value: string) {
+function validatedGraphInboxMessagesUrl(value: string, initialUrl: string) {
   let url: URL;
   try {
     url = new URL(value);
   } catch {
     throw new ArrivalIntegrationError("Microsoft Graph lieferte einen ungueltigen Seitenlink.", "graph_outlook_next_link_invalid");
   }
+  const mailbox = (link: URL) => {
+    const match = /^\/v1[.]0\/users\/([^/]+)\/mailFolders(?:\/inbox|\('inbox'\))\/messages$/i.exec(link.pathname);
+    if (!match) return null;
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return null;
+    }
+  };
+  const expected = mailbox(new URL(initialUrl));
   if (
-    url.protocol !== "https:"
-    || url.hostname.toLowerCase() !== "graph.microsoft.com"
-    || !/^\/v1[.]0\/users\/[^/]+\/mailFolders\/inbox\/messages$/i.test(url.pathname)
+    url.origin !== "https://graph.microsoft.com"
+    || url.username || url.password
+    || !expected || expected.includes("/")
+    || mailbox(url) !== expected
   ) {
     throw new ArrivalIntegrationError("Microsoft Graph lieferte einen nicht freigegebenen Seitenlink.", "graph_outlook_next_link_invalid");
   }
@@ -188,7 +199,7 @@ export async function collectDhlOutlookMessages(
     { integration: "microsoft_graph_outlook" },
   ));
   const messages: DhlMailEvidence[] = [];
-  let nextUrl: string | null = validatedGraphInboxMessagesUrl(initialUrl);
+  let nextUrl: string | null = validatedGraphInboxMessagesUrl(initialUrl, initialUrl);
   let page = 0;
   while (nextUrl) {
     if (page >= maxPages) {
@@ -220,7 +231,7 @@ export async function collectDhlOutlookMessages(
       });
     }
     page += 1;
-    nextUrl = payload["@odata.nextLink"] ? validatedGraphInboxMessagesUrl(payload["@odata.nextLink"]) : null;
+    nextUrl = payload["@odata.nextLink"] ? validatedGraphInboxMessagesUrl(payload["@odata.nextLink"], initialUrl) : null;
   }
   return messages;
 }
