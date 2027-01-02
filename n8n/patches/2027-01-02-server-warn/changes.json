@@ -1,0 +1,12 @@
+{
+  "digest": "17 5 * * *",
+  "report": [
+    "0 * * * *",
+    "30 8-17 * * 1-5"
+  ],
+  "select": "const page = $input.first().json;\nif (!Array.isArray(page.data)) throw new Error('Unvollständige n8n-Fehlerliste');\nconst cutoff = Date.now() - 86400000;\nreturn page.data.filter(x => {\n  if (x.status !== 'error' || !/^\\d+$/.test(String(x.id)) || !Number.isFinite(Date.parse(x.startedAt))) throw new Error('Fehlerliste nicht prüfbar');\n  return Date.parse(x.startedAt) >= cutoff;\n}).map(x => ({json:{id:String(x.id),workflowId:String(x.workflowId),startedAt:x.startedAt,more:Boolean(page.nextCursor)}}));",
+  "compact": "const x = $input.first().json;\nconst wanted = $('Digest Item').first().json;\nif (String(x.id) !== wanted.id || x.status !== 'error' || String(x.workflowId) !== wanted.workflowId || !x.data?.resultData) throw new Error('Fehlerdetail unvollständig für Ausführung '+wanted.id);\nconst r = x.data.resultData;\nreturn [{json:{...wanted,status:'error',workflowData:{name:x.workflowData?.name || 'Unknown'},data:{resultData:{lastNodeExecuted:r.lastNodeExecuted || 'Unknown',error:{message:String(r.error?.message || 'Unknown').slice(0,4000)}}}}}];",
+  "mode": "each",
+  "includeData": false,
+  "classificationHeader": "const execs = $input.all().map(item => item.json); const data = {nextCursor: execs[0]?.more};"
+}
